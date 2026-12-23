@@ -191,6 +191,13 @@ enum AppCurrencyCatalog {
         return formatter.currencySymbol
     }
 
+    static func minorUnitDigits(for code: String) -> Int {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = code
+        return formatter.maximumFractionDigits
+    }
+
     static func officialSymbolAssetName(for code: String) -> String? {
         switch code.uppercased() {
         case "AED":
@@ -425,26 +432,30 @@ enum AppCurrencyFormatter {
         maximumFractionDigits: Int = 2,
         minimumFractionDigits: Int = 0
     ) -> String {
+        let digits = maximumFractionDigits == 2 ? AppCurrencyCatalog.minorUnitDigits(for: currencyCode) : maximumFractionDigits
         let numberText = numberText(
             amount: amount,
             locale: locale,
-            maximumFractionDigits: maximumFractionDigits,
-            minimumFractionDigits: minimumFractionDigits
+            maximumFractionDigits: digits,
+            minimumFractionDigits: min(minimumFractionDigits, digits)
         )
         let symbol = AppCurrencyCatalog.symbol(for: currencyCode, locale: locale)
 
-        return "\u{2068}\(symbol)\u{00A0}\(numberText)\u{2069}"
+        return "\u{2068}\(currencyCode.uppercased())\(symbol == currencyCode.uppercased() ? "" : symbol)\u{00A0}\(numberText)\u{2069}"
     }
 
     static func editableText(
         amount: Double,
+        currencyCode: String = "USD",
         locale: Locale = AppDisplayLocale.current
     ) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.locale = locale
-        formatter.minimumFractionDigits = 2
-        formatter.maximumFractionDigits = 2
+        let digits = AppCurrencyCatalog.minorUnitDigits(for: currencyCode)
+        formatter.minimumFractionDigits = digits
+        formatter.maximumFractionDigits = digits
+        formatter.usesGroupingSeparator = false
         return formatter.string(from: NSNumber(value: amount)) ?? String(amount)
     }
 }
@@ -460,7 +471,11 @@ struct AppCurrencyAmountLabel: View {
     var locale: Locale = AppDisplayLocale.current
 
     var body: some View {
-        HStack(spacing: 4) {
+        let digits = maximumFractionDigits == 2 ? AppCurrencyCatalog.minorUnitDigits(for: currencyCode) : maximumFractionDigits
+        HStack(spacing: 3) {
+            Text(currencyCode.uppercased())
+                .font(.system(size: fontSize * 0.75, weight: .bold))
+                .foregroundStyle(color)
             if let assetName = AppCurrencyCatalog.officialSymbolAssetName(for: currencyCode) {
                 Image(assetName)
                     .renderingMode(.template)
@@ -479,15 +494,45 @@ struct AppCurrencyAmountLabel: View {
                 AppCurrencyFormatter.numberText(
                     amount: amount,
                     locale: locale,
-                    maximumFractionDigits: maximumFractionDigits,
-                    minimumFractionDigits: minimumFractionDigits
+                    maximumFractionDigits: digits,
+                    minimumFractionDigits: min(minimumFractionDigits, digits)
                 )
             )
             .font(font)
             .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .lineLimit(1)
+        .minimumScaleFactor(0.55)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// USD per unit of the actual charge currency, locked to a single expense.
+struct TripPlannerLockedExpenseRate: Equatable {
+    let currencyCode: String
+    let usdPerUnit: Double
+    let source: String
+
+    static func convertToUSD(amount: Double, rate: Double) -> Double? {
+        guard amount.isFinite, amount > 0, rate.isFinite, rate > 0 else { return nil }
+        let result = amount * rate
+        return result.isFinite && result > 0 ? result : nil
+    }
+}
+
+/// Split the charge in the actual currency's minor units. Distribute the
+/// remainder in participant order so that the shares sum to the charge.
+enum TripPlannerExpenseMath {
+    static func equalShares(amount: Double, fractionDigits: Int, count: Int) -> [Double] {
+        guard amount.isFinite, amount >= 0, (0...4).contains(fractionDigits), count > 0 else { return [] }
+        let scale = pow(10.0, Double(fractionDigits))
+        let units = (amount * scale).rounded()
+        guard units.isFinite, units <= Double(Int64.max / 2) else { return [] }
+        let base = floor(units / Double(count))
+        let remainder = units - base * Double(count)
+        return (0..<count).map { (base + (Double($0) < remainder ? 1 : 0)) / scale }
     }
 }
 
@@ -522,6 +567,7 @@ enum CurrencyConversion {
 
         guard let sourceRate = euroReferenceRate(for: source),
               let targetRate = euroReferenceRate(for: target),
+              sourceRate.isFinite, targetRate.isFinite,
               sourceRate > 0,
               targetRate > 0 else {
             return nil
@@ -554,10 +600,13 @@ private final class PublicExchangeRateService {
     private let feedURL = URL(string: "https://open.er-api.com/v6/latest/USD")!
 
     func fetchLatestRates() async throws -> ExchangeRateSnapshot {
-        let (data, _) = try await URLSession.shared.data(from: feedURL)
+        let (data, response) = try await URLSession.shared.data(from: feedURL)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
         let payload = try JSONDecoder().decode(PublicExchangeRatePayload.self, from: data)
 
-        guard payload.result.lowercased() == "success", !payload.rates.isEmpty else {
+        guard payload.result.lowercased() == "success", payload.baseCode.uppercased() == "USD", !payload.rates.isEmpty else {
             throw NSError(
                 domain: "CurrencyExchange",
                 code: 1,
@@ -566,7 +615,7 @@ private final class PublicExchangeRateService {
         }
 
         var rates = payload.rates.reduce(into: [String: Double]()) { partialResult, entry in
-            partialResult[entry.key.uppercased()] = entry.value
+            if entry.value.isFinite, entry.value > 0 { partialResult[entry.key.uppercased()] = entry.value }
         }
         rates["USD"] = 1
 
@@ -584,6 +633,69 @@ final class CurrencyPreferenceStore: ObservableObject {
     @Published private(set) var defaultCurrencyCode: String
     @Published private(set) var exchangeRateSnapshot: ExchangeRateSnapshot?
     @Published private(set) var isRefreshingRates = false
+    @Published private(set) var tripReportingCurrencies: [String: String] = [:]
+    @Published private(set) var tripRateOverrides: [String: Double] = [:]
+
+    /// Reporting preferences are personal, device-local and independent of the
+    /// original receipt and canonical USD ledger amounts.
+    var tripExchangeRateSnapshot: ExchangeRateSnapshot? {
+        guard !tripRateOverrides.isEmpty else { return exchangeRateSnapshot }
+        let snapshot = exchangeRateSnapshot
+        var rates = snapshot?.rates ?? [:]
+        for (code, rate) in tripRateOverrides { rates[code] = rate }
+        rates["USD"] = 1
+        return ExchangeRateSnapshot(baseCurrencyCode: "USD", publishedAt: snapshot?.publishedAt,
+                                    fetchedAt: snapshot?.fetchedAt ?? .distantPast, rates: rates)
+    }
+
+    func reportingCurrency(for tripID: UUID, fallback: String) -> String {
+        let requested = tripReportingCurrencies[tripID.uuidString] ?? fallback
+        return CurrencyConversion.convert(1, from: "USD", to: requested, snapshot: tripExchangeRateSnapshot) == nil
+            ? "USD" : requested
+    }
+
+    func setReportingCurrency(_ code: String, for tripID: UUID) {
+        guard let code = AppCurrencyCatalog.normalizedCode(code) else { return }
+        tripReportingCurrencies[tripID.uuidString] = code
+        userDefaults.set(tripReportingCurrencies, forKey: "travelaf.trip_reporting_currencies")
+    }
+
+    func setTripRateOverride(_ rate: Double?, for code: String) {
+        guard code != "USD", AppCurrencyCatalog.isSupported(code) else { return }
+        if let rate {
+            guard rate.isFinite, rate > 0 else { return }
+            tripRateOverrides[code] = rate
+        } else {
+            tripRateOverrides.removeValue(forKey: code)
+        }
+        userDefaults.set(tripRateOverrides, forKey: "travelaf.trip_rate_overrides")
+    }
+
+    func tripRateDescription(for code: String) -> String {
+        let source = tripRateOverrides[code] != nil ? "Manual override" : (code == "USD" ? "USD ledger (no conversion)" : "ExchangeRate-API")
+        guard let rate = CurrencyConversion.convert(1, from: "USD", to: code, snapshot: tripExchangeRateSnapshot) else {
+            return "Exchange rate unavailable • Refresh or enter a manual rate"
+        }
+        let value = AppCurrencyFormatter.numberText(amount: rate, maximumFractionDigits: 8)
+        let date = exchangeRateSnapshot?.publishedAt ?? exchangeRateSnapshot?.fetchedAt
+        let updated = code != "USD" && tripRateOverrides[code] == nil
+            ? date.map { " • Updated " + AppDateFormatting.dateString(from: $0, dateStyle: .medium) } ?? ""
+            : ""
+        return "1 USD = \(value) \(code) • \(source)\(updated)"
+    }
+
+    /// Run while active, checking again after local midnight. On foregrounding
+    /// the existing scene hook also refreshes missed days.
+    func refreshDailyWhileActive() async {
+        while !Task.isCancelled {
+            await refreshRatesIfNeeded()
+            let now = Date()
+            let next = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0),
+                                                matchingPolicy: .nextTime) ?? now.addingTimeInterval(3600)
+            do { try await Task.sleep(for: .seconds(max(1, min(3600, next.timeIntervalSince(now))))) }
+            catch { return }
+        }
+    }
 
     private let exchangeRateService = PublicExchangeRateService()
     private let userDefaults: UserDefaults
@@ -592,6 +704,8 @@ final class CurrencyPreferenceStore: ObservableObject {
         self.userDefaults = userDefaults
         self.defaultCurrencyCode = Self.persistedDefaultCurrencyCode(userDefaults: userDefaults)
         self.exchangeRateSnapshot = Self.persistedExchangeRateSnapshot(userDefaults: userDefaults)
+        self.tripReportingCurrencies = userDefaults.dictionary(forKey: "travelaf.trip_reporting_currencies") as? [String: String] ?? [:]
+        self.tripRateOverrides = userDefaults.dictionary(forKey: "travelaf.trip_rate_overrides") as? [String: Double] ?? [:]
 
         Task {
             await refreshRatesIfNeeded()
@@ -611,7 +725,7 @@ final class CurrencyPreferenceStore: ObservableObject {
     }
 
     func refreshRatesIfNeeded(force: Bool = false) async {
-        guard force || shouldRefreshRates else { return }
+        guard !isRefreshingRates, force || shouldRefreshRates else { return }
 
         isRefreshingRates = true
         defer { isRefreshingRates = false }
@@ -710,16 +824,7 @@ final class CurrencyPreferenceStore: ObservableObject {
         guard let snapshot = exchangeRateSnapshot else { return true }
 
         let calendar = Calendar.current
-        if let publishedAt = snapshot.publishedAt,
-           calendar.isDateInToday(publishedAt) {
-            return false
-        }
-
-        if let twelveHoursAgo = calendar.date(byAdding: .hour, value: -12, to: Date()) {
-            return snapshot.fetchedAt < twelveHoursAgo
-        }
-
-        return true
+        return !calendar.isDateInToday(snapshot.fetchedAt)
     }
 
     static func persistedDefaultCurrencyCode(userDefaults: UserDefaults = .standard) -> String {

@@ -124,9 +124,37 @@ struct SharedTripInboxEntry: Identifiable, Equatable {
     var id: UUID { trip.id }
 }
 
+struct TripExpenseInboxEntry: Decodable, Identifiable {
+    let id: UUID
+    let tripId: UUID
+    let message: String
+    let avatarURL: String?
+    let readAt: Date?
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, message
+        case tripId = "trip_id"
+        case avatarURL = "avatar_url"
+        case readAt = "read_at"
+        case createdAt = "created_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        tripId = try container.decode(UUID.self, forKey: .tripId)
+        message = try container.decode(String.self, forKey: .message)
+        avatarURL = try container.decodeIfPresent(String.self, forKey: .avatarURL)
+        readAt = try container.decodeFlexibleDateIfPresent(forKey: .readAt)
+        createdAt = try container.decodeFlexibleDate(forKey: .createdAt)
+    }
+}
+
 @MainActor
 final class SharedTripInboxStore: ObservableObject {
     @Published private(set) var notifications: [SharedTripInboxEntry] = []
+    @Published private(set) var expenseNotifications: [TripExpenseInboxEntry] = []
 
     private let supabase = SupabaseManager.shared
     private let syncService = TripPlannerSyncService(supabase: SupabaseManager.shared)
@@ -144,13 +172,39 @@ final class SharedTripInboxStore: ObservableObject {
     }
 
     var pendingCount: Int {
-        notifications.count
+        notifications.count + expenseNotifications.filter { $0.readAt == nil }.count
+    }
+
+    func refreshExpenseInbox() async {
+        guard let userId = supabase.currentUserId else {
+            expenseNotifications = []
+            return
+        }
+        do {
+            let entries: [TripExpenseInboxEntry] = try await supabase.client
+                .rpc("list_trip_expense_inbox").execute().value
+            guard supabase.currentUserId == userId else { return }
+            expenseNotifications = entries
+        } catch {
+            // Older backends don't yet have the inbox RPC. Shared-trip invites
+            // continue to work while the migration is being rolled out.
+        }
+    }
+
+    func markExpenseSeen(id: UUID) async {
+        guard supabase.currentUserId != nil else { return }
+        do {
+            try await supabase.client.rpc("mark_trip_expense_inbox_read",
+                params: ["p_event_id": id.uuidString]).execute()
+            await refreshExpenseInbox()
+        } catch { }
     }
 
     func refresh() async {
         let start = Date().timeIntervalSinceReferenceDate
         guard let userId = supabase.currentUserId else {
             notifications = []
+            expenseNotifications = []
             TripPlannerDebugLog.probe(
                 "SharedTripInbox.refresh.no_user",
                 "duration=\(TripPlannerDebugLog.durationText(since: start))"
@@ -165,7 +219,9 @@ final class SharedTripInboxStore: ObservableObject {
 
         do {
             let trips = try await syncService.fetchTrips(userId: userId)
+            guard supabase.currentUserId == userId else { return }
             applyPrefetchedTrips(trips, for: userId)
+            await refreshExpenseInbox()
             TripPlannerDebugLog.probe(
                 "SharedTripInbox.refresh.end",
                 "duration=\(TripPlannerDebugLog.durationText(since: start)) fetched=\(trips.count) pending=\(notifications.count)"
@@ -182,6 +238,7 @@ final class SharedTripInboxStore: ObservableObject {
     func refresh(using trips: [TripPlannerTrip], userId: UUID) {
         let start = Date().timeIntervalSinceReferenceDate
         applyPrefetchedTrips(trips, for: userId)
+        Task { await refreshExpenseInbox() }
         TripPlannerDebugLog.probe(
             "SharedTripInbox.refresh.prefetched",
             "user=\(TripPlannerDebugLog.userLabel(userId)) trips=\(trips.count) pending=\(notifications.count) duration=\(TripPlannerDebugLog.durationText(since: start))"
@@ -203,6 +260,7 @@ final class SharedTripInboxStore: ObservableObject {
             .sink { [weak self] in
                 guard let self else { return }
                 Task {
+                    self.expenseNotifications = []
                     await self.updateRealtimeConnection(isActive: self.isRealtimeActive)
                     await self.refresh()
                 }
@@ -2068,11 +2126,7 @@ private struct FlightPathToolView: View {
     private func priceText(_ price: Double?, currency: String) -> String {
         guard let price else { return String(localized: "flight_paths.results.no_fare") }
 
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.currencyCode = currency
-        formatter.maximumFractionDigits = price.rounded() == price ? 0 : 2
-        return formatter.string(from: NSNumber(value: price)) ?? "\(currency) \(Int(price.rounded()))"
+        return AppCurrencyFormatter.string(amount: price, currencyCode: currency, minimumFractionDigits: 2)
     }
 
     private func sectionHeader(_ title: String, eyebrow: String) -> some View {
@@ -2935,6 +2989,15 @@ enum TripPlannerChecklistCategory: String, Codable, CaseIterable, Identifiable, 
     }
 }
 
+/// Exact input captured when a checklist cost is entered, in addition to
+/// its normalized USD ledger value. Optional for backward compatibility.
+struct TripPlannerChecklistReceipt: Codable, Hashable, Sendable {
+    let currencyCode: String
+    let amount: Double
+    let usdPerUnit: Double
+    let rateSource: String
+}
+
 struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
     let id: UUID
     let category: TripPlannerChecklistCategory
@@ -2944,6 +3007,7 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
     let linkedExpenseId: UUID?
     let linkedExpenseAmount: Double?
     let linkedExpenseCurrencyCode: String?
+    let linkedExpenseReceipt: TripPlannerChecklistReceipt?
     let linkedExpenseDate: Date?
     let isCompleted: Bool
     let completedById: String?
@@ -2959,6 +3023,7 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
         linkedExpenseId: UUID? = nil,
         linkedExpenseAmount: Double? = nil,
         linkedExpenseCurrencyCode: String? = nil,
+        linkedExpenseReceipt: TripPlannerChecklistReceipt? = nil,
         linkedExpenseDate: Date? = nil,
         isCompleted: Bool = false,
         completedById: String? = nil,
@@ -2973,6 +3038,7 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
         self.linkedExpenseId = linkedExpenseId
         self.linkedExpenseAmount = linkedExpenseAmount
         self.linkedExpenseCurrencyCode = AppCurrencyCatalog.normalizedCode(linkedExpenseCurrencyCode)
+        self.linkedExpenseReceipt = linkedExpenseReceipt
         self.linkedExpenseDate = linkedExpenseDate
         self.isCompleted = isCompleted
         self.completedById = completedById
@@ -2989,6 +3055,7 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
         case linkedExpenseId
         case linkedExpenseAmount
         case linkedExpenseCurrencyCode
+        case linkedExpenseReceipt
         case linkedExpenseDate
         case isCompleted
         case completedById
@@ -3008,6 +3075,7 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
         linkedExpenseCurrencyCode = AppCurrencyCatalog.normalizedCode(
             try container.decodeIfPresent(String.self, forKey: .linkedExpenseCurrencyCode)
         )
+        linkedExpenseReceipt = try container.decodeIfPresent(TripPlannerChecklistReceipt.self, forKey: .linkedExpenseReceipt)
         linkedExpenseDate = try container.decodeFlexibleDateIfPresent(forKey: .linkedExpenseDate)
         isCompleted = try container.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
         completedById = try container.decodeIfPresent(String.self, forKey: .completedById)
@@ -3029,6 +3097,7 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
             linkedExpenseId: linkedExpenseId,
             linkedExpenseAmount: linkedExpenseAmount,
             linkedExpenseCurrencyCode: linkedExpenseCurrencyCode,
+            linkedExpenseReceipt: linkedExpenseReceipt,
             linkedExpenseDate: linkedExpenseDate,
             isCompleted: isCompleted,
             completedById: isCompleted ? actorId?.uuidString : nil,
@@ -3047,6 +3116,7 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
             linkedExpenseId: linkedExpenseId,
             linkedExpenseAmount: linkedExpenseAmount,
             linkedExpenseCurrencyCode: linkedExpenseCurrencyCode,
+            linkedExpenseReceipt: linkedExpenseReceipt,
             linkedExpenseDate: linkedExpenseDate,
             isCompleted: isCompleted,
             completedById: completedById,
@@ -3065,6 +3135,7 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
             linkedExpenseId: linkedExpenseId,
             linkedExpenseAmount: linkedExpenseAmount,
             linkedExpenseCurrencyCode: linkedExpenseCurrencyCode,
+            linkedExpenseReceipt: linkedExpenseReceipt,
             linkedExpenseDate: linkedExpenseDate,
             isCompleted: isCompleted,
             completedById: completedById,
@@ -3077,14 +3148,16 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
         expenseId: UUID?,
         amount: Double?,
         currencyCode: String?,
-        date: Date?
+        date: Date?,
+        receipt: TripPlannerChecklistReceipt? = nil
     ) -> TripPlannerChecklistItem {
         updatedExpenseSync(
             sourceItemId: expenseSourceItemId,
             expenseId: expenseId,
             amount: amount,
             currencyCode: currencyCode,
-            date: date
+            date: date,
+            receipt: receipt
         )
     }
 
@@ -3093,9 +3166,12 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
         expenseId: UUID?,
         amount: Double?,
         currencyCode: String?,
-        date: Date?
+        date: Date?,
+        receipt: TripPlannerChecklistReceipt? = nil
     ) -> TripPlannerChecklistItem {
-        TripPlannerChecklistItem(
+        let preservedReceipt = amount != nil && amount == linkedExpenseAmount
+            && currencyCode == linkedExpenseCurrencyCode ? linkedExpenseReceipt : nil
+        return TripPlannerChecklistItem(
             id: id,
             category: category,
             title: title,
@@ -3104,6 +3180,7 @@ struct TripPlannerChecklistItem: Codable, Identifiable, Hashable, Sendable {
             linkedExpenseId: expenseId,
             linkedExpenseAmount: amount,
             linkedExpenseCurrencyCode: currencyCode,
+            linkedExpenseReceipt: amount == nil ? nil : (receipt ?? preservedReceipt),
             linkedExpenseDate: date,
             isCompleted: isCompleted,
             completedById: completedById,
@@ -3675,12 +3752,7 @@ enum TripPlannerExpenseCategory: String, Codable, CaseIterable, Identifiable, Se
     }
 
     var suggestedSplitMode: TripPlannerExpenseSplitMode {
-        switch self {
-        case .accommodation:
-            return .everyone
-        case .food, .transportation, .activities, .other:
-            return .selectedPeople
-        }
+        .everyone
     }
 
     var splitGuidance: String {
@@ -3757,12 +3829,25 @@ struct TripPlannerExpenseShare: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+struct TripPlannerReceiptDisplay: Equatable {
+    enum Kind: Equatable { case recorded, estimated, amountUnavailable, currencyUnknown }
+    let currencyCode: String
+    let amount: Double?
+    let kind: Kind
+}
+
 struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
     let id: UUID
     let linkedChecklistItemId: UUID?
     let category: TripPlannerExpenseCategory
     let customCategoryName: String?
     let entryCurrencyCode: String?
+    /// Receipt amount in entryCurrencyCode, never reconstructed using today's rate.
+    let originalAmount: Double?
+    let chargedAmount: Double?
+    let chargedCurrencyCode: String?
+    let ledgerExchangeRate: Double?
+    let ledgerExchangeRateSource: String?
     let title: String
     let totalAmount: Double
     let paidById: String
@@ -3780,6 +3865,11 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
         category: TripPlannerExpenseCategory = .other,
         customCategoryName: String? = nil,
         entryCurrencyCode: String? = nil,
+        originalAmount: Double? = nil,
+        chargedAmount: Double? = nil,
+        chargedCurrencyCode: String? = nil,
+        ledgerExchangeRate: Double? = nil,
+        ledgerExchangeRateSource: String? = nil,
         title: String,
         totalAmount: Double,
         paidById: String,
@@ -3797,6 +3887,11 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
         let trimmedCustomCategory = customCategoryName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.customCategoryName = trimmedCustomCategory.isEmpty ? nil : trimmedCustomCategory
         self.entryCurrencyCode = AppCurrencyCatalog.normalizedCode(entryCurrencyCode)
+        self.originalAmount = originalAmount
+        self.chargedAmount = chargedAmount
+        self.chargedCurrencyCode = AppCurrencyCatalog.normalizedCode(chargedCurrencyCode)
+        self.ledgerExchangeRate = ledgerExchangeRate
+        self.ledgerExchangeRateSource = ledgerExchangeRateSource
         self.title = title
         self.totalAmount = totalAmount
         self.paidById = paidById
@@ -3817,6 +3912,11 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
         case category
         case customCategoryName
         case entryCurrencyCode
+        case originalAmount
+        case chargedAmount
+        case chargedCurrencyCode
+        case ledgerExchangeRate
+        case ledgerExchangeRateSource
         case title
         case totalAmount
         case paidById
@@ -3839,6 +3939,11 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
         entryCurrencyCode = AppCurrencyCatalog.normalizedCode(
             try container.decodeIfPresent(String.self, forKey: .entryCurrencyCode)
         )
+        originalAmount = try container.decodeIfPresent(Double.self, forKey: .originalAmount)
+        chargedAmount = try container.decodeIfPresent(Double.self, forKey: .chargedAmount)
+        chargedCurrencyCode = AppCurrencyCatalog.normalizedCode(try container.decodeIfPresent(String.self, forKey: .chargedCurrencyCode))
+        ledgerExchangeRate = try container.decodeIfPresent(Double.self, forKey: .ledgerExchangeRate)
+        ledgerExchangeRateSource = try container.decodeIfPresent(String.self, forKey: .ledgerExchangeRateSource)
         title = try container.decode(String.self, forKey: .title)
         totalAmount = try container.decode(Double.self, forKey: .totalAmount)
         paidById = try container.decode(String.self, forKey: .paidById)
@@ -3852,6 +3957,50 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
         participantIds = try container.decode([String].self, forKey: .participantIds)
         participantNames = try container.decode([String].self, forKey: .participantNames)
         shares = try container.decode([TripPlannerExpenseShare].self, forKey: .shares)
+    }
+
+    /// The original entered currency, independent of the trip reporting currency.
+    /// Older non-USD entries stored only the currency code and canonical USD value.
+    /// Never write a reconstructed estimate back as the original receipt.
+    func receiptDisplay(snapshot: ExchangeRateSnapshot?) -> TripPlannerReceiptDisplay {
+        guard let code = entryCurrencyCode else {
+            return TripPlannerReceiptDisplay(currencyCode: "USD", amount: totalAmount, kind: .currencyUnknown)
+        }
+        if let originalAmount, originalAmount.isFinite, originalAmount > 0 {
+            return TripPlannerReceiptDisplay(currencyCode: code, amount: originalAmount, kind: .recorded)
+        }
+        if code == "USD", chargedAmount == nil {
+            return TripPlannerReceiptDisplay(currencyCode: code, amount: totalAmount, kind: .recorded)
+        }
+        let estimate: Double?
+        if chargedAmount == nil, let rate = ledgerExchangeRate, rate.isFinite, rate > 0 {
+            estimate = totalAmount / rate
+        } else {
+            estimate = CurrencyConversion.convert(totalAmount, from: "USD", to: code, snapshot: snapshot)
+        }
+        if let estimate, estimate.isFinite, estimate > 0 {
+            return TripPlannerReceiptDisplay(currencyCode: code, amount: estimate, kind: .estimated)
+        }
+        return TripPlannerReceiptDisplay(currencyCode: code, amount: nil, kind: .amountUnavailable)
+    }
+
+    var checklistReceipt: TripPlannerChecklistReceipt? {
+        guard let code = entryCurrencyCode, let originalAmount,
+              originalAmount.isFinite, originalAmount > 0, totalAmount.isFinite, totalAmount > 0
+        else { return nil }
+        return TripPlannerChecklistReceipt(currencyCode: code, amount: originalAmount,
+            usdPerUnit: totalAmount / originalAmount,
+            rateSource: chargedAmount != nil ? "Recorded actual charge" : (ledgerExchangeRateSource ?? "Recorded expense rate"))
+    }
+
+    /// A share follows the actual charged currency (or exact receipt currency
+    /// when no distinct charge was supplied). Legacy shares remain fixed USD.
+    func recordedShareDisplay(_ usdAmount: Double) -> (amount: Double, currencyCode: String) {
+        let value = chargedAmount ?? originalAmount
+        let code = chargedAmount != nil ? chargedCurrencyCode : entryCurrencyCode
+        guard let code, let value, value.isFinite, value > 0,
+              totalAmount.isFinite, totalAmount > 0 else { return (usdAmount, "USD") }
+        return (usdAmount / totalAmount * value, code)
     }
 
     private static func cleanDisplayText(_ value: String?) -> String? {
@@ -4946,7 +5095,8 @@ private extension TripPlannerTrip {
                             expenseId: expense.id,
                             amount: expense.totalAmount,
                             currencyCode: expense.entryCurrencyCode ?? item.linkedExpenseCurrencyCode,
-                            date: expense.date
+                            date: expense.date,
+                            receipt: expense.checklistReceipt
                         )
                 }
 
@@ -4959,7 +5109,8 @@ private extension TripPlannerTrip {
                             expenseId: expense.id,
                             amount: expense.totalAmount,
                             currencyCode: expense.entryCurrencyCode ?? item.linkedExpenseCurrencyCode,
-                            date: expense.date
+                            date: expense.date,
+                            receipt: expense.checklistReceipt
                         )
                 }
 
@@ -5112,7 +5263,8 @@ private extension TripPlannerTrip {
                         expenseId: resolvedExpense.id,
                         amount: resolvedExpense.totalAmount,
                         currencyCode: resolvedExpense.entryCurrencyCode ?? item.linkedExpenseCurrencyCode,
-                        date: item.linkedExpenseDate ?? resolvedExpense.date
+                        date: item.linkedExpenseDate ?? resolvedExpense.date,
+                        receipt: resolvedExpense.checklistReceipt
                     )
             }
 
@@ -5248,15 +5400,27 @@ private extension TripPlannerTrip {
             payerId: payer.id.uuidString,
             participantIDs: participantIDs,
             participantSnapshots: participantSnapshots,
-            existingShareStates: existingShareStates
+            existingShareStates: existing?.totalAmount == amount ? existingShareStates : [:]
         )
+
+        let receipt = item.linkedExpenseReceipt
+        let sameLedger = existing?.totalAmount == amount
 
         return TripPlannerExpense(
             id: existing?.id ?? item.linkedExpenseId ?? UUID(),
             linkedChecklistItemId: syncKey,
             category: category,
             customCategoryName: existing?.customCategoryName,
-            entryCurrencyCode: item.linkedExpenseCurrencyCode ?? existing?.entryCurrencyCode,
+            entryCurrencyCode: receipt?.currencyCode ?? (sameLedger
+                ? (existing?.entryCurrencyCode ?? item.linkedExpenseCurrencyCode)
+                : (item.linkedExpenseCurrencyCode ?? existing?.entryCurrencyCode)),
+            originalAmount: receipt?.amount ?? (sameLedger ? existing?.originalAmount : nil),
+            chargedAmount: sameLedger ? existing?.chargedAmount : nil,
+            chargedCurrencyCode: sameLedger ? existing?.chargedCurrencyCode : nil,
+            ledgerExchangeRate: sameLedger && existing?.chargedAmount != nil ? existing?.ledgerExchangeRate
+                : (receipt?.usdPerUnit ?? (sameLedger ? existing?.ledgerExchangeRate : nil)),
+            ledgerExchangeRateSource: sameLedger && existing?.chargedAmount != nil ? existing?.ledgerExchangeRateSource
+                : (receipt?.rateSource ?? (sameLedger ? existing?.ledgerExchangeRateSource : nil)),
             title: item.title.trimmingCharacters(in: .whitespacesAndNewlines),
             totalAmount: amount,
             paidById: existing?.paidById ?? payer.id.uuidString,
@@ -5314,7 +5478,7 @@ private extension TripPlannerTrip {
         participantSnapshots: [TripPlannerFriendSnapshot],
         existingShareStates: [String: TripPlannerExpenseShare]
     ) -> [TripPlannerExpenseShare] {
-        let beneficiaryIDs = participantIDs.filter { $0 != payerId }
+        let beneficiaryIDs = participantIDs
         let shareAmount = participantIDs.isEmpty ? 0 : amount / Double(participantIDs.count)
         let snapshotsByID = Dictionary(
             uniqueKeysWithValues: participantSnapshots.map { ($0.id.uuidString, $0) }
@@ -5328,9 +5492,9 @@ private extension TripPlannerTrip {
                 participantId: participantId,
                 participantName: snapshot?.displayName ?? existingShare?.participantName ?? "Traveler",
                 participantUsername: snapshot?.username ?? existingShare?.participantUsername,
-                amountOwed: shareAmount,
-                isPaid: existingShare?.isPaid ?? false,
-                paymentMethod: existingShare?.paymentMethod
+                amountOwed: existingShare?.amountOwed ?? shareAmount,
+                isPaid: participantId == payerId || (existingShare?.isPaid ?? false),
+                paymentMethod: participantId == payerId ? .manual : existingShare?.paymentMethod
             )
         }
     }
@@ -5843,8 +6007,11 @@ struct TripPlannerView: View {
     @State private var currentUserSnapshot: TripPlannerFriendSnapshot?
     @State private var ownerSnapshotsByTripID: [UUID: TripPlannerFriendSnapshot] = [:]
     @State private var preparedUserId: UUID?
+    @State private var hasPreparedUser = false
     @State private var selectedTripForDetail: TripPlannerTrip?
     @State private var selectedCountryForDetail: Country?
+    @State private var showsNotificationCenter = false
+    @State private var inboxTripToOpen: TripPlannerTrip?
 
     private let profileService: ProfileService
     private let syncService: TripPlannerSyncService
@@ -5877,23 +6044,18 @@ struct TripPlannerView: View {
             VStack(spacing: 0) {
                 Theme.titleBanner(String(localized: "trip_planner.title"))
 
+                Button {
+                    showsNotificationCenter = true
+                } label: {
+                    TripPlannerNotificationSummary(count: sharedTripInbox.pendingCount)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, Theme.pageHorizontalInset)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+
                 ScrollView {
                     VStack(spacing: 20) {
-                        if !sharedTripInbox.notifications.isEmpty {
-                            VStack(spacing: 12) {
-                                ForEach(sharedTripInbox.notifications) { entry in
-                                    if let trip = store.trips.first(where: { $0.id == entry.trip.id }) {
-                                        TripPlannerSharedTripNotificationCard(
-                                            trip: trip,
-                                            onDismiss: {
-                                                sharedTripInbox.markSeen(tripId: trip.id)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         if store.isLoadingLocalTrips {
                             TripPlannerLoadingStateCard()
                                 .onAppear {
@@ -6002,6 +6164,18 @@ struct TripPlannerView: View {
         .sheet(item: $calendarDraft) { draft in
             TripPlannerCalendarSheet(draft: draft)
         }
+        .sheet(isPresented: $showsNotificationCenter, onDismiss: {
+            if let trip = inboxTripToOpen {
+                selectedTripForDetail = trip
+                inboxTripToOpen = nil
+            }
+        }) {
+            TripPlannerNotificationCenterView(trips: store.trips) { trip in
+                inboxTripToOpen = trip
+                showsNotificationCenter = false
+            }
+            .environmentObject(sharedTripInbox)
+        }
         .alert(String(localized: "trip_planner.calendar_access"), isPresented: Binding(
             get: { calendarError != nil },
             set: { newValue in
@@ -6066,7 +6240,8 @@ struct TripPlannerView: View {
             Text(choice.confirmationMessage)
         }
         .task(id: sessionManager.userId) {
-            guard preparedUserId != sessionManager.userId else { return }
+            guard !hasPreparedUser || preparedUserId != sessionManager.userId else { return }
+            hasPreparedUser = true
             let loadStart = Date().timeIntervalSinceReferenceDate
             preparedUserId = sessionManager.userId
             TripPlannerDebugLog.probe(
@@ -7451,7 +7626,7 @@ private struct TripPlannerDetailView: View {
     }
 
     private var effectivePlannerCurrencyCode: String {
-        trip.effectivePlannerCurrencyCode
+        currencyPreferenceStore.reportingCurrency(for: trip.id, fallback: trip.effectivePlannerCurrencyCode)
     }
 
     private var limitedVisaNeeds: [TripPlannerTravelerVisaNeed] {
@@ -7590,7 +7765,10 @@ private struct TripPlannerDetailView: View {
     private var expensesSectionLink: some View {
         let displayedTrip = expenseSyncedTrip
 
-        NavigationLink {
+        VStack(spacing: 8) {
+            TripPlannerReportingCurrencyControl(tripID: trip.id, fallback: trip.effectivePlannerCurrencyCode,
+                suggestedCodes: TripPlannerCountryCurrencyContext.make(countryIds: trip.countryIds).localCurrencyCodes + displayedTrip.expenses.flatMap { [$0.entryCurrencyCode, $0.chargedCurrencyCode].compactMap { $0 } })
+            NavigationLink {
             TripPlannerExpensesEditorView(
                 trip: displayedTrip,
                 participants: displayedTravelers,
@@ -7608,7 +7786,8 @@ private struct TripPlannerDetailView: View {
                 )
             }
         }
-        .buttonStyle(.plain)
+            .buttonStyle(.plain)
+        }
     }
 
     @ViewBuilder
@@ -10952,7 +11131,7 @@ private struct TripPlannerChecklistEditorView: View {
     }
 
     private var plannerCurrencyCode: String {
-        trip.effectivePlannerCurrencyCode
+        currencyPreferenceStore.reportingCurrency(for: trip.id, fallback: trip.effectivePlannerCurrencyCode)
     }
 
     private var tripLocalCurrencyCode: String? {
@@ -11673,6 +11852,7 @@ private struct TripPlannerChecklistEditorView: View {
                     linkedExpenseId: updatedItem.linkedExpenseId,
                     linkedExpenseAmount: updatedItem.linkedExpenseAmount,
                     linkedExpenseCurrencyCode: updatedItem.linkedExpenseCurrencyCode,
+                    linkedExpenseReceipt: updatedItem.linkedExpenseReceipt,
                     linkedExpenseDate: updatedItem.linkedExpenseDate,
                     isCompleted: updatedItem.isCompleted,
                     completedById: updatedItem.completedById,
@@ -11746,6 +11926,7 @@ private struct TripPlannerChecklistEditorView: View {
                 linkedExpenseId: suggestion.linkedExpenseId,
                 linkedExpenseAmount: suggestion.linkedExpenseAmount,
                 linkedExpenseCurrencyCode: suggestion.linkedExpenseCurrencyCode,
+                linkedExpenseReceipt: suggestion.linkedExpenseReceipt,
                 linkedExpenseDate: suggestion.linkedExpenseDate,
                 isCompleted: existing.isCompleted,
                 completedById: existing.completedById,
@@ -11762,6 +11943,7 @@ private struct TripPlannerChecklistEditorView: View {
                     linkedExpenseId: suggestion.linkedExpenseId,
                     linkedExpenseAmount: suggestion.linkedExpenseAmount,
                     linkedExpenseCurrencyCode: suggestion.linkedExpenseCurrencyCode,
+                    linkedExpenseReceipt: suggestion.linkedExpenseReceipt,
                     linkedExpenseDate: suggestion.linkedExpenseDate
                 ),
                 at: 0
@@ -11879,6 +12061,7 @@ private struct TripPlannerChecklistEditorView: View {
                             linkedExpenseId: item.linkedExpenseId,
                             linkedExpenseAmount: item.linkedExpenseAmount,
                             linkedExpenseCurrencyCode: item.linkedExpenseCurrencyCode,
+                            linkedExpenseReceipt: item.linkedExpenseReceipt,
                             linkedExpenseDate: item.linkedExpenseDate,
                             isCompleted: item.isCompleted,
                             completedById: item.completedById,
@@ -12345,6 +12528,58 @@ private struct TripPlannerChecklistItemEditorRow: View {
     @State private var linkedExpenseAmountText = ""
     @State private var linkedExpenseCurrencyCode = ""
 
+    private var storedChecklistCostText: String {
+        if let receipt = item.linkedExpenseReceipt, receipt.currencyCode == linkedExpenseCurrencyCode {
+            return AppCurrencyFormatter.editableText(amount: receipt.amount, currencyCode: receipt.currencyCode, locale: .current)
+        }
+        if let ledger = item.linkedExpenseAmount, item.linkedExpenseCurrencyCode == "USD",
+           linkedExpenseCurrencyCode == "USD" {
+            return AppCurrencyFormatter.editableText(amount: ledger, currencyCode: "USD", locale: .current)
+        }
+        return ""
+    }
+
+    private func loadChecklistCost() {
+        linkedExpenseCurrencyCode = item.linkedExpenseCurrencyCode
+            ?? localCurrencyCodes.first ?? currencyPreferenceStore.defaultCurrencyCode
+        linkedExpenseAmountText = storedChecklistCostText
+    }
+
+    private func updateChecklistCost(_ text: String) {
+        linkedExpenseAmountText = text
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            // Selecting a new currency is not permission to erase or relabel a saved expense.
+            guard item.linkedExpenseCurrencyCode == linkedExpenseCurrencyCode else { return }
+            item = item.updatedExpenseLink(expenseId: item.linkedExpenseId,
+                amount: nil, currencyCode: linkedExpenseCurrencyCode, date: nil)
+            return
+        }
+        guard let amount = Double(trimmed.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")),
+              amount.isFinite, amount > 0 else { return }
+        let code = linkedExpenseCurrencyCode
+        let snapshot = currencyPreferenceStore.exchangeRateSnapshot
+        let rate: Double
+        let source: String
+        if let saved = item.linkedExpenseReceipt, saved.currencyCode == code, saved.usdPerUnit.isFinite, saved.usdPerUnit > 0 {
+            rate = saved.usdPerUnit
+            source = saved.rateSource
+        } else if code == "USD" {
+            rate = 1
+            source = "USD charge (no conversion)"
+        } else {
+            guard let liveRate = CurrencyConversion.convert(1, from: code, to: "USD", snapshot: snapshot) else { return }
+            rate = liveRate
+            source = "ExchangeRate-API" + (snapshot.map {
+                " • " + AppDateFormatting.dateString(from: $0.publishedAt ?? $0.fetchedAt, dateStyle: .medium)
+            } ?? "")
+        }
+        guard let usd = TripPlannerLockedExpenseRate.convertToUSD(amount: amount, rate: rate) else { return }
+        item = item.updatedExpenseLink(expenseId: item.linkedExpenseId, amount: usd, currencyCode: code,
+            date: planDate, receipt: TripPlannerChecklistReceipt(currencyCode: code, amount: amount,
+                usdPerUnit: rate, rateSource: source))
+    }
+
     private var notePlaceholder: String {
         switch item.category {
         case .accommodation:
@@ -12489,28 +12724,24 @@ private struct TripPlannerChecklistItemEditorRow: View {
                                     ] + localCurrencyCodes.map(Optional.some),
                                     text: Binding(
                                         get: { linkedExpenseAmountText },
-                                        set: { newValue in
-                                            linkedExpenseAmountText = newValue
-                                            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                                            let amount = Double(trimmed)
-                                            item = item.updatedExpenseLink(
-                                                expenseId: item.linkedExpenseId,
-                                                amount: amount.map {
-                                                    TripPlannerCurrencyDisplay.amountToUSD(
-                                                        $0,
-                                                        currencyCode: linkedExpenseCurrencyCode,
-                                                        snapshot: currencyPreferenceStore.exchangeRateSnapshot
-                                                    )
-                                                },
-                                                currencyCode: linkedExpenseCurrencyCode,
-                                                date: amount == nil ? nil : planDate
-                                            )
-                                        }
+                                        set: { updateChecklistCost($0) }
                                     ),
                                     placeholder: "0.00"
                                 )
                             }
 
+                            if let oldAmount = item.linkedExpenseAmount,
+                               linkedExpenseAmountText.isEmpty {
+                                Text("Saved cost: " + AppCurrencyFormatter.string(amount: oldAmount, currencyCode: "USD", minimumFractionDigits: 2)
+                                    + (item.linkedExpenseCurrencyCode.map { " • Entered in " + $0 } ?? ""))
+                                    .font(.caption)
+                                    .foregroundStyle(.black.opacity(0.65))
+                                if item.linkedExpenseReceipt == nil && item.linkedExpenseCurrencyCode != "USD" {
+                                    Text("Exact receipt not saved. Restore it in Expenses to keep the existing balance.")
+                                        .font(.caption2)
+                                        .foregroundStyle(.black.opacity(0.65))
+                                }
+                            }
                             if item.hasLinkedExpenseDetails {
                                 Label("trip_planner.checklist.synced_to_expenses", systemImage: "checkmark.circle.fill")
                                     .font(.system(size: 12, weight: .bold))
@@ -12570,53 +12801,13 @@ private struct TripPlannerChecklistItemEditorRow: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(Color.white.opacity(0.78))
         )
-        .onAppear {
-            linkedExpenseCurrencyCode = item.linkedExpenseCurrencyCode ?? currencyCode
-            linkedExpenseAmountText = item.linkedExpenseAmount.map {
-                TripPlannerCurrencyDisplay.editableTextFromUSD(
-                    $0,
-                    currencyCode: linkedExpenseCurrencyCode,
-                    snapshot: currencyPreferenceStore.exchangeRateSnapshot
-                )
-            } ?? ""
-        }
-        .onChange(of: item.id) { _, _ in
-            linkedExpenseCurrencyCode = item.linkedExpenseCurrencyCode ?? currencyCode
-            linkedExpenseAmountText = item.linkedExpenseAmount.map {
-                TripPlannerCurrencyDisplay.editableTextFromUSD(
-                    $0,
-                    currencyCode: linkedExpenseCurrencyCode,
-                    snapshot: currencyPreferenceStore.exchangeRateSnapshot
-                )
-            } ?? ""
-        }
-        .onChange(of: saveFeedbackNonce) { _, _ in
-            linkedExpenseCurrencyCode = item.linkedExpenseCurrencyCode ?? currencyCode
-            linkedExpenseAmountText = item.linkedExpenseAmount.map {
-                TripPlannerCurrencyDisplay.editableTextFromUSD(
-                    $0,
-                    currencyCode: linkedExpenseCurrencyCode,
-                    snapshot: currencyPreferenceStore.exchangeRateSnapshot
-                )
-            } ?? ""
-        }
+        .onAppear { loadChecklistCost() }
+        .onChange(of: item.id) { _, _ in loadChecklistCost() }
+        .onChange(of: saveFeedbackNonce) { _, _ in loadChecklistCost() }
         .onChange(of: linkedExpenseCurrencyCode) { _, newCode in
-            let normalizedCode = AppCurrencyCatalog.normalizedCode(newCode) ?? currencyCode
-            linkedExpenseCurrencyCode = normalizedCode
-            item = item.updatedExpenseLink(
-                expenseId: item.linkedExpenseId,
-                amount: item.linkedExpenseAmount,
-                currencyCode: normalizedCode,
-                date: item.linkedExpenseDate
-            )
-
-            linkedExpenseAmountText = item.linkedExpenseAmount.map {
-                TripPlannerCurrencyDisplay.editableTextFromUSD(
-                    $0,
-                    currencyCode: normalizedCode,
-                    snapshot: currencyPreferenceStore.exchangeRateSnapshot
-                )
-            } ?? ""
+            let normalized = AppCurrencyCatalog.normalizedCode(newCode) ?? currencyCode
+            if normalized != newCode { linkedExpenseCurrencyCode = normalized }
+            linkedExpenseAmountText = storedChecklistCostText
         }
     }
 }
@@ -12798,7 +12989,7 @@ private struct TripPlannerExpensesPreviewSection: View {
     }
 
     private var outstandingTotal: Double {
-        expenses.flatMap(\.shares).filter { !$0.isPaid }.reduce(0) { $0 + $1.amountOwed }
+        expenses.reduce(0) { total, expense in total + expense.shares.filter { !$0.isPaid && $0.participantId != expense.paidById }.reduce(0) { $0 + $1.amountOwed } }
     }
 
     var body: some View {
@@ -12831,7 +13022,7 @@ private struct TripPlannerExpensesPreviewSection: View {
             amount: TripPlannerCurrencyDisplay.amountFromUSD(
                 amount,
                 currencyCode: currencyCode,
-                snapshot: currencyPreferenceStore.exchangeRateSnapshot
+                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
             ),
             currencyCode: currencyCode,
             font: .system(size: 21, weight: .bold),
@@ -12854,7 +13045,7 @@ private struct TripPlannerExpensesSection: View {
     }
 
     private var outstandingTotal: Double {
-        expenses.flatMap(\.shares).filter { !$0.isPaid }.reduce(0) { $0 + $1.amountOwed }
+        expenses.reduce(0) { total, expense in total + expense.shares.filter { !$0.isPaid && $0.participantId != expense.paidById }.reduce(0) { $0 + $1.amountOwed } }
     }
 
     var body: some View {
@@ -12916,7 +13107,7 @@ private struct TripPlannerExpensesSection: View {
             amount: TripPlannerCurrencyDisplay.amountFromUSD(
                 amount,
                 currencyCode: currencyCode,
-                snapshot: currencyPreferenceStore.exchangeRateSnapshot
+                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
             ),
             currencyCode: currencyCode,
             font: .system(size: 21, weight: .bold),
@@ -12933,13 +13124,17 @@ private struct TripPlannerExpensesEditorView: View {
 
     let trip: TripPlannerTrip
     let participants: [TripPlannerFriendSnapshot]
-    let currencyCode: String
+    let initialCurrencyCode: String
+    private var currencyCode: String {
+        currencyPreferenceStore.reportingCurrency(for: trip.id, fallback: initialCurrencyCode)
+    }
     let onSave: (TripPlannerTrip) -> Void
     private let countryCurrencyCodesByID: [String: String]
     private let tripLocalCurrencyCodes: [String]
 
     @State private var expenses: [TripPlannerExpense]
     @State private var composerPresentation: TripPlannerExpenseComposerPresentation?
+    @State private var selectedBalance: TripPlannerExpenseBalance?
 
     init(
         trip: TripPlannerTrip,
@@ -12949,7 +13144,7 @@ private struct TripPlannerExpensesEditorView: View {
     ) {
         self.trip = trip
         self.participants = participants
-        self.currencyCode = currencyCode
+        self.initialCurrencyCode = currencyCode
         self.onSave = onSave
         let currencyContext = TripPlannerCountryCurrencyContext.make(countryIds: trip.countryIds)
         self.countryCurrencyCodesByID = currencyContext.codesByCountryID
@@ -12965,7 +13160,7 @@ private struct TripPlannerExpensesEditorView: View {
         var totals = Dictionary(uniqueKeysWithValues: expenseParticipants.map { ($0.id, 0.0) })
 
         for expense in expenses {
-            for share in expense.shares where !share.isPaid {
+            for share in expense.shares where !share.isPaid && share.participantId != expense.paidById {
                 totals[expense.paidById, default: 0] += share.amountOwed
                 totals[share.participantId, default: 0] -= share.amountOwed
             }
@@ -13015,27 +13210,8 @@ private struct TripPlannerExpensesEditorView: View {
 
                 ScrollView {
                     VStack(spacing: 18) {
-                        if let rateDescription = currencyPreferenceStore.exchangeRateDescription(
-                            to: currencyCode
-                        ), currencyCode != "USD" {
-                            TripPlannerInfoCard(
-                                text: rateDescription,
-                                systemImage: "chart.line.uptrend.xyaxis"
-                            )
-                        }
-
-                        if !categoryBreakdown.isEmpty {
-                            TripPlannerSectionCard(
-                                title: String(localized: "trip_planner.expenses.spending_breakdown"),
-                                subtitle: ""
-                            ) {
-                                TripPlannerExpenseCategoryBreakdownView(
-                                    breakdown: categoryBreakdown,
-                                    totalSpent: expenses.reduce(0) { $0 + $1.totalAmount },
-                                    currencyCode: currencyCode
-                                )
-                            }
-                        }
+                        TripPlannerReportingCurrencyControl(tripID: trip.id, fallback: initialCurrencyCode,
+                            suggestedCodes: tripLocalCurrencyCodes + expenses.flatMap { [$0.entryCurrencyCode, $0.chargedCurrencyCode].compactMap { $0 } })
 
                         TripPlannerSectionCard(
                             title: String(localized: "trip_planner.expenses.outstanding_balances"),
@@ -13049,12 +13225,28 @@ private struct TripPlannerExpensesEditorView: View {
                             } else {
                                 VStack(spacing: 10) {
                                     ForEach(balances) { balance in
-                                        TripPlannerExpenseBalanceCard(
-                                            balance: balance,
-                                            currencyCode: currencyCode
-                                        )
+                                        Button {
+                                            selectedBalance = balance
+                                        } label: {
+                                            TripPlannerExpenseBalanceCard(balance: balance, currencyCode: currencyCode)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityHint("View expenses and settle payments")
                                     }
                                 }
+                            }
+                        }
+
+                        if !categoryBreakdown.isEmpty {
+                            TripPlannerSectionCard(
+                                title: String(localized: "trip_planner.expenses.spending_breakdown"),
+                                subtitle: ""
+                            ) {
+                                TripPlannerExpenseCategoryBreakdownView(
+                                    breakdown: categoryBreakdown,
+                                    totalSpent: expenses.reduce(0) { $0 + $1.totalAmount },
+                                    currencyCode: currencyCode
+                                )
                             }
                         }
 
@@ -13121,6 +13313,15 @@ private struct TripPlannerExpensesEditorView: View {
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.92), value: composerPresentation != nil)
+        .sheet(item: $selectedBalance) { balance in
+            TripPlannerSettlementSheet(
+                participant: balance,
+                participants: expenseParticipants,
+                currencyCode: currencyCode,
+                expenses: $expenses,
+                onSave: persistExpenses
+            )
+        }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(composerPresentation != nil)
@@ -13236,6 +13437,119 @@ private struct TripPlannerExpensesEditorView: View {
     }
 }
 
+private struct TripPlannerReportingCurrencyControl: View {
+    @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
+    let tripID: UUID
+    let fallback: String
+    var suggestedCodes: [String] = []
+    @State private var rateText = ""
+    @State private var editingCode: String?
+    private var code: String {
+        currencyPreferenceStore.reportingCurrency(for: tripID, fallback: fallback)
+    }
+    private var selectedCode: String {
+        currencyPreferenceStore.tripReportingCurrencies[tripID.uuidString] ?? fallback
+    }
+    private var enteredRate: Double? {
+        let value = Double(rateText.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
+        return value.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+    }
+
+    private var suggested: [String] {
+        var seen = Set<String>()
+        return (suggestedCodes + [currencyPreferenceStore.defaultCurrencyCode, selectedCode, "USD"])
+            .compactMap { AppCurrencyCatalog.normalizedCode($0) }
+            .filter { seen.insert($0).inserted }
+    }
+
+    private func currencyOption(_ option: String) -> some View {
+        Button {
+            currencyPreferenceStore.setReportingCurrency(option, for: tripID)
+            editingCode = nil
+        } label: {
+            HStack {
+                Text("\(option) \(AppCurrencyCatalog.symbol(for: option)) • \(AppCurrencyCatalog.displayName(for: option))")
+                if selectedCode == option { Image(systemName: "checkmark") }
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("Trip totals currency")
+                .font(.system(size: 13, weight: .semibold))
+            Menu {
+                Section(String(localized: "common.suggested")) {
+                    ForEach(suggested, id: \.self) { currencyOption($0) }
+                }
+                Divider()
+                ForEach(AppCurrencyCatalog.supportedCodes.filter { !suggested.contains($0) }, id: \.self) {
+                    currencyOption($0)
+                }
+            } label: {
+                HStack {
+                    Text("\(code) \(AppCurrencyCatalog.symbol(for: code)) • \(AppCurrencyCatalog.displayName(for: code))")
+                        .font(.system(size: 15, weight: .bold))
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                }
+                .padding(10)
+                .background(.white.opacity(0.8), in: RoundedRectangle(cornerRadius: 12))
+            }
+            if selectedCode != code {
+                Text("\(selectedCode) rate unavailable. Totals are shown in USD until a rate is available.")
+                    .font(.caption)
+            }
+            Text(currencyPreferenceStore.tripRateDescription(for: selectedCode))
+                .font(.caption)
+            Text("Display conversion only. Saved expense rates stay fixed.")
+                .font(.caption2)
+                .foregroundStyle(.black.opacity(0.62))
+            HStack {
+                Button("Refresh rates") {
+                    Task { await currencyPreferenceStore.refreshRatesIfNeeded(force: true) }
+                }
+                .disabled(currencyPreferenceStore.isRefreshingRates)
+                Spacer()
+                if selectedCode != "USD" {
+                    Button("Edit rate") {
+                        let rate = CurrencyConversion.convert(1, from: "USD", to: selectedCode,
+                                                              snapshot: currencyPreferenceStore.tripExchangeRateSnapshot)
+                        rateText = rate.map { String($0) } ?? ""
+                        editingCode = selectedCode
+                    }
+                }
+            }
+            .font(.system(size: 13, weight: .bold))
+            if let editingCode {
+                Text("1 USD equals how many \(editingCode)?")
+                    .font(.caption)
+                TextField("Exchange rate", text: $rateText)
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Button("Use live rate") {
+                        currencyPreferenceStore.setTripRateOverride(nil, for: editingCode)
+                        self.editingCode = nil
+                    }
+                    Spacer()
+                    Button("Cancel") { self.editingCode = nil }
+                    Button("Apply") {
+                        guard let enteredRate else { return }
+                        currencyPreferenceStore.setTripRateOverride(enteredRate, for: editingCode)
+                        self.editingCode = nil
+                    }
+                    .disabled(enteredRate == nil)
+                }
+                .font(.caption.bold())
+            }
+        }
+        .foregroundStyle(.black)
+        .padding(14)
+        .background(Color.white.opacity(0.65), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
 private struct TripPlannerExpenseComposerPresentation: Identifiable {
     let id = UUID()
     let expense: TripPlannerExpense?
@@ -13265,7 +13579,7 @@ private struct TripPlannerExpenseBalanceCard: View {
                 amount: TripPlannerCurrencyDisplay.amountFromUSD(
                     abs(balance.amount),
                     currencyCode: currencyCode,
-                    snapshot: currencyPreferenceStore.exchangeRateSnapshot
+                    snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
                 ),
                 currencyCode: currencyCode,
                 font: .system(size: 24, weight: .bold),
@@ -13273,6 +13587,9 @@ private struct TripPlannerExpenseBalanceCard: View {
                 color: balanceColor,
                 minimumFractionDigits: 2
             )
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(balanceColor.opacity(0.6))
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -13301,6 +13618,196 @@ private struct TripPlannerExpenseBalanceCard: View {
     }
 }
 
+// A settlement records existing payments only. It never initiates a transfer
+// or nets unrelated obligations to other group members.
+private struct TripPlannerSettlementDebt: Identifiable {
+    let expense: TripPlannerExpense
+    let share: TripPlannerExpenseShare
+    let isOutgoing: Bool
+    let counterpartyID: String
+    let counterpartyName: String
+    var id: String { expense.id.uuidString + ":" + share.id.uuidString }
+}
+
+private struct TripPlannerSettlementSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
+    let participant: TripPlannerExpenseBalance
+    let participants: [TripPlannerExpenseParticipant]
+    let currencyCode: String
+    @Binding var expenses: [TripPlannerExpense]
+    let onSave: () -> Void
+    @State private var confirmsAll = false
+
+    private var debts: [TripPlannerSettlementDebt] {
+        expenses.flatMap { expense in
+            expense.shares.compactMap { share -> TripPlannerSettlementDebt? in
+                guard share.participantId != expense.paidById,
+                      share.amountOwed > 0,
+                      share.participantId == participant.participantId || expense.paidById == participant.participantId
+                else { return nil }
+                let outgoing = share.participantId == participant.participantId
+                let otherID = outgoing ? expense.paidById : share.participantId
+                let otherName = participants.first(where: { $0.id == otherID })?.name
+                    ?? (outgoing ? expense.paidByName : share.participantName)
+                return TripPlannerSettlementDebt(expense: expense, share: share, isOutgoing: outgoing,
+                    counterpartyID: otherID, counterpartyName: otherName)
+            }
+        }.sorted { $0.expense.date > $1.expense.date }
+    }
+
+    private var openDebts: [TripPlannerSettlementDebt] { debts.filter { !$0.share.isPaid } }
+    private var settledDebts: [TripPlannerSettlementDebt] { debts.filter { $0.share.isPaid } }
+    private var netUSD: Double {
+        openDebts.reduce(0) { $0 + ($1.isOutgoing ? -$1.share.amountOwed : $1.share.amountOwed) }
+    }
+
+    private var counterparties: [String] {
+        // Sort by name with stable fallback and group opposing debts together.
+        let ids = Set(openDebts.map(\.counterpartyID))
+        return ids.sorted { lhs, rhs in
+            let a = openDebts.first { $0.counterpartyID == lhs }?.counterpartyName ?? lhs
+            let b = openDebts.first { $0.counterpartyID == rhs }?.counterpartyName ?? rhs
+            return a == b ? lhs < rhs : a.localizedCaseInsensitiveCompare(b) == .orderedAscending
+        }
+    }
+
+    private func amount(_ usd: Double) -> String {
+        TripPlannerCurrencyDisplay.stringFromUSD(abs(usd), currencyCode: currencyCode,
+            snapshot: currencyPreferenceStore.tripExchangeRateSnapshot, minimumFractionDigits: 2)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(netUSD < -0.009 ? "Net amount owed" : netUSD > 0.009 ? "Net amount to receive" : "Net balance")
+                            .font(.subheadline.weight(.semibold))
+                        Text(amount(netUSD))
+                            .font(.system(size: 31, weight: .bold))
+                            .foregroundStyle(netUSD < -0.009 ? Color.red : Color.green)
+                        if !openDebts.isEmpty {
+                            Text("Mark payments individually or confirm all payments have been settled.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(Color.white.opacity(0.86), in: RoundedRectangle(cornerRadius: 18))
+
+                    if openDebts.isEmpty {
+                        Label("All payments settled", systemImage: "checkmark.circle.fill")
+                            .font(.headline)
+                            .foregroundStyle(.green)
+                            .padding(12)
+                    } else {
+                        Button {
+                            confirmsAll = true
+                        } label: {
+                            Label("Mark all payments settled", systemImage: "checkmark.circle")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(14)
+                                .background(Color.black, in: RoundedRectangle(cornerRadius: 16))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain)
+                        ForEach(counterparties, id: \.self) { otherID in
+                            let items = openDebts.filter { $0.counterpartyID == otherID }
+                            let net = items.reduce(0) { $0 + ($1.isOutgoing ? -$1.share.amountOwed : $1.share.amountOwed) }
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(items.first?.counterpartyName ?? "Traveler").font(.headline)
+                                Text(net < -0.009 ? "Net to pay: " + amount(net) : net > 0.009 ? "Net to receive: " + amount(net) : "Net zero — payments still open")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                ForEach(items) { debt in debtRow(debt) }
+                            }
+                            .padding(14)
+                            .background(Color.white.opacity(0.86), in: RoundedRectangle(cornerRadius: 16))
+                        }
+                    }
+
+                    if !settledDebts.isEmpty {
+                        DisclosureGroup("Settled payments (\(settledDebts.count))") {
+                            VStack(spacing: 10) {
+                                ForEach(settledDebts) { debt in debtRow(debt) }
+                            }
+                            .padding(.top, 10)
+                        }
+                        .padding(14)
+                        .background(Color.white.opacity(0.86), in: RoundedRectangle(cornerRadius: 16))
+                        .tint(.black)
+                    }
+                }
+                .padding(16)
+                .padding(.bottom, 20)
+            }
+            .background(Color(red: 0.98, green: 0.95, blue: 0.89).ignoresSafeArea())
+            .foregroundStyle(.black)
+            .navigationTitle(participant.participantName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.fontWeight(.bold)
+                }
+            }
+            .confirmationDialog("Mark all payments settled?", isPresented: $confirmsAll, titleVisibility: .visible) {
+                Button("Confirm settled") { change(openDebts, paid: true) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Only confirm if every open payment involving \(participant.participantName) has been paid or mutually settled with the listed travelers. No money will be transferred.")
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    private func debtRow(_ debt: TripPlannerSettlementDebt) -> some View {
+        Button {
+            change([debt], paid: !debt.share.isPaid)
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(debt.expense.title).font(.subheadline.weight(.semibold))
+                    Text((debt.isOutgoing ? "To " : "From ") + debt.counterpartyName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(AppDateFormatting.dateString(from: debt.expense.date, dateStyle: .medium))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                VStack(alignment: .trailing, spacing: 4) {
+                    let originalShare = debt.expense.recordedShareDisplay(debt.share.amountOwed)
+                    Text(AppCurrencyFormatter.string(amount: originalShare.amount, currencyCode: originalShare.currencyCode, minimumFractionDigits: 2))
+                        .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                    if originalShare.currencyCode != currencyCode {
+                        Text(amount(debt.share.amountOwed)).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Label(debt.share.isPaid ? "Paid" : "Mark paid",
+                          systemImage: debt.share.isPaid ? "checkmark.circle.fill" : "circle")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(debt.share.isPaid ? Color.green : Color.primary)
+                }
+            }
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(debt.share.isPaid ? "Mark unpaid" : "Mark paid")
+    }
+
+    private func change(_ debts: [TripPlannerSettlementDebt], paid: Bool) {
+        let grouped = Dictionary(grouping: debts, by: { $0.expense.id })
+        expenses = expenses.map { expense in
+            guard let items = grouped[expense.id] else { return expense }
+            return expense.withSettlement(for: Set(items.map { $0.share.id }), paid: paid)
+        }
+        onSave()
+    }
+}
+
 private struct TripPlannerExpenseComposerOverlay: View {
     @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
 
@@ -13314,6 +13821,16 @@ private struct TripPlannerExpenseComposerOverlay: View {
 
     @State private var title = ""
     @State private var amountText = ""
+    @State private var recordsActualCharge = false
+    @State private var chargedAmountText = ""
+    @State private var chargedCurrencyCode = "USD"
+    @State private var initialEntryAmountText: String?
+    @State private var initialEntryCurrencyCode: String?
+    @State private var restoringLegacyReceipt = false
+    @State private var legacyRateExplicitlyChanged = false
+    @State private var expenseRate: TripPlannerLockedExpenseRate?
+    @State private var showsRateDetails = false
+    @State private var manualRateText = ""
     @State private var entryCurrencyCode: String
     @State private var category: TripPlannerExpenseCategory = .other
     @State private var customCategoryName = ""
@@ -13323,7 +13840,6 @@ private struct TripPlannerExpenseComposerOverlay: View {
     @State private var selectedParticipantIds: Set<String> = []
     @State private var shareStates: [String: TripPlannerExpenseShareDraftState] = [:]
     @State private var isShowingCustomCategoryPrompt = false
-    @State private var isShowingTitlePrompt = false
     @State private var isShowingDeleteConfirmation = false
 
     init(
@@ -13343,16 +13859,24 @@ private struct TripPlannerExpenseComposerOverlay: View {
         self.onDeleteExpense = onDeleteExpense
         self.onSaveExpense = onSaveExpense
         _title = State(initialValue: existingExpense?.title ?? "")
-        _entryCurrencyCode = State(initialValue: existingExpense?.entryCurrencyCode ?? currencyCode)
+        let resolvedEntryCode = existingExpense?.entryCurrencyCode
+            ?? (suggestedCurrencyCodes(existingExpense?.date ?? Date()).count == 1
+                ? suggestedCurrencyCodes(existingExpense?.date ?? Date()).first ?? currencyCode : currencyCode)
+        // Historical non-USD entries have their entry code, but the exact
+        // receipt amount may not exist. Keep the code and use a blank field
+        // until the traveler explicitly restores a receipt.
+        _entryCurrencyCode = State(initialValue: resolvedEntryCode)
+        let resolvedChargedCode = existingExpense?.chargedCurrencyCode ?? CurrencyPreferenceStore.persistedDefaultCurrencyCode()
+        _chargedCurrencyCode = State(initialValue: resolvedChargedCode)
+        _recordsActualCharge = State(initialValue: existingExpense?.chargedAmount != nil)
+        _chargedAmountText = State(initialValue: existingExpense?.chargedAmount.map { AppCurrencyFormatter.editableText(amount: $0, currencyCode: resolvedChargedCode, locale: .current) } ?? "")
         if let existingExpense {
             _amountText = State(
-                initialValue: existingExpense.totalAmount == 0
-                    ? ""
-                    : TripPlannerCurrencyDisplay.editableTextFromUSD(
-                        existingExpense.totalAmount,
-                        currencyCode: existingExpense.entryCurrencyCode ?? currencyCode,
-                        snapshot: CurrencyPreferenceStore.persistedExchangeRateSnapshot()
-                    )
+                initialValue: existingExpense.originalAmount.map {
+                    AppCurrencyFormatter.editableText(amount: $0, currencyCode: resolvedEntryCode, locale: .current)
+                } ?? (existingExpense.entryCurrencyCode == "USD" && existingExpense.chargedAmount == nil
+                    ? AppCurrencyFormatter.editableText(amount: existingExpense.totalAmount, currencyCode: "USD", locale: .current)
+                    : "")
             )
             _category = State(initialValue: existingExpense.category)
             _customCategoryName = State(initialValue: existingExpense.customCategoryName ?? "")
@@ -13384,13 +13908,202 @@ private struct TripPlannerExpenseComposerOverlay: View {
 
     private var canSaveExpense: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && parsedAmount != nil
+            && (usesLegacyLedgerOnly || parsedAmount != nil)
+            && ledgerAmount?.isFinite == true
+            && !draftShares.isEmpty
             && !selectedBeneficiaryIds.isEmpty
             && !selectedPayerId.isEmpty
     }
 
     private var parsedAmount: Double? {
-        Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines))
+        positiveAmount(amountText)
+    }
+
+    private func positiveAmount(_ text: String) -> Double? {
+        let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
+        return value.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+    }
+
+    private var actualAmount: Double? {
+        if usesLegacyLedgerOnly { return existingExpense?.totalAmount }
+        guard let amount = recordsActualCharge ? positiveAmount(chargedAmountText) : parsedAmount else { return nil }
+        let scale = pow(10.0, Double(AppCurrencyCatalog.minorUnitDigits(for: actualCode)))
+        guard (amount * scale).isFinite, abs(amount * scale - (amount * scale).rounded()) < 0.0001 else { return nil }
+        return amount
+    }
+    private var actualCode: String { usesLegacyLedgerOnly ? "USD" : (recordsActualCharge ? chargedCurrencyCode : entryCurrencyCode) }
+
+    private var ledgerAmount: Double? {
+        if usesLegacyLedgerOnly { return existingExpense?.totalAmount }
+        guard parsedAmount != nil, let actualAmount,
+              let rate = effectiveExpenseRate, rate.currencyCode == actualCode
+        else { return nil }
+        if preservesHistoricalLedgerWhenRestoring { return existingExpense?.totalAmount }
+        if isLegacyAmount, !recordsActualCharge, actualCode == "USD",
+           initialEntryAmountText.flatMap(positiveAmount) == parsedAmount,
+           let existingExpense {
+            return existingExpense.totalAmount
+        }
+        if let existingExpense, savedActualCode == actualCode,
+           let storedAmount = existingExpense.chargedAmount ?? existingExpense.originalAmount,
+           storedAmount == actualAmount, storedAmount > 0,
+           rate.usdPerUnit == (existingExpense.ledgerExchangeRate ?? existingExpense.totalAmount / storedAmount) {
+            return existingExpense.totalAmount
+        }
+        return TripPlannerLockedExpenseRate.convertToUSD(amount: actualAmount, rate: rate.usdPerUnit)
+    }
+
+    private var savedActualCode: String? {
+        guard let existingExpense else { return nil }
+        return existingExpense.chargedCurrencyCode
+            ?? (existingExpense.originalAmount == nil ? "USD" : existingExpense.entryCurrencyCode)
+    }
+
+    private func suggestedRate(for code: String, preferSaved: Bool = true) -> TripPlannerLockedExpenseRate? {
+        if code == "USD" {
+            return TripPlannerLockedExpenseRate(currencyCode: code, usdPerUnit: 1, source: "USD charge (no conversion)")
+        }
+        if preferSaved, let existingExpense, savedActualCode == code,
+           let charged = existingExpense.chargedAmount ?? existingExpense.originalAmount, charged > 0 {
+            let rate = existingExpense.ledgerExchangeRate ?? existingExpense.totalAmount / charged
+            if rate.isFinite, rate > 0 {
+                return TripPlannerLockedExpenseRate(currencyCode: code, usdPerUnit: rate,
+                    source: existingExpense.ledgerExchangeRateSource ?? "Previously recorded expense rate")
+            }
+        }
+        guard let snapshot = currencyPreferenceStore.exchangeRateSnapshot,
+              let rate = CurrencyConversion.convert(1, from: code, to: "USD", snapshot: snapshot)
+        else { return nil }
+        let date = snapshot.publishedAt ?? snapshot.fetchedAt
+        return TripPlannerLockedExpenseRate(currencyCode: code, usdPerUnit: rate,
+            source: "ExchangeRate-API • " + AppDateFormatting.dateString(from: date, dateStyle: .medium))
+    }
+
+    private func loadExpenseRate(preferSaved: Bool = true) {
+        expenseRate = suggestedRate(for: actualCode, preferSaved: preferSaved)
+        manualRateText = effectiveExpenseRate.map {
+            AppCurrencyFormatter.numberText(amount: $0.usdPerUnit, locale: .current, maximumFractionDigits: 12)
+                .replacingOccurrences(of: Locale.current.groupingSeparator ?? ",", with: "")
+        } ?? ""
+    }
+
+    private var isLegacyAmount: Bool {
+        existingExpense != nil && existingExpense?.originalAmount == nil && existingExpense?.chargedAmount == nil
+    }
+
+    private var missingHistoricalReceipt: Bool {
+        isLegacyAmount && existingExpense?.entryCurrencyCode != "USD"
+    }
+
+    private var usesLegacyLedgerOnly: Bool { missingHistoricalReceipt && !restoringLegacyReceipt }
+
+    private var preservesHistoricalLedgerWhenRestoring: Bool {
+        missingHistoricalReceipt && restoringLegacyReceipt && !recordsActualCharge
+            && actualCode != "USD" && !legacyRateExplicitlyChanged
+    }
+
+    private var effectiveExpenseRate: TripPlannerLockedExpenseRate? {
+        if preservesHistoricalLedgerWhenRestoring {
+            guard let original = parsedAmount, let total = existingExpense?.totalAmount,
+                  original > 0, total.isFinite, total > 0 else { return nil }
+            return TripPlannerLockedExpenseRate(currencyCode: actualCode, usdPerUnit: total / original,
+                source: "Recovered from recorded USD value")
+        }
+        return expenseRate
+    }
+
+    @ViewBuilder
+    private var historicalReceiptInfo: some View {
+        if let existingExpense {
+            let display = existingExpense.receiptDisplay(snapshot: currencyPreferenceStore.exchangeRateSnapshot)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(existingExpense.entryCurrencyCode.map {
+                    "Original currency: " + $0 + " • " + AppCurrencyCatalog.displayName(for: $0)
+                } ?? "Original currency not saved")
+                    .font(.system(size: 14, weight: .bold))
+                if display.kind == .estimated, let amount = display.amount {
+                    Text("Estimated receipt: ≈ " + AppCurrencyFormatter.string(amount: amount,
+                        currencyCode: display.currencyCode, minimumFractionDigits: 2))
+                        .font(.subheadline.weight(.semibold))
+                }
+                Text("Recorded: " + AppCurrencyFormatter.string(amount: existingExpense.totalAmount,
+                    currencyCode: "USD", minimumFractionDigits: 2))
+                    .font(.caption.weight(.semibold))
+                Text("This older expense did not save the exact receipt amount. You can restore it without changing the recorded balance.")
+                    .font(.caption)
+                    .foregroundStyle(.black.opacity(0.65))
+                Button("Enter original receipt amount") {
+                    restoringLegacyReceipt = true
+                    amountText = ""
+                    legacyRateExplicitlyChanged = false
+                }
+                .font(.subheadline.bold())
+            }
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(.white.opacity(0.68), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    @ViewBuilder
+    private var expenseRateControl: some View {
+        if actualCode != "USD" {
+            DisclosureGroup(isExpanded: $showsRateDetails) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("1 \(actualCode) equals how many USD?")
+                        .font(.caption.weight(.semibold))
+                    HStack {
+                        TextField("USD per \(actualCode)", text: $manualRateText)
+                            .keyboardType(.decimalPad)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Apply") {
+                            guard let rate = positiveAmount(manualRateText), rate <= 1_000_000 else { return }
+                            legacyRateExplicitlyChanged = true
+                            expenseRate = TripPlannerLockedExpenseRate(currencyCode: actualCode, usdPerUnit: rate, source: "Manual expense rate")
+                        }
+                        .disabled(positiveAmount(manualRateText).map { $0 > 1_000_000 } ?? true)
+                        .font(.caption.bold())
+                    }
+                    Button("Use latest rate") {
+                        let code = actualCode
+                        Task {
+                            await currencyPreferenceStore.refreshRatesIfNeeded(force: true)
+                            guard code == actualCode else { return }
+                            legacyRateExplicitlyChanged = true
+                            loadExpenseRate(preferSaved: false)
+                        }
+                    }
+                    .font(.caption.bold())
+                    .disabled(currencyPreferenceStore.isRefreshingRates)
+                    Text("This rate is saved with this expense. Changing trip totals currency or refreshing rates won't change its recorded USD value.")
+                        .font(.caption)
+                        .foregroundStyle(.black.opacity(0.65))
+                    if existingExpense?.shares.contains(where: { $0.isPaid && $0.participantId != existingExpense?.paidById }) == true {
+                        Text("Editing this rate changes the recorded shares; existing payment statuses stay marked as recorded.")
+                            .font(.caption)
+                            .foregroundStyle(.black.opacity(0.65))
+                    }
+                }
+                .padding(.top, 8)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Expense exchange rate").font(.system(size: 13, weight: .bold))
+                    if let rate = effectiveExpenseRate, rate.currencyCode == actualCode {
+                        Text("1 \(actualCode) = \(AppCurrencyFormatter.numberText(amount: rate.usdPerUnit, maximumFractionDigits: 10)) USD")
+                            .font(.caption.weight(.semibold))
+                        Text(rate.source).font(.caption2).foregroundStyle(.black.opacity(0.65))
+                    } else {
+                        Text("Unavailable — tap to enter a rate").font(.caption).foregroundStyle(.red)
+                    }
+                }
+            }
+            .tint(.black)
+            .foregroundStyle(.black)
+            .padding(12)
+            .background(Color.white.opacity(0.68), in: RoundedRectangle(cornerRadius: 12))
+        }
     }
 
     private var selectedBeneficiaryIds: [String] {
@@ -13423,19 +14136,25 @@ private struct TripPlannerExpenseComposerOverlay: View {
     }
 
     private var draftShares: [TripPlannerExpenseShare] {
-        let amount = parsedAmount ?? 0
-        let equalShare = selectedBeneficiaries.isEmpty ? 0 : amount / Double(selectedBeneficiaries.count)
-
-        return selectedBeneficiaries.compactMap { participant in
-            guard participant.id != selectedPayerId else { return nil }
+        let amount = actualAmount ?? 0
+        let beneficiaries = selectedBeneficiaries
+        guard !beneficiaries.isEmpty else { return [] }
+        let amounts = TripPlannerExpenseMath.equalShares(
+            amount: amount, fractionDigits: AppCurrencyCatalog.minorUnitDigits(for: actualCode),
+            count: beneficiaries.count
+        )
+        guard amounts.count == beneficiaries.count else { return [] }
+        return beneficiaries.enumerated().map { index, participant in
+            let isPayer = participant.id == selectedPayerId
             let state = shareStates[participant.id] ?? TripPlannerExpenseShareDraftState(isPaid: false, paymentMethod: nil)
             return TripPlannerExpenseShare(
+                id: existingExpense?.shares.first(where: { $0.participantId == participant.id })?.id ?? UUID(uuidString: participant.id) ?? UUID(),
                 participantId: participant.id,
                 participantName: participant.name,
                 participantUsername: participant.username,
-                amountOwed: equalShare,
-                isPaid: state.isPaid,
-                paymentMethod: state.paymentMethod
+                amountOwed: amounts[index],
+                isPaid: isPayer || state.isPaid,
+                paymentMethod: isPayer ? .manual : state.paymentMethod
             )
         }
     }
@@ -13446,11 +14165,6 @@ private struct TripPlannerExpenseComposerOverlay: View {
             return trimmedCustom
         }
         return category.title
-    }
-
-    private var displayTitle: String {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Expense title" : trimmed
     }
 
     var body: some View {
@@ -13488,25 +14202,21 @@ private struct TripPlannerExpenseComposerOverlay: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        HStack(alignment: .top, spacing: 12) {
-                            Button {
-                                isShowingTitlePrompt = true
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Text(displayTitle)
-                                        .font(.system(size: 24, weight: .black, design: .rounded))
-                                        .foregroundStyle(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .black.opacity(0.42) : .black)
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.leading)
-
-                                    Image(systemName: "pencil")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundStyle(.black.opacity(0.55))
-                                }
-                            }
-                            .buttonStyle(.plain)
-
-                            Spacer(minLength: 0)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Expense name (required)")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.black)
+                            TextField("e.g. Campervan rental", text: $title)
+                                .font(.system(size: 19, weight: .semibold))
+                                .foregroundStyle(.black)
+                                .padding(14)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                                .accessibilityIdentifier("expenseTitle")
+                        }
+                        HStack {
+                            Text("Date")
+                                .font(.system(size: 14, weight: .semibold))
+                            Spacer()
 
                             DatePicker(
                                 "",
@@ -13525,8 +14235,11 @@ private struct TripPlannerExpenseComposerOverlay: View {
                         }
 
                         VStack(alignment: .leading, spacing: 12) {
+                            if usesLegacyLedgerOnly {
+                                historicalReceiptInfo
+                            } else {
                             TripPlannerCurrencyInput(
-                                title: String(localized: "trip_planner.expenses.amount"),
+                                title: "Original receipt amount",
                                 currencyCode: entryCurrencyCode,
                                 currencySelection: $entryCurrencyCode,
                                 suggestedCurrencyCodes: [
@@ -13535,6 +14248,49 @@ private struct TripPlannerExpenseComposerOverlay: View {
                                 text: $amountText,
                                 placeholder: "0.00"
                             )
+
+                            if missingHistoricalReceipt {
+                                HStack {
+                                    Text("Enter the exact value from your receipt. Changing the USD charge or rate changes the recorded balance.")
+                                        .font(.caption)
+                                        .foregroundStyle(.black.opacity(0.65))
+                                    Spacer(minLength: 4)
+                                    Button("Cancel") {
+                                        recordsActualCharge = false
+                                        restoringLegacyReceipt = false
+                                        amountText = ""
+                                    }
+                                    .font(.caption.bold())
+                                }
+                            }
+                            Toggle("I was charged a different amount / currency", isOn: $recordsActualCharge)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.black)
+                                .tint(.black)
+                            if recordsActualCharge {
+                                TripPlannerCurrencyInput(
+                                    title: "Actual amount paid",
+                                    currencyCode: chargedCurrencyCode,
+                                    currencySelection: $chargedCurrencyCode,
+                                    suggestedCurrencyCodes: [currencyPreferenceStore.defaultCurrencyCode, entryCurrencyCode],
+                                    text: $chargedAmountText,
+                                    placeholder: "0.00"
+                                )
+                                Text("Balances use the actual charged amount. The receipt amount is saved separately.")
+                                    .font(.caption)
+                                    .foregroundStyle(.black.opacity(0.7))
+                                if let receipt = parsedAmount, let charge = actualAmount {
+                                    Text("1 \(entryCurrencyCode) = \(AppCurrencyFormatter.numberText(amount: charge / receipt, maximumFractionDigits: 8)) \(chargedCurrencyCode) • Actual transaction rate")
+                                        .font(.caption)
+                                }
+                            }
+                            expenseRateControl
+                            if actualAmount != nil && ledgerAmount == nil {
+                                Text("Exchange rate unavailable for \(actualCode). Open Expense exchange rate to enter one.")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.red)
+                            }
+                            }
 
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("trip_planner.expenses.category")
@@ -13631,7 +14387,8 @@ private struct TripPlannerExpenseComposerOverlay: View {
                                     ForEach(draftShares) { share in
                                         TripPlannerExpenseShareEditorRow(
                                             share: share,
-                                            currencyCode: currencyCode,
+                                            currencyCode: actualCode,
+                                            isPayer: share.participantId == selectedPayerId,
                                             participant: participants.first(where: { $0.id == share.participantId }),
                                             onUpdate: { isPaid in
                                                 shareStates[share.participantId] = TripPlannerExpenseShareDraftState(
@@ -13700,20 +14457,6 @@ private struct TripPlannerExpenseComposerOverlay: View {
                 .zIndex(2)
             }
 
-            if isShowingTitlePrompt {
-                TripPlannerExpenseTitlePrompt(
-                    initialValue: title,
-                    onCancel: {
-                        isShowingTitlePrompt = false
-                    },
-                    onSave: { newTitle in
-                        title = newTitle
-                        isShowingTitlePrompt = false
-                    }
-                )
-                .zIndex(3)
-            }
-
             if isShowingDeleteConfirmation {
                 TripPlannerExpenseDeleteConfirmationPrompt(
                     onCancel: {
@@ -13728,9 +14471,14 @@ private struct TripPlannerExpenseComposerOverlay: View {
             }
         }
         .onAppear {
+            if initialEntryCurrencyCode == nil {
+                initialEntryCurrencyCode = entryCurrencyCode
+                initialEntryAmountText = amountText
+            }
             entryCurrencyCode = AppCurrencyCatalog.normalizedCode(entryCurrencyCode) ?? currencyCode
+            if expenseRate == nil { loadExpenseRate() }
             if selectedPayerId.isEmpty {
-                selectedPayerId = participants.first?.id ?? ""
+                selectedPayerId = participants.first(where: { $0.id == SupabaseManager.shared.currentUserId?.uuidString })?.id ?? participants.first?.id ?? ""
             }
             if selectedParticipantIds.isEmpty {
                 if category.suggestedSplitMode == .selectedPeople, let firstParticipant = participants.first {
@@ -13741,16 +14489,10 @@ private struct TripPlannerExpenseComposerOverlay: View {
             }
             normalizeShareStates()
         }
-        .onChange(of: category) { _, newCategory in
-            splitMode = newCategory.suggestedSplitMode
-            if newCategory.suggestedSplitMode == .everyone {
-                selectedParticipantIds = Set(participants.map(\.id))
-            } else if selectedParticipantIds.isEmpty, let payer = participants.first(where: { $0.id == selectedPayerId }) ?? participants.first {
-                selectedParticipantIds = [payer.id]
+        .onChange(of: selectedPayerId) { oldPayerId, newPayerId in
+            if !oldPayerId.isEmpty && oldPayerId != newPayerId {
+                shareStates[oldPayerId] = TripPlannerExpenseShareDraftState(isPaid: false, paymentMethod: nil)
             }
-            normalizeShareStates()
-        }
-        .onChange(of: selectedPayerId) { _, newPayerId in
             if splitMode == .selectedPeople, selectedParticipantIds.isEmpty, !newPayerId.isEmpty {
                 selectedParticipantIds = [newPayerId]
             }
@@ -13763,49 +14505,44 @@ private struct TripPlannerExpenseComposerOverlay: View {
             normalizeShareStates()
         }
         .onChange(of: amountText) { _, _ in
+            if preservesHistoricalLedgerWhenRestoring { loadExpenseRate() }
             normalizeShareStates()
         }
-        .onChange(of: entryCurrencyCode) { _, newCode in
-            let normalizedCode = AppCurrencyCatalog.normalizedCode(newCode) ?? currencyCode
-            entryCurrencyCode = normalizedCode
-
-            if let existingExpense {
-                amountText = existingExpense.totalAmount == 0
-                    ? ""
-                    : TripPlannerCurrencyDisplay.editableTextFromUSD(
-                        existingExpense.totalAmount,
-                        currencyCode: normalizedCode,
-                        snapshot: currencyPreferenceStore.exchangeRateSnapshot
-                    )
-            }
+        .onChange(of: actualCode) { _, _ in
+            legacyRateExplicitlyChanged = false
+            loadExpenseRate()
+        }
+        .onChange(of: currencyPreferenceStore.exchangeRateSnapshot) { _, _ in
+            // Only fill a missing rate after a background fetch; never replace a locked one.
+            if expenseRate == nil { loadExpenseRate() }
         }
     }
 
     private func saveExpense() {
         guard
-            let amount = parsedAmount,
+            usesLegacyLedgerOnly || parsedAmount != nil,
             let payer = participants.first(where: { $0.id == selectedPayerId })
         else {
             return
         }
 
         let beneficiaries = selectedBeneficiaries
-        let amountInUSD = TripPlannerCurrencyDisplay.amountToUSD(
-            amount,
-            currencyCode: entryCurrencyCode,
-            snapshot: currencyPreferenceStore.exchangeRateSnapshot
-        )
+        guard let amountInUSD = ledgerAmount, let actualAmount, actualAmount > 0 else { return }
+        let keepLegacy = usesLegacyLedgerOnly
+        let unchangedAllocation = existingExpense?.totalAmount == amountInUSD &&
+            Set(existingExpense?.participantIds ?? []) == Set(beneficiaries.map(\.id)) &&
+            existingExpense?.paidById == payer.id
         let convertedShares = draftShares.map { share in
             TripPlannerExpenseShare(
                 id: share.id,
                 participantId: share.participantId,
                 participantName: share.participantName,
                 participantUsername: share.participantUsername,
-                amountOwed: TripPlannerCurrencyDisplay.amountToUSD(
-                    share.amountOwed,
-                    currencyCode: entryCurrencyCode,
-                    snapshot: currencyPreferenceStore.exchangeRateSnapshot
-                ),
+                amountOwed: unchangedAllocation
+                    ? (existingExpense?.shares.first(where: { $0.participantId == share.participantId })?.amountOwed
+                       ?? (share.participantId == payer.id ? existingExpense?.payerShare?.amountOwed : nil)
+                       ?? share.amountOwed / actualAmount * amountInUSD)
+                    : share.amountOwed / actualAmount * amountInUSD,
                 isPaid: share.isPaid,
                 paymentMethod: share.paymentMethod
             )
@@ -13817,7 +14554,12 @@ private struct TripPlannerExpenseComposerOverlay: View {
                 linkedChecklistItemId: existingExpense?.linkedChecklistItemId,
                 category: category,
                 customCategoryName: customCategoryName,
-                entryCurrencyCode: entryCurrencyCode,
+                entryCurrencyCode: keepLegacy ? existingExpense?.entryCurrencyCode : entryCurrencyCode,
+                originalAmount: keepLegacy ? existingExpense?.originalAmount : parsedAmount,
+                chargedAmount: recordsActualCharge ? actualAmount : nil,
+                chargedCurrencyCode: recordsActualCharge ? chargedCurrencyCode : nil,
+                ledgerExchangeRate: keepLegacy ? existingExpense?.ledgerExchangeRate : effectiveExpenseRate?.usdPerUnit,
+                ledgerExchangeRateSource: keepLegacy ? existingExpense?.ledgerExchangeRateSource : effectiveExpenseRate?.source,
                 title: title.trimmingCharacters(in: .whitespacesAndNewlines),
                 totalAmount: amountInUSD,
                 paidById: payer.id,
@@ -13852,6 +14594,10 @@ private struct TripPlannerExpenseRow: View {
     let currencyCode: String
     let onEdit: (() -> Void)?
 
+    private var receipt: TripPlannerReceiptDisplay {
+        expense.receiptDisplay(snapshot: currencyPreferenceStore.exchangeRateSnapshot)
+    }
+
     var body: some View {
         Group {
             if let onEdit {
@@ -13880,18 +14626,25 @@ private struct TripPlannerExpenseRow: View {
                             .padding(.vertical, 5)
                             .background(Capsule().fill(expense.categoryBackgroundTint))
 
-                        AppCurrencyAmountLabel(
-                            amount: TripPlannerCurrencyDisplay.amountFromUSD(
-                                expense.totalAmount,
-                                currencyCode: currencyCode,
-                                snapshot: currencyPreferenceStore.exchangeRateSnapshot
-                            ),
-                            currencyCode: currencyCode,
-                            font: .system(size: 14, weight: .black),
-                            fontSize: 14,
-                            color: .black,
-                            minimumFractionDigits: 2
-                        )
+                        HStack(spacing: 3) {
+                            if receipt.kind == .estimated {
+                                Text("≈").font(.caption.bold())
+                            }
+                            if let amount = receipt.amount {
+                                AppCurrencyAmountLabel(
+                                    amount: amount,
+                                    currencyCode: receipt.currencyCode,
+                                    font: .system(size: 15, weight: .black),
+                                    fontSize: 15,
+                                    color: .black,
+                                    minimumFractionDigits: 2
+                                )
+                            } else {
+                                Text("\(receipt.currencyCode) • amount unknown")
+                                    .font(.caption.weight(.bold))
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
                     }
 
                     Text(expense.title)
@@ -13914,11 +14667,11 @@ private struct TripPlannerExpenseRow: View {
                                 size: 22
                             )
 
-                            Text(String(format: String(localized: "trip_planner.expenses.paid_by_format"), locale: AppDisplayLocale.current, payer.firstName))
+                            Text("Paid by \(payer.firstName)")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.black.opacity(0.74))
                         } else {
-                            Text(String(format: String(localized: "trip_planner.expenses.paid_by_format"), locale: AppDisplayLocale.current, expense.paidByName))
+                            Text("Paid by \(expense.paidByName)")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.black.opacity(0.74))
                         }
@@ -13933,6 +14686,37 @@ private struct TripPlannerExpenseRow: View {
                         .foregroundStyle(.black.opacity(0.38))
                         .padding(.top, 4)
                 }
+            }
+
+            if receipt.kind == .estimated || receipt.kind == .amountUnavailable {
+                Text("Original currency: \(receipt.currencyCode) • " + (receipt.kind == .estimated ? "Older receipt estimated" : "Exact receipt amount not saved"))
+                    .font(.caption)
+                    .foregroundStyle(.black.opacity(0.65))
+                Text("Recorded: " + AppCurrencyFormatter.string(amount: expense.totalAmount, currencyCode: "USD", minimumFractionDigits: 2))
+                    .font(.caption.weight(.semibold))
+            } else if receipt.kind == .currencyUnknown {
+                Text("Recorded USD value • Original currency not saved")
+                    .font(.caption)
+                    .foregroundStyle(.black.opacity(0.65))
+            }
+            if let charged = expense.chargedAmount, let code = expense.chargedCurrencyCode {
+                Text("Charged: " + AppCurrencyFormatter.string(amount: charged, currencyCode: code, minimumFractionDigits: 2))
+                    .font(.caption.bold())
+            }
+            if receipt.kind == .recorded && currencyCode != receipt.currencyCode && currencyCode != expense.chargedCurrencyCode {
+                Text("Trip totals: " + TripPlannerCurrencyDisplay.stringFromUSD(expense.totalAmount,
+                    currencyCode: currencyCode, snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
+                    minimumFractionDigits: 2))
+                    .font(.caption)
+                    .foregroundStyle(.black.opacity(0.65))
+            }
+            if let payerShare = expense.payerShare {
+                let share = expense.recordedShareDisplay(payerShare.amountOwed)
+                Text(payerShare.participantName + " • own share: " +
+                    AppCurrencyFormatter.string(amount: share.amount, currencyCode: share.currencyCode,
+                                                minimumFractionDigits: 2) + " • Paid")
+                    .font(.caption)
+                    .foregroundStyle(Color(red: 0.12, green: 0.50, blue: 0.25))
             }
 
             if expense.isSettled {
@@ -13990,7 +14774,7 @@ private struct TripPlannerExpenseRow: View {
     }
 
     private var unpaidShares: [TripPlannerExpenseShare] {
-        expense.shares.filter { !$0.isPaid }
+        expense.shares.filter { !$0.isPaid && $0.participantId != expense.paidById }
     }
 
     private var unpaidSummary: String {
@@ -14098,7 +14882,7 @@ private struct TripPlannerExpenseCategoryBreakdownView: View {
                             amount: TripPlannerCurrencyDisplay.amountFromUSD(
                                 item.amount,
                                 currencyCode: currencyCode,
-                                snapshot: currencyPreferenceStore.exchangeRateSnapshot
+                                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
                             ),
                             currencyCode: currencyCode,
                             font: .system(size: 12, weight: .semibold),
@@ -14116,7 +14900,7 @@ private struct TripPlannerExpenseCategoryBreakdownView: View {
                     amount: TripPlannerCurrencyDisplay.amountFromUSD(
                         totalSpent,
                         currencyCode: currencyCode,
-                        snapshot: currencyPreferenceStore.exchangeRateSnapshot
+                        snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
                     ),
                     currencyCode: currencyCode,
                     font: .system(size: 12, weight: .semibold),
@@ -14428,6 +15212,7 @@ private struct TripPlannerExpenseParticipantGrid: View {
 private struct TripPlannerExpenseShareEditorRow: View {
     let share: TripPlannerExpenseShare
     let currencyCode: String
+    let isPayer: Bool
     let participant: TripPlannerExpenseParticipant?
     let onUpdate: (Bool) -> Void
 
@@ -14459,10 +15244,13 @@ private struct TripPlannerExpenseShareEditorRow: View {
 
             Spacer()
 
-            TripPlannerExpensePaidStatusControl(
-                isPaid: share.isPaid,
-                onChange: onUpdate
-            )
+            if isPayer {
+                Label("Paid • own share", systemImage: "checkmark.circle.fill")
+                    .font(.caption.bold())
+                    .foregroundStyle(.green)
+            } else {
+                TripPlannerExpensePaidStatusControl(isPaid: share.isPaid, onChange: onUpdate)
+            }
         }
         .padding(12)
         .background(
@@ -14545,8 +15333,32 @@ private struct TripPlannerExpensePaidStatusControl: View {
 }
 
 private extension TripPlannerExpense {
+    func withSettlement(for shareIDs: Set<UUID>, paid: Bool) -> TripPlannerExpense {
+        let updated = shares.map { share in
+            guard share.participantId != paidById, shareIDs.contains(share.id), share.isPaid != paid else { return share }
+            return TripPlannerExpenseShare(id: share.id, participantId: share.participantId,
+                participantName: share.participantName, participantUsername: share.participantUsername,
+                amountOwed: share.amountOwed, isPaid: paid, paymentMethod: paid ? .manual : nil)
+        }
+        return TripPlannerExpense(id: id, linkedChecklistItemId: linkedChecklistItemId, category: category,
+            customCategoryName: customCategoryName, entryCurrencyCode: entryCurrencyCode,
+            originalAmount: originalAmount, chargedAmount: chargedAmount, chargedCurrencyCode: chargedCurrencyCode,
+            ledgerExchangeRate: ledgerExchangeRate, ledgerExchangeRateSource: ledgerExchangeRateSource,
+            title: title, totalAmount: totalAmount, paidById: paidById, paidByName: paidByName,
+            paidByUsername: paidByUsername, splitMode: splitMode, date: date,
+            participantIds: participantIds, participantNames: participantNames, shares: updated)
+    }
+
+    var payerShare: TripPlannerExpenseShare? {
+        guard participantIds.contains(paidById) else { return nil }
+        if let existing = shares.first(where: { $0.participantId == paidById }) { return existing }
+        return TripPlannerExpenseShare(participantId: paidById, participantName: paidByName,
+                                       participantUsername: paidByUsername,
+                                       amountOwed: max(0, totalAmount - shares.reduce(0) { $0 + $1.amountOwed }),
+                                       isPaid: true, paymentMethod: .manual)
+    }
     var isSettled: Bool {
-        shares.allSatisfy(\.isPaid)
+        shares.allSatisfy { $0.isPaid || $0.participantId == paidById }
     }
 
     func matchesChecklistItem(
@@ -14623,7 +15435,7 @@ private extension TripPlannerTrip {
     }
 
     var effectivePlannerCurrencyCode: String {
-        CurrencyPreferenceStore.persistedDefaultCurrencyCode()
+        plannerCurrencyCode ?? CurrencyPreferenceStore.persistedDefaultCurrencyCode()
     }
 
     var availabilityParticipants: [TripPlannerAvailabilityParticipant] {
@@ -14800,7 +15612,7 @@ private enum TripPlannerCurrencyDisplay {
         snapshot: ExchangeRateSnapshot?
     ) -> String {
         let converted = amountFromUSD(amount, currencyCode: currencyCode, snapshot: snapshot)
-        return AppCurrencyFormatter.editableText(amount: converted)
+        return AppCurrencyFormatter.editableText(amount: converted, currencyCode: currencyCode, locale: .current)
     }
 }
 
@@ -14949,7 +15761,7 @@ private struct TripPlannerStatsPreviewSection: View {
                 amount: TripPlannerCurrencyDisplay.amountFromUSD(
                     Double(estimatedTripCostPerPerson),
                     currencyCode: currencyCode,
-                    snapshot: currencyPreferenceStore.exchangeRateSnapshot
+                    snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
                 ),
                 currencyCode: currencyCode,
                 font: .system(size: 18, weight: .bold),
@@ -15348,7 +16160,7 @@ private struct TripPlannerStatsSection: View {
                             amount: TripPlannerCurrencyDisplay.amountFromUSD(
                                 Double(estimatedTripCostPerPerson),
                                 currencyCode: currencyCode,
-                                snapshot: currencyPreferenceStore.exchangeRateSnapshot
+                                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
                             ),
                             currencyCode: currencyCode,
                             font: .system(size: 21, weight: .bold),
@@ -15373,7 +16185,7 @@ private struct TripPlannerStatsSection: View {
                             amount: TripPlannerCurrencyDisplay.amountFromUSD(
                                 Double(averageDailySpend),
                                 currencyCode: currencyCode,
-                                snapshot: currencyPreferenceStore.exchangeRateSnapshot
+                                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
                             ),
                             currencyCode: currencyCode,
                             font: .system(size: 21, weight: .bold),
@@ -15943,7 +16755,7 @@ private struct TripPlannerEstimatedCostBreakdownCard: View {
                         amount: TripPlannerCurrencyDisplay.amountFromUSD(
                             line.amount,
                             currencyCode: currencyCode,
-                            snapshot: currencyPreferenceStore.exchangeRateSnapshot
+                            snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
                         ),
                         currencyCode: currencyCode,
                         font: .system(size: 13, weight: .bold),
@@ -15967,7 +16779,7 @@ private struct TripPlannerEstimatedCostBreakdownCard: View {
                     amount: TripPlannerCurrencyDisplay.amountFromUSD(
                         totalAmount,
                         currencyCode: currencyCode,
-                        snapshot: currencyPreferenceStore.exchangeRateSnapshot
+                        snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
                     ),
                     currencyCode: currencyCode,
                     font: .system(size: 14, weight: .black),
@@ -16782,81 +17594,135 @@ private struct TripPlannerSavedTripCard: View {
     }
 }
 
-private struct TripPlannerSharedTripNotificationCard: View {
-    let trip: TripPlannerTrip
-    let onDismiss: () -> Void
+private struct TripPlannerNotificationSummary: View {
+    let count: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Label(String(localized: "trip_planner.shared_trip.label"), systemImage: "bell.badge.fill")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.black.opacity(0.72))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.72))
-                    )
-
-                Spacer(minLength: 8)
-
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.black.opacity(0.7))
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(.white.opacity(0.76)))
-                }
-                .buttonStyle(.plain)
+        HStack(spacing: 10) {
+            Image(systemName: count > 0 ? "bell.badge.fill" : "bell")
+                .font(.system(size: 20, weight: .semibold))
+                .frame(width: 39, height: 39)
+                .background(.white.opacity(0.8), in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Trip notifications")
+                    .font(.system(size: 15, weight: .bold))
+                Text(count == 0 ? "You're caught up" : "\(count) new updates")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.black.opacity(0.62))
             }
-
-            HStack(alignment: .top, spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.white.opacity(0.72))
-                        .frame(width: 48, height: 48)
-
-                    Image(systemName: "airplane.departure")
-                        .font(.system(size: 19, weight: .black))
-                        .foregroundStyle(.black.opacity(0.82))
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("trip_planner.shared_trip.added")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.black)
-
-                    Text(trip.title)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.black.opacity(0.86))
-
-                    Text("trip_planner.shared_trip.ready")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.black.opacity(0.68))
-                        .multilineTextAlignment(.leading)
-                }
+            Spacer()
+            if count > 0 {
+                Text(count > 99 ? "99+" : String(count))
+                    .font(.caption.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(.red, in: Capsule())
             }
-
-            HStack(spacing: 8) {
-                TripPlannerBadge(text: String(localized: "trip_planner.shared_trip.badge"))
-
-                if let rangeText = TripPlannerDateFormatter.rangeText(start: trip.startDate, end: trip.endDate) {
-                    TripPlannerBadge(text: rangeText)
-                }
-            }
+            Image(systemName: "chevron.right").font(.caption.bold())
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(red: 0.97, green: 0.94, blue: 0.88).opacity(0.94))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(.white.opacity(0.45), lineWidth: 1)
-                )
-        )
-        .shadow(color: .black.opacity(0.1), radius: 10, y: 6)
+        .foregroundStyle(.black)
+        .padding(12)
+        .background(Color(red: 0.97, green: 0.94, blue: 0.88).opacity(0.95),
+                    in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct TripPlannerNotificationCenterView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var inbox: SharedTripInboxStore
+    let trips: [TripPlannerTrip]
+    let onOpen: (TripPlannerTrip) -> Void
+
+    private var isEmpty: Bool { inbox.notifications.isEmpty && inbox.expenseNotifications.isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if isEmpty {
+                        Label("No trip updates yet", systemImage: "bell.slash")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(24)
+                    }
+                    if !inbox.notifications.isEmpty {
+                        Text("Shared trips").font(.headline)
+                        ForEach(inbox.notifications) { entry in
+                            HStack(alignment: .center, spacing: 10) {
+                                Button {
+                                    inbox.markSeen(tripId: entry.trip.id)
+                                    onOpen(trips.first(where: { $0.id == entry.trip.id }) ?? entry.trip)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "airplane.departure")
+                                            .font(.title3)
+                                            .frame(width: 34, height: 34)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(entry.trip.title).font(.subheadline.bold())
+                                            Text("Added to your planner").font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                Button {
+                                    inbox.markSeen(tripId: entry.trip.id)
+                                } label: {
+                                    Image(systemName: "xmark.circle").font(.title3)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Dismiss shared trip update")
+                            }
+                            .padding(12)
+                            .background(Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                    if !inbox.expenseNotifications.isEmpty {
+                        Text("Expense updates").font(.headline)
+                        ForEach(inbox.expenseNotifications) { entry in
+                            Button {
+                                Task {
+                                    await inbox.markExpenseSeen(id: entry.id)
+                                    if let trip = trips.first(where: { $0.id == entry.tripId }) {
+                                        onOpen(trip)
+                                    }
+                                }
+                            } label: {
+                                HStack(alignment: .center, spacing: 10) {
+                                    TripPlannerAvatarView(name: entry.message, username: "",
+                                        avatarURL: entry.avatarURL, size: 36)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(entry.message).font(.subheadline.weight(entry.readAt == nil ? .bold : .medium))
+                                        Text(AppDateFormatting.dateString(from: entry.createdAt, dateStyle: .medium))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 4)
+                                    if entry.readAt == nil { Circle().fill(.blue).frame(width: 8, height: 8) }
+                                }
+                                .padding(12)
+                                .background(Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: 14))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .foregroundStyle(.black)
+            .background(Color(red: 0.98, green: 0.95, blue: 0.89).ignoresSafeArea())
+            .navigationTitle("Trip notifications")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .task { await inbox.refreshExpenseInbox() }
+            .refreshable { await inbox.refresh() }
+        }
+        .presentationDetents([.large])
     }
 }
 
@@ -17927,7 +18793,7 @@ private struct TripPlannerCurrencyInput: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.black.opacity(0.72))
@@ -17952,15 +18818,17 @@ private struct TripPlannerCurrencyInput: View {
                         HStack(spacing: 4) {
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 10, weight: .bold))
-                            Text(AppCurrencyCatalog.symbol(for: currencyCode))
+                            Text("\(currencyCode) \(AppCurrencyCatalog.symbol(for: currencyCode))")
                                 .font(.system(size: 18, weight: .semibold))
                         }
                         .foregroundStyle(.black)
-                        .padding(.trailing, 4)
+                        .padding(8)
+                        .background(Color.black.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityLabel("Selected currency: \(AppCurrencyCatalog.displayName(for: currencyCode)), \(currencyCode)")
                     }
                     .buttonStyle(.plain)
                 } else {
-                    Text(AppCurrencyCatalog.symbol(for: currencyCode))
+                    Text("\(currencyCode) \(AppCurrencyCatalog.symbol(for: currencyCode))")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.black)
                 }
@@ -17985,6 +18853,9 @@ private struct TripPlannerCurrencyInput: View {
                     .fill(Color.white.opacity(0.78))
             )
             .frame(maxWidth: .infinity, alignment: .leading)
+            Text(AppCurrencyCatalog.displayName(for: currencyCode))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.black.opacity(0.65))
         }
         .onAppear {
             logSuggestedCurrenciesIfNeeded(context: "appear")
@@ -17995,7 +18866,7 @@ private struct TripPlannerCurrencyInput: View {
     }
 
     private func currencyMenuButton(code: String, currencySelection: Binding<String>) -> some View {
-        Button("\(AppCurrencyCatalog.displayName(for: code)) (\(code))") {
+        Button("\(code) \(AppCurrencyCatalog.symbol(for: code)) • \(AppCurrencyCatalog.displayName(for: code))") {
             currencySelection.wrappedValue = code
         }
     }
@@ -18008,7 +18879,7 @@ private struct TripPlannerCurrencyInput: View {
         for character in rawValue {
             if character.isNumber {
                 if hasDecimalSeparator {
-                    guard fractionalDigitCount < 2 else { continue }
+                    guard fractionalDigitCount < AppCurrencyCatalog.minorUnitDigits(for: currencyCode) else { continue }
                     fractionalDigitCount += 1
                 }
                 result.append(character)
