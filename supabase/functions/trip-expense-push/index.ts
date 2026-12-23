@@ -19,13 +19,20 @@ async function apnsJWT() {
 }
 
 Deno.serve(async (request) => {
-  if (request.method !== "POST" || request.headers.get("authorization") !== `Bearer ${env("TRIP_PUSH_WORKER_SECRET")}`) {
+  const bearer = request.headers.get("authorization")?.match(/^Bearer ([a-f0-9]{64})$/);
+  if (request.method !== "POST" || !bearer) {
     return new Response("Unauthorized", { status: 401 });
   }
   try {
     const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
+    const { data: authorized, error: authError } = await db.rpc("authorize_trip_expense_push_worker", { p_secret: bearer[1] });
+    if (authError) throw new Error("Worker authorization unavailable");
+    if (!authorized) return new Response("Unauthorized", { status: 401 });
     const jwt = await apnsJWT();
     const topic = env("APNS_TOPIC");
+    // Sandbox-only topic keys must never be used against production APNs.
+    const environment = env("APNS_ENVIRONMENT");
+    if (environment !== "sandbox" && environment !== "production") throw new Error("Invalid APNS_ENVIRONMENT");
     const { data: events, error } = await db.rpc("claim_trip_expense_push_events", { p_limit: 30 });
     if (error) throw error;
     let sent = 0;
@@ -35,7 +42,7 @@ Deno.serve(async (request) => {
         .select("trip_id").eq("user_id", event.recipient_id).eq("trip_id", event.trip_id).maybeSingle();
       if (membershipError) throw membershipError;
       const { data: devices, error: deviceError } = await db.from("trip_expense_push_devices")
-        .select("token,environment").eq("user_id", event.recipient_id);
+        .select("token,environment").eq("user_id", event.recipient_id).eq("environment", environment);
       if (deviceError) throw deviceError;
       let retry = false;
       for (const device of membership ? devices ?? [] : []) {

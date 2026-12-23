@@ -474,19 +474,19 @@ struct AppCurrencyAmountLabel: View {
         let digits = maximumFractionDigits == 2 ? AppCurrencyCatalog.minorUnitDigits(for: currencyCode) : maximumFractionDigits
         HStack(spacing: 3) {
             Text(currencyCode.uppercased())
-                .font(.system(size: fontSize * 0.75, weight: .bold))
+                .font(.system(size: fontSize * 0.92, weight: .bold))
                 .foregroundStyle(color)
             if let assetName = AppCurrencyCatalog.officialSymbolAssetName(for: currencyCode) {
                 Image(assetName)
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
-                    .frame(height: max(fontSize * 0.9, 12))
+                    .frame(height: max(fontSize, 12))
                     .foregroundStyle(color)
                     .accessibilityHidden(true)
             } else {
                 Text(AppCurrencyCatalog.symbol(for: currencyCode, locale: locale))
-                    .font(.system(size: fontSize, weight: .semibold))
+                    .font(font)
                     .foregroundStyle(color)
             }
 
@@ -634,19 +634,10 @@ final class CurrencyPreferenceStore: ObservableObject {
     @Published private(set) var exchangeRateSnapshot: ExchangeRateSnapshot?
     @Published private(set) var isRefreshingRates = false
     @Published private(set) var tripReportingCurrencies: [String: String] = [:]
-    @Published private(set) var tripRateOverrides: [String: Double] = [:]
 
     /// Reporting preferences are personal, device-local and independent of the
     /// original receipt and canonical USD ledger amounts.
-    var tripExchangeRateSnapshot: ExchangeRateSnapshot? {
-        guard !tripRateOverrides.isEmpty else { return exchangeRateSnapshot }
-        let snapshot = exchangeRateSnapshot
-        var rates = snapshot?.rates ?? [:]
-        for (code, rate) in tripRateOverrides { rates[code] = rate }
-        rates["USD"] = 1
-        return ExchangeRateSnapshot(baseCurrencyCode: "USD", publishedAt: snapshot?.publishedAt,
-                                    fetchedAt: snapshot?.fetchedAt ?? .distantPast, rates: rates)
-    }
+    var tripExchangeRateSnapshot: ExchangeRateSnapshot? { exchangeRateSnapshot }
 
     func reportingCurrency(for tripID: UUID, fallback: String) -> String {
         let requested = tripReportingCurrencies[tripID.uuidString] ?? fallback
@@ -660,25 +651,14 @@ final class CurrencyPreferenceStore: ObservableObject {
         userDefaults.set(tripReportingCurrencies, forKey: "travelaf.trip_reporting_currencies")
     }
 
-    func setTripRateOverride(_ rate: Double?, for code: String) {
-        guard code != "USD", AppCurrencyCatalog.isSupported(code) else { return }
-        if let rate {
-            guard rate.isFinite, rate > 0 else { return }
-            tripRateOverrides[code] = rate
-        } else {
-            tripRateOverrides.removeValue(forKey: code)
-        }
-        userDefaults.set(tripRateOverrides, forKey: "travelaf.trip_rate_overrides")
-    }
-
     func tripRateDescription(for code: String) -> String {
-        let source = tripRateOverrides[code] != nil ? "Manual override" : (code == "USD" ? "USD ledger (no conversion)" : "ExchangeRate-API")
+        let source = code == "USD" ? "USD ledger (no conversion)" : "ExchangeRate-API"
         guard let rate = CurrencyConversion.convert(1, from: "USD", to: code, snapshot: tripExchangeRateSnapshot) else {
-            return "Exchange rate unavailable • Refresh or enter a manual rate"
+            return "Exchange rate unavailable • Updates automatically"
         }
         let value = AppCurrencyFormatter.numberText(amount: rate, maximumFractionDigits: 8)
         let date = exchangeRateSnapshot?.publishedAt ?? exchangeRateSnapshot?.fetchedAt
-        let updated = code != "USD" && tripRateOverrides[code] == nil
+        let updated = code != "USD"
             ? date.map { " • Updated " + AppDateFormatting.dateString(from: $0, dateStyle: .medium) } ?? ""
             : ""
         return "1 USD = \(value) \(code) • \(source)\(updated)"
@@ -705,7 +685,6 @@ final class CurrencyPreferenceStore: ObservableObject {
         self.defaultCurrencyCode = Self.persistedDefaultCurrencyCode(userDefaults: userDefaults)
         self.exchangeRateSnapshot = Self.persistedExchangeRateSnapshot(userDefaults: userDefaults)
         self.tripReportingCurrencies = userDefaults.dictionary(forKey: "travelaf.trip_reporting_currencies") as? [String: String] ?? [:]
-        self.tripRateOverrides = userDefaults.dictionary(forKey: "travelaf.trip_rate_overrides") as? [String: Double] ?? [:]
 
         Task {
             await refreshRatesIfNeeded()

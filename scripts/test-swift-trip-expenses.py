@@ -75,6 +75,10 @@ let expense = TripPlannerExpense(entryCurrencyCode: "NZD", originalAmount: 100, 
 assert(expense.receiptDisplay(snapshot: snapshot) == TripPlannerReceiptDisplay(currencyCode: "NZD", amount: 100, kind: .recorded))
 assert(expense.receiptDisplay(snapshot: refreshed) == expense.receiptDisplay(snapshot: snapshot))
 assert(expense.recordedShareDisplay(20).amount == 20 && expense.recordedShareDisplay(20).currencyCode == "USD")
+// Row avatars represent actual expense sharers, not everyone on the trip, and omit the payer.
+assert(expense.otherParticipantShares.map(\.participantId) == [friendID, thirdID])
+let avatarSettled = expense.withSettlement(for: [friendShare.id], paid: true)
+assert(avatarSettled.otherParticipantShares.map(\.isPaid) == [true, false])
 func legacy(_ code: String?) -> TripPlannerExpense {
     TripPlannerExpense(entryCurrencyCode: code, title: "Legacy", totalAmount: 60, paidById: payerID,
         paidByName: "Payer", paidByUsername: nil, splitMode: .everyone, participantIds: [payerID, friendID, thirdID],
@@ -91,6 +95,21 @@ assert(oldNZD.receiptDisplay(snapshot: nil) == TripPlannerReceiptDisplay(currenc
 assert(oldNZD.originalAmount == nil && oldNZD.totalAmount == 60)
 assert(oldUSD.receiptDisplay(snapshot: refreshed) == TripPlannerReceiptDisplay(currencyCode: "USD", amount: 60, kind: .recorded))
 assert(oldUnknown.receiptDisplay(snapshot: refreshed).kind == .currencyUnknown)
+// The single-price editor never rewrites old receipt codes, values, or
+// charges on a metadata-only save. Entering a historical exact amount is
+// distinguishable from accepting a non-editable estimate.
+assert(expense.hasUnchangedEntryPrice(amount: 100, currencyCode: "NZD", isEmpty: false))
+assert(!expense.hasUnchangedEntryPrice(amount: 101, currencyCode: "NZD", isEmpty: false))
+assert(!expense.hasUnchangedEntryPrice(amount: 100, currencyCode: "USD", isEmpty: false))
+assert(oldNZD.hasUnchangedEntryPrice(amount: nil, currencyCode: "NZD", isEmpty: true))
+assert(!oldNZD.hasUnchangedEntryPrice(amount: nil, currencyCode: "USD", isEmpty: true))
+assert(!oldNZD.hasUnchangedEntryPrice(amount: 102, currencyCode: "NZD", isEmpty: false))
+assert(oldNZD.restoresMissingReceipt(amount: 102, currencyCode: "NZD"))
+assert(!oldNZD.restoresMissingReceipt(amount: 102, currencyCode: "USD"))
+assert(oldUSD.hasUnchangedEntryPrice(amount: 60, currencyCode: "USD", isEmpty: false))
+assert(oldUnknown.hasUnchangedEntryPrice(amount: nil, currencyCode: "USD", isEmpty: true))
+assert(!oldUnknown.restoresMissingReceipt(amount: 60, currencyCode: "USD"))
+assert(!expense.restoresMissingReceipt(amount: 101, currencyCode: "NZD"))
 let oldSettled = oldNZD.withSettlement(for: [friendShare.id], paid: true)
 assert(oldSettled.originalAmount == nil && oldSettled.entryCurrencyCode == "NZD" && oldSettled.totalAmount == 60)
 let receipt = expense.checklistReceipt!
@@ -113,7 +132,7 @@ assert(settled.id == expense.id && settled.totalAmount == expense.totalAmount &&
 let reopened = settled.withSettlement(for: [friendShare.id, payerShare.id], paid: false)
 assert(!reopened.shares[1].isPaid && reopened.shares[1].paymentMethod == nil)
 assert(reopened.shares[0].isPaid && !reopened.shares[2].isPaid)
-print("PASS: currency labels, precision, independent locked rates, reporting conversion, unavailable FX, exact splits, isolated settlement changes, original receipt currency, historical estimates, and checklist persistence")
+print("PASS: currency labels, precision, independent locked rates, reporting conversion, unavailable FX, exact splits, isolated settlement changes, original receipt currency, metadata-only edit detection, historical estimates, and checklist persistence")
 """
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "main.swift"
