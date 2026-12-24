@@ -35,7 +35,6 @@ extension Notification.Name {
 
 struct ProfileView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @EnvironmentObject private var socialNav: SocialNavigationController
     @EnvironmentObject private var sessionManager: SessionManager
     @EnvironmentObject private var bucketList: BucketListStore
@@ -304,6 +303,7 @@ struct ProfileView: View {
                     .padding(.top, 6)
                     .padding(.bottom, bottomContentInset)
                 }
+                .floatingDockViewport()
                 .onAppear {
                     SocialFeedDebug.log(
                         "profile.view.content.appear user=\(userId.uuidString) elapsed=\(profileAppearElapsed) " +
@@ -384,7 +384,7 @@ struct ProfileView: View {
     private func profileGeometryContent(width: CGFloat) -> AnyView {
         let isCompactWidth = width < 390
         let contentHorizontalPadding: CGFloat = isCompactWidth ? 14 : 20
-        let bottomContentInset = max(floatingTabBarInset + 8, 28)
+        let bottomContentInset: CGFloat = 16
         SocialFeedDebug.log(
             "profile.view.geometry.render user=\(userId.uuidString) width=\(Int(width)) compact=\(isCompactWidth) " +
             "showing=\(isReadyToRenderProfile ? "content" : "loading") elapsed=\(profileAppearElapsed) \(renderGateDebugSummary)"

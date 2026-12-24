@@ -66,8 +66,9 @@ struct WhenToGoCountryDrawerView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
+                CountryMembershipActions(country: country.country)
             }
             .padding(20)
             .background(
@@ -220,6 +221,8 @@ struct WhenToGoCountryDrawerView: View {
         .sheet(isPresented: $showCountryDetail) {
             NavigationStack {
                 CountryDetailView(country: country.country)
+                    .environment(\.floatingTabBarInset, 0)
+                    .environment(\.floatingDockTop, nil)
             }
             .presentationBackground(.clear)
             .preferredColorScheme(.light)

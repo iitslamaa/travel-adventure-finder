@@ -10,12 +10,13 @@ struct BucketListView: View {
     @EnvironmentObject private var bucketListStore: BucketListStore
     @EnvironmentObject private var profileVM: ProfileViewModel
     @EnvironmentObject private var traveledStore: TraveledStore
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @State private var countries: [Country] = []
     @State private var bucketCountryIds: Set<String> = []
     @State private var isLoading: Bool = true
     @State private var hasLoadedOnce: Bool = false
     @State private var showingAddCountries = false
+    @State private var selectedCountry: Country?
+    @State private var searchText = ""
 
     private var bucketedCountries: [Country] {
         countries
@@ -28,104 +29,74 @@ struct BucketListView: View {
             Theme.pageBackground("travel2")
                 .ignoresSafeArea()
 
-            if isLoading {
-                VStack(spacing: 12) {
-                    ProgressView()
-                    Text("common.loading")
-                        .font(.subheadline)
-                        .foregroundColor(.black)
+            VStack(spacing: 12) {
+                SavedCountryListHeader(kind: .bucket, count: bucketCountryIds.count) {
+                    showingAddCountries = true
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if bucketedCountries.isEmpty {
-                ScrollView {
-                    ContentUnavailableView(
-                    PlanningListKind.bucket.emptyTitle,
-                    systemImage: PlanningListKind.bucket.emptySystemImage,
-                    description: Text(PlanningListKind.bucket.emptyDescription)
-                )
-                    .frame(maxWidth: .infinity, minHeight: 280)
-                }
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 16) {
-                        ForEach(bucketedCountries) { country in
-                            NavigationLink {
-                                CountryDetailView(country: country)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Text(country.flagEmoji)
-                                        .font(.largeTitle)
 
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(country.localizedDisplayName)
-                                            .font(.headline)
-                                            .foregroundColor(Theme.textPrimary)
+                if isLoading {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if bucketedCountries.isEmpty {
+                    ScrollView {
+                        ContentUnavailableView(
+                            PlanningListKind.bucket.emptyTitle,
+                            systemImage: PlanningListKind.bucket.emptySystemImage,
+                            description: Text(PlanningListKind.bucket.emptyDescription)
+                        )
+                        .frame(maxWidth: .infinity, minHeight: 200)
+                        .background(Theme.listCardBackground())
+                        .padding(.horizontal, Theme.pageHorizontalInset)
+                    }
+                    .floatingDockViewport()
+                } else {
+                    VStack(spacing: 10) {
+                        if bucketedCountries.count > 5 || !searchText.isEmpty {
+                            SavedCountrySearchField(text: $searchText)
+                                .padding(.horizontal, Theme.pageHorizontalInset)
+                        }
+                        ScrollView {
+                            LazyVStack(spacing: 10) {
+                                ForEach(bucketedCountries.filter { country in
+                                    searchText.isEmpty || country.localizedSearchableNames.contains {
+                                        $0.normalizedSearchKey.contains(searchText.normalizedSearchKey)
                                     }
-
-                                    Spacer()
-
-                                    if let score = country.score {
-                                        ScorePill(score: score)
-                                    } else {
-                                        Text("—")
-                                            .font(.caption.bold())
-                                            .foregroundColor(Theme.textPrimary)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 4)
-                                            .background(
-                                                Capsule()
-                                                    .fill(Color.gray.opacity(0.15))
-                                            )
-                                            .overlay(
-                                                Capsule()
-                                                    .stroke(Color.gray.opacity(0.3), lineWidth: 1)
-                                            )
+                                }) { country in
+                                    CountryQuickActionRow(country: country) {
+                                        selectedCountry = country
                                     }
                                 }
-                                .padding(16)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                        .fill(Color(red: 0.97, green: 0.95, blue: 0.90).opacity(0.94))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                                .stroke(.white.opacity(0.34), lineWidth: 1)
-                                        )
-                                )
-                                .shadow(color: .black.opacity(0.10), radius: 8, y: 5)
+                                if !searchText.isEmpty && !bucketedCountries.contains(where: { country in
+                                    country.localizedSearchableNames.contains { $0.normalizedSearchKey.contains(searchText.normalizedSearchKey) }
+                                }) {
+                                    ContentUnavailableView.search(text: searchText)
+                                        .background(Theme.listCardBackground())
+                                }
                             }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, Theme.pageHorizontalInset)
+                            .padding(.bottom, 16)
                         }
+                        .floatingDockViewport()
+                        .scrollIndicators(.hidden)
+                        .scrollDismissesKeyboard(.interactively)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, floatingTabBarInset + 12)
                 }
-                .scrollIndicators(.hidden)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .navigationTitle("planning.bucket_list.title")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showingAddCountries = true
-                } label: {
-                    Text("common.edit")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.black)
-                }
-            }
+        .navigationTitle(PlanningListKind.bucket.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $selectedCountry) { country in
+            CountryDetailView(country: country)
         }
         .sheet(isPresented: $showingAddCountries) {
             NavigationStack {
                 PlanningCountryPickerView(
                     kind: .bucket,
-                    countries: countries,
+                    countries: countries.isEmpty ? (CountryAPI.loadCachedCountries() ?? []) : countries,
                     selectedIds: bucketCountryIds,
                     otherSelectedIds: traveledStore.ids,
-                    onSave: { updatedIds in
-                        Task {
-                            await saveBucketCountries(updatedIds)
-                        }
+                    onSave: { additions, removals in
+                        await saveCountries(additions: additions, removals: removals)
                     }
                 )
             }
@@ -197,65 +168,31 @@ struct BucketListView: View {
     }
 
     @MainActor
-    private func saveBucketCountries(_ updatedIds: Set<String>) async {
-        let previousIds = bucketCountryIds
-        SocialFeedDebug.log(
-            "bucket.view.save.start auth=\(sessionManager.isAuthenticated) previous_\(SocialFeedDebug.countrySetSummary(previousIds)) updated_\(SocialFeedDebug.countrySetSummary(updatedIds)) profile_before_\(SocialFeedDebug.countrySetSummary(profileVM.viewedBucketListCountries)) store_before_\(SocialFeedDebug.countrySetSummary(bucketListStore.ids))"
-        )
-
-        if sessionManager.isAuthenticated {
-            if profileVM.viewedBucketListCountries != bucketCountryIds {
-                SocialFeedDebug.log(
-                    "bucket.view.save.profile_seed previous_profile_\(SocialFeedDebug.countrySetSummary(profileVM.viewedBucketListCountries)) seed_\(SocialFeedDebug.countrySetSummary(bucketCountryIds))"
-                )
-                profileVM.viewedBucketListCountries = bucketCountryIds
-                profileVM.computeOrderedLists()
-            }
-
-            let removals = previousIds.subtracting(updatedIds).sorted()
-            let additions = updatedIds.subtracting(previousIds).sorted()
-            SocialFeedDebug.log(
-                "bucket.view.save.diff removals=[\(removals.joined(separator: ","))] additions=[\(additions.joined(separator: ","))]"
+    private func saveCountries(additions: Set<String>, removals: Set<String>) async -> Bool {
+        let targetUser = sessionManager.userId
+        let changes = additions.union(removals).sorted()
+        var allSucceeded = true
+        var added: [String] = []
+        for countryId in changes {
+            guard sessionManager.userId == targetUser else { return false }
+            let desired = additions.contains(countryId)
+            guard bucketListStore.ids.contains(countryId) != desired else { continue }
+            let succeeded = await profileVM.setCountryMembership(
+                countryId, kind: .bucket, isSelected: desired,
+                session: sessionManager, bucket: bucketListStore, traveled: traveledStore,
+                recordActivity: false
             )
-
-            for countryId in removals {
-                SocialFeedDebug.log("bucket.view.save.remove.begin country=\(countryId)")
-                await profileVM.toggleBucket(countryId, recordActivity: false)
-                SocialFeedDebug.log(
-                    "bucket.view.save.remove.end country=\(countryId) profile_now_\(SocialFeedDebug.countrySetSummary(profileVM.viewedBucketListCountries))"
-                )
-            }
-
-            for countryId in additions {
-                SocialFeedDebug.log("bucket.view.save.add.begin country=\(countryId)")
-                await profileVM.toggleBucket(countryId, recordActivity: false)
-                SocialFeedDebug.log(
-                    "bucket.view.save.add.end country=\(countryId) profile_now_\(SocialFeedDebug.countrySetSummary(profileVM.viewedBucketListCountries))"
-                )
-            }
-
-            if let userId = sessionManager.userId, !additions.isEmpty {
-                try? await SocialActivityService().recordCountryListActivity(
-                    actorUserId: userId,
-                    eventType: .bucketListAdded,
-                    countryIds: additions
-                )
-            }
-
-            let latestIds = profileVM.viewedBucketListCountries
-            SocialFeedDebug.log(
-                "bucket.view.save.apply_latest latest_\(SocialFeedDebug.countrySetSummary(latestIds)) desired_\(SocialFeedDebug.countrySetSummary(updatedIds))"
-            )
-            bucketCountryIds = latestIds
-            bucketListStore.replace(with: latestIds)
-        } else {
-            bucketCountryIds = updatedIds
-            bucketListStore.replace(with: updatedIds)
+            allSucceeded = allSucceeded && succeeded
+            if succeeded && desired { added.append(countryId) }
         }
-        SocialFeedDebug.log(
-            "bucket.view.save.end local_\(SocialFeedDebug.countrySetSummary(bucketCountryIds)) profile_\(SocialFeedDebug.countrySetSummary(profileVM.viewedBucketListCountries)) store_\(SocialFeedDebug.countrySetSummary(bucketListStore.ids))"
-        )
+        if let targetUser, sessionManager.userId == targetUser, !added.isEmpty {
+            try? await SocialActivityService().recordCountryListActivity(
+                actorUserId: targetUser, eventType: .bucketListAdded, countryIds: added
+            )
+        }
+        return allSucceeded
     }
+
 }
 
 #Preview {

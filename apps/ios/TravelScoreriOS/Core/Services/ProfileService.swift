@@ -1311,6 +1311,15 @@ final class ProfileService {
         }
     }
 
+    /// Keep the profile's launch snapshot aligned with successfully confirmed
+    /// visited mutations, without touching any other country or account.
+    func cacheTraveledMembership(userId: UUID, countryCode: String, selected: Bool) {
+        guard var cached = Self.traveledCache[userId] else { return }
+        if selected { cached.insert(countryCode) } else { cached.remove(countryCode) }
+        Self.traveledCache[userId] = cached
+        Self.persistCachedValue(PersistedCountrySet(countryCodes: cached.sorted()), forKey: Self.traveledCacheKey(for: userId))
+    }
+
     // MARK: - Bucket List Mutations
 
     func addToBucketList(

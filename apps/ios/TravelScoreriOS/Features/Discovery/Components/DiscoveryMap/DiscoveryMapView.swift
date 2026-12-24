@@ -54,8 +54,7 @@ struct DiscoveryMapView: View {
                     onDismiss: { selectedCountryISO = nil }
                 )
                 .padding(.horizontal, 16)
-                .padding(.bottom, 20)
-                .safeAreaPadding(.bottom)
+                .floatingDockViewport(gap: 10, alignment: .bottom)
                 .zIndex(2)
                 .transition(.move(edge: .bottom))
                 .animation(.easeInOut, value: selectedCountryISO)

@@ -66,9 +66,11 @@ struct FeedbackView: View {
 
                         Theme.scrapbookSection {
                             TextEditor(text: $message)
+                                .scrollContentBackground(.hidden)
+                                .foregroundStyle(Theme.ink)
                                 .frame(minHeight: 170)
                                 .padding(12)
-                                .background(Color(red: 0.95, green: 0.92, blue: 0.86))
+                                .background(Theme.controlPaper)
                                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                             if let errorMessage {
@@ -101,8 +103,9 @@ struct FeedbackView: View {
                         }
                     }
                     .padding(.top, 12)
-                    .padding(.bottom, 120)
+                    .padding(.bottom, 16)
                 }
+                .floatingDockViewport()
             }
         }
         .navigationTitle("")

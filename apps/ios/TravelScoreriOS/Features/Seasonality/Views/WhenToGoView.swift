@@ -11,7 +11,6 @@ import SwiftUI
 struct WhenToGoView: View {
     @StateObject private var viewModel: WhenToGoViewModel
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     
     init(countries: [Country], weightsStore: ScoreWeightsStore, traveledStore: TraveledStore) {
         _viewModel = StateObject(
@@ -34,11 +33,10 @@ struct WhenToGoView: View {
                     .foregroundStyle(.secondary)
             }
             content
-                .padding(.bottom, 10)
+                .floatingDockViewport()
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
-        .padding(.bottom, 12)
         .sheet(isPresented: $isDrawerOpen) {
             if let selected = viewModel.selectedCountry {
                 NavigationStack {
@@ -77,7 +75,7 @@ struct WhenToGoView: View {
                             .id(month.id)
                         }
                     }
-                    .padding(.horizontal, 56)
+                    .padding(.horizontal, 14)
                 }
                 .padding(.horizontal, 18)
                 .onAppear {
@@ -88,7 +86,7 @@ struct WhenToGoView: View {
                 }
             }
         }
-        .frame(height: 90)
+        .frame(height: 72)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -108,13 +106,13 @@ struct WhenToGoView: View {
                         )
                     }
                 }
-                .padding(.bottom, floatingTabBarInset + 8)
+                .padding(.bottom, 16)
             }
         }
         .scrollIndicators(.hidden)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color(red: 0.95, green: 0.92, blue: 0.87).opacity(0.82))
+                .fill(Theme.paper.opacity(0.94))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -176,17 +174,18 @@ private struct MonthChip: View {
     let onTap: () -> Void
 
     var body: some View {
-        Text(month.short)
-            .font(.headline)
-            .foregroundColor(.black)
-            .padding(.vertical, 10)
-            .padding(.horizontal, 14)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(isSelected ? Color.white.opacity(0.55) : Color.clear)
-            )
-            .onTapGesture {
-                onTap()
-            }
+        Button(action: onTap) {
+            Text(month.short)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(isSelected ? Color.white : Theme.ink)
+                .padding(.horizontal, 14)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(isSelected ? Theme.ink : Theme.controlPaper.opacity(0.9))
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

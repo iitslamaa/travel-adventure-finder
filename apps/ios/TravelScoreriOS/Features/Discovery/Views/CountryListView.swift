@@ -33,11 +33,6 @@ struct CountryListView: View {
     var mode: CountryListMode = .discovery
 
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
-    @EnvironmentObject private var profileVM: ProfileViewModel
-    @EnvironmentObject private var sessionManager: SessionManager
-    @EnvironmentObject private var bucketListStore: BucketListStore
-    @EnvironmentObject private var traveledStore: TraveledStore
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @Environment(\.locale) private var locale
 
     private struct SearchEntry {
@@ -49,17 +44,7 @@ struct CountryListView: View {
     @State private var searchEntries: [SearchEntry] = []
     @State private var visibleCountries: [Country] = []
     @State private var selectedCountry: Country?
-    @State private var toast: CountryListToast?
     @FocusState private var isSearchFocused: Bool
-
-    private func showToast(_ toast: CountryListToast) {
-        self.toast = toast
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-            if self.toast?.id == toast.id {
-                self.toast = nil
-            }
-        }
-    }
 
     private func rebuildSearchIndex() {
         let weights = weightsStore.weights
@@ -119,6 +104,18 @@ struct CountryListView: View {
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
             }
+            if case .discovery = mode {
+                HStack(spacing: 12) {
+                    Spacer(minLength: 0)
+                    Label(PlanningListKind.bucket.title, systemImage: PlanningListKind.bucket.icon)
+                    Label(PlanningListKind.visited.shortTitle, systemImage: PlanningListKind.visited.icon)
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Theme.ink.opacity(0.84))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+                .accessibilityHidden(true)
+            }
             countryScroll
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -129,18 +126,9 @@ struct CountryListView: View {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .stroke(Color.black.opacity(0.06), lineWidth: 1)
         )
-        .overlay(alignment: .top) {
-            if let toast {
-                CountryListToastView(toast: toast)
-                    .padding(.horizontal, 18)
-                    .padding(.top, showsSearchBar ? 64 : 18)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: toast?.id)
         .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
         .padding(.horizontal, 16)
-        .padding(.bottom, floatingTabBarInset + 10)
+        .floatingDockViewport()
         .frame(maxWidth: .infinity)
         .navigationDestination(item: $selectedCountry) { country in
             CountryDetailView(country: country)
@@ -171,17 +159,24 @@ struct CountryListView: View {
 
     private var countryScroll: some View {
         List {
+            if visibleCountries.isEmpty && !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ContentUnavailableView.search(text: searchText)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             ForEach(visibleCountries, id: \.id) { country in
                 row(for: country)
                     .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    .listRowInsets(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10))
                     .listRowBackground(Color.clear)
             }
+
         }
         .frame(maxHeight: .infinity)
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var backgroundView: some View {
@@ -194,38 +189,10 @@ struct CountryListView: View {
     private func row(for country: Country) -> some View {
         switch mode {
         case .discovery:
-            SwipeableCountryRow(
-                country: country,
-                isBucketed: bucketListStore.ids.contains(country.id),
-                isVisited: traveledStore.ids.contains(country.id),
-                onTap: {
-                    selectedCountry = country
-                },
-                onBucket: {
-                    Task {
-                        let wasBucketed = bucketListStore.ids.contains(country.id)
-                        await toggleBucket(country.id)
-                        showToast(
-                            .bucket(
-                                countryName: country.localizedDisplayName,
-                                didAdd: !wasBucketed
-                            )
-                        )
-                    }
-                },
-                onVisited: {
-                    Task {
-                        let wasVisited = traveledStore.ids.contains(country.id)
-                        await toggleVisited(country.id)
-                        showToast(
-                            .visited(
-                                countryName: country.localizedDisplayName,
-                                didAdd: !wasVisited
-                            )
-                        )
-                    }
-                }
-            )
+            CountryQuickActionRow(country: country) {
+                isSearchFocused = false
+                selectedCountry = country
+            }
         case let .picker(kind, selectedIds, otherSelectedIds, onSelect):
             PlanningSelectableCountryRow(
                 country: country,
@@ -239,100 +206,6 @@ struct CountryListView: View {
         }
     }
 
-    @MainActor
-    private func toggleBucket(_ countryId: String) async {
-        if sessionManager.isAuthenticated {
-            if profileVM.viewedBucketListCountries != bucketListStore.ids {
-                profileVM.viewedBucketListCountries = bucketListStore.ids
-                profileVM.computeOrderedLists()
-            }
-
-            await profileVM.toggleBucket(countryId)
-            bucketListStore.replace(with: profileVM.viewedBucketListCountries)
-        } else {
-            bucketListStore.toggle(countryId)
-        }
-    }
-
-    @MainActor
-    private func toggleVisited(_ countryId: String) async {
-        if sessionManager.isAuthenticated {
-            if profileVM.viewedTraveledCountries != traveledStore.ids {
-                profileVM.viewedTraveledCountries = traveledStore.ids
-                profileVM.computeOrderedLists()
-            }
-
-            await profileVM.toggleTraveled(countryId)
-            traveledStore.replace(with: profileVM.viewedTraveledCountries)
-        } else {
-            traveledStore.toggle(countryId)
-        }
-    }
-}
-
-private struct CountryListToast: Identifiable {
-    let id = UUID()
-    let message: String
-    let systemImage: String
-    let tint: Color
-
-    static func bucket(countryName: String, didAdd: Bool) -> CountryListToast {
-        let key = didAdd
-            ? "discovery.country_list.toast.bucket_added_format"
-            : "discovery.country_list.toast.bucket_removed_format"
-        return CountryListToast(
-            message: String(format: String(localized: String.LocalizationValue(key)), locale: AppDisplayLocale.current, countryName),
-            systemImage: didAdd ? "bookmark.fill" : "bookmark.slash",
-            tint: .yellow
-        )
-    }
-
-    static func visited(countryName: String, didAdd: Bool) -> CountryListToast {
-        let key = didAdd
-            ? "discovery.country_list.toast.visited_added_format"
-            : "discovery.country_list.toast.visited_removed_format"
-        return CountryListToast(
-            message: String(format: String(localized: String.LocalizationValue(key)), locale: AppDisplayLocale.current, countryName),
-            systemImage: didAdd ? "checkmark.circle.fill" : "minus.circle",
-            tint: .green
-        )
-    }
-}
-
-private struct CountryListToastView: View {
-    let toast: CountryListToast
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: toast.systemImage)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.black.opacity(0.78))
-                .frame(width: 26, height: 26)
-                .background(
-                    Circle()
-                        .fill(toast.tint.opacity(0.28))
-                )
-
-            Text(toast.message)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.black.opacity(0.82))
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            Capsule(style: .continuous)
-                .fill(Color.white.opacity(0.96))
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .stroke(Color.black.opacity(0.08), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
-    }
 }
 
 private struct LocalFloatingSearchBar: View {
@@ -351,7 +224,7 @@ private struct LocalFloatingSearchBar: View {
                 "",
                 text: $text,
                 prompt: Text("discovery.country_list.search_placeholder")
-                    .foregroundStyle(Color.black.opacity(0.28))
+                    .foregroundStyle(Theme.ink.opacity(0.58))
             )
                 .focused(isFocused)
                 .textFieldStyle(.plain)
@@ -368,12 +241,15 @@ private struct LocalFloatingSearchBar: View {
                     text = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(.black)
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text("common.clear"))
             }
         }
-        .padding(9)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 48)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(red: 0.94, green: 0.92, blue: 0.86))
@@ -386,111 +262,69 @@ private struct LocalFloatingSearchBar: View {
     }
 }
 
-private struct SwipeableCountryRow: View {
-    let country: Country
-    let isBucketed: Bool
-    let isVisited: Bool
-    let onTap: () -> Void
-    let onBucket: () -> Void
-    let onVisited: () -> Void
+/// Fixed score column keeps country identities aligned even when a score is
+/// unavailable. It is intentionally separate from the country name.
+private struct CountryRowScore: View {
+    let score: Int?
+    @ScaledMetric(relativeTo: .caption) private var columnWidth: CGFloat = 42
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(country.flagEmoji)
-                .font(.system(size: 22))
-                .frame(width: 28, alignment: .leading)
-
-            Text(country.localizedDisplayName)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.black)
-                .lineLimit(1)
-                .truncationMode(.tail)
-
-            Spacer(minLength: 12)
-
-            trailingIndicators
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color.white.opacity(0.78))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.black.opacity(0.03), lineWidth: 1)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .onTapGesture {
-            onTap()
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(action: onVisited) {
-                swipeActionLabel(
-                    title: "planning.list_kind.visited.short",
-                    systemImage: isVisited ? "checkmark.circle.fill" : "checkmark.circle"
-                )
+        Group {
+            if let score {
+                ScorePill(score: score, compact: true)
+                    .fixedSize()
+            } else {
+                Text("—")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.ink.opacity(0.45))
+                    .accessibilityHidden(true)
             }
-            .tint(isVisited ? .green : Color(red: 0.32, green: 0.72, blue: 0.40))
-
-            Button(action: onBucket) {
-                swipeActionLabel(
-                    title: "planning.list_kind.bucket.short",
-                    systemImage: isBucketed ? "bookmark.fill" : "bookmark"
-                )
-            }
-            .tint(isBucketed ? .yellow : Color(red: 0.95, green: 0.72, blue: 0.22))
         }
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: 58)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .frame(width: columnWidth)
     }
+}
 
-    @ViewBuilder
-    private var trailingIndicators: some View {
-        HStack(spacing: 8) {
-            if isBucketed || isVisited {
-                HStack(spacing: 5) {
-                    if isBucketed {
-                        membershipIcon(systemImage: "bookmark.fill", tint: .yellow)
-                    }
+/// Distinct buttons: the country always opens details; list controls never
+/// navigate. The same row works for discovery and the two saved lists.
+struct CountryQuickActionRow: View {
+    let country: Country
+    let onTap: () -> Void
 
-                    if isVisited {
-                        membershipIcon(systemImage: "checkmark.circle.fill", tint: .green)
-                    }
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: onTap) {
+                HStack(alignment: .center, spacing: 7) {
+                    CountryRowScore(score: country.score)
+                    Text(country.flagEmoji)
+                        .font(.system(size: 25))
+                        .frame(width: 29)
+                        .accessibilityHidden(true)
+                    Text(country.localizedDisplayName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                    Spacer(minLength: 0)
                 }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("country.detail.\(country.id)")
 
-            if let score = country.score {
-                ScorePill(score: score)
-            }
+            CountryMembershipButton(country: country, kind: .bucket)
+            CountryMembershipButton(country: country, kind: .visited)
         }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private func membershipIcon(systemImage: String, tint: Color) -> some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.black.opacity(0.72))
-            .frame(width: 24, height: 24)
-            .background(
-                Circle()
-                    .fill(tint.opacity(0.28))
-            )
-            .overlay(
-                Circle()
-                    .stroke(tint.opacity(0.5), lineWidth: 1)
-            )
-    }
-
-    @ViewBuilder
-    private func swipeActionLabel(title: LocalizedStringKey, systemImage: String) -> some View {
-        if #available(iOS 26.0, *) {
-            Label(title, systemImage: systemImage)
-                .labelStyle(.iconOnly)
-        } else {
-            Label(title, systemImage: systemImage)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Theme.controlPaper.opacity(0.96))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Theme.ink.opacity(0.07), lineWidth: 1)
+                }
         }
     }
 }
@@ -504,7 +338,8 @@ private struct PlanningSelectableCountryRow: View {
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: 12) {
+            HStack(spacing: 9) {
+                CountryRowScore(score: country.score)
                 Text(country.flagEmoji)
                     .font(.system(size: 22))
                     .frame(width: 28, alignment: .leading)
@@ -513,8 +348,7 @@ private struct PlanningSelectableCountryRow: View {
                     Text(country.localizedDisplayName)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.black)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if isInOtherList {
                         Text(kind.otherListLabel)
@@ -529,35 +363,29 @@ private struct PlanningSelectableCountryRow: View {
                     }
                 }
 
-                Spacer(minLength: 12)
+                Spacer(minLength: 4)
 
-                if isInTargetList {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.green)
-                } else if let score = country.score {
-                    ScorePill(score: score)
-                } else {
-                    Image(systemName: kind.icon)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.black.opacity(0.6))
-                }
+                Image(systemName: isInTargetList ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(isInTargetList ? kind.membershipInk : Theme.ink.opacity(0.42))
+                    .frame(width: 32, height: 44)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Color.white.opacity(isInTargetList ? 0.52 : 0.80))
+                    .fill(isInTargetList ? kind.membershipPaper : Theme.controlPaper)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(Color.black.opacity(isInTargetList ? 0.05 : 0.03), lineWidth: 1)
+                    .stroke(isInTargetList ? kind.membershipInk.opacity(0.25) : Theme.ink.opacity(0.08), lineWidth: 1)
             )
-            .opacity(isInTargetList ? 0.72 : 1.0)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isInTargetList ? .isSelected : [])
+        .accessibilityIdentifier("country.picker.\(country.id)")
         .frame(maxWidth: .infinity)
         .frame(minHeight: 58)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))

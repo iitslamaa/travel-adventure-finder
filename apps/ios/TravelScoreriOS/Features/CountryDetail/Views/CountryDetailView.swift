@@ -70,8 +70,6 @@ struct CountryDetailView: View {
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @EnvironmentObject private var sessionManager: SessionManager
     @EnvironmentObject private var profileVM: ProfileViewModel
-    @EnvironmentObject private var bucketListStore: BucketListStore
-    @EnvironmentObject private var traveledStore: TraveledStore
     @StateObject private var visaStore = VisaRequirementsStore.shared
     @State private var scrollAnchor: String? = nil
     @State private var countryLanguageProfile: CountryLanguageProfile?
@@ -156,14 +154,6 @@ struct CountryDetailView: View {
             userLanguages: profile.languages,
             countryProfile: countryLanguageProfile
         )
-    }
-
-    private var isBucketed: Bool {
-        bucketListStore.ids.contains(country.id)
-    }
-
-    private var isVisited: Bool {
-        traveledStore.ids.contains(country.id)
     }
 
     @MainActor
@@ -340,15 +330,10 @@ struct CountryDetailView: View {
                 GeometryReader { geometry in
                     ScrollViewReader { proxy in
                         ScrollView {
-                            VStack(spacing: 28) {
+                            VStack(spacing: 20) {
 
                                 // Header polaroid style
                                 CountryHeaderCard(country: displayedCountry)
-                                    .padding()
-                                    .background(
-                                        Theme.countryDetailCardBackground(corner: 20)
-                                    )
-                                    .shadow(color: .black.opacity(0.08), radius: 12, y: 8)
 
                                 scrapbookSection {
                                     CountryOverviewCard(country: displayedCountry)
@@ -428,9 +413,10 @@ struct CountryDetailView: View {
                             .id("countryDetailTop")
                             .padding(.top, 24)
                             .padding(.horizontal)
-                            .safeAreaPadding(.bottom)
+                            .padding(.bottom, 16)
                             .frame(width: geometry.size.width, alignment: .top)
                         }
+                        .floatingDockViewport()
                     }
                 }
             }
@@ -461,25 +447,6 @@ struct CountryDetailView: View {
         .preferredColorScheme(.light)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(false)
-        .overlay(alignment: .topTrailing) {
-            if !isPreparingContent {
-                VStack(spacing: 10) {
-                    PlanningListActionButton(kind: .bucket, isActive: isBucketed) {
-                        Task {
-                            await toggleBucket()
-                        }
-                    }
-
-                    PlanningListActionButton(kind: .visited, isActive: isVisited) {
-                        Task {
-                            await toggleVisited()
-                        }
-                    }
-                }
-                .padding(.top, 18)
-                .padding(.trailing, 18)
-            }
-        }
         .pageRefresh(scope: country.iso2.uppercased() + (sessionManager.userId?.uuidString ?? "guest")) {
             let loadStart = Date().timeIntervalSinceReferenceDate
             let iso2 = country.iso2.uppercased()
@@ -794,35 +761,7 @@ struct CountryDetailView: View {
             .shadow(color: .black.opacity(0.08), radius: 12, y: 8)
     }
 
-    @MainActor
-    private func toggleBucket() async {
-        if sessionManager.isAuthenticated {
-            if profileVM.viewedBucketListCountries != bucketListStore.ids {
-                profileVM.viewedBucketListCountries = bucketListStore.ids
-                profileVM.computeOrderedLists()
-            }
 
-            await profileVM.toggleBucket(country.id)
-            bucketListStore.replace(with: profileVM.viewedBucketListCountries)
-        } else {
-            bucketListStore.toggle(country.id)
-        }
-    }
-
-    @MainActor
-    private func toggleVisited() async {
-        if sessionManager.isAuthenticated {
-            if profileVM.viewedTraveledCountries != traveledStore.ids {
-                profileVM.viewedTraveledCountries = traveledStore.ids
-                profileVM.computeOrderedLists()
-            }
-
-            await profileVM.toggleTraveled(country.id)
-            traveledStore.replace(with: profileVM.viewedTraveledCountries)
-        } else {
-            traveledStore.toggle(country.id)
-        }
-    }
 }
 
 private extension String {

@@ -40,8 +40,9 @@ struct LegalView: View {
                         )
                     }
                     .padding(.top, 12)
-                    .padding(.bottom, 120)
+                    .padding(.bottom, 16)
                 }
+                .floatingDockViewport()
             }
         }
         .navigationTitle("")

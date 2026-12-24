@@ -2,89 +2,60 @@
 //  ScoreCountryDrawerView.swift
 //  TravelScoreriOS
 //
-//  Created by Lama Yassine on 2/11/26.
-//
 
-import Foundation
 import SwiftUI
 
 struct ScoreCountryDrawerView: View {
-    
     let country: Country
     let onDismiss: () -> Void
 
-    private func mapScoreColor(for score: Int) -> Color {
-        switch score {
-        case 80...100:
-            return Color(uiColor: .systemGreen)
-        case 60..<80:
-            return Color(uiColor: .systemYellow)
-        case 40..<60:
-            return Color(uiColor: .systemOrange)
-        default:
-            return Color(uiColor: .systemRed)
-        }
-    }
-    
     var body: some View {
-        NavigationLink {
-            CountryDetailView(country: country)
-        } label: {
-            VStack(spacing: 12) {
-                
-                // Header + Score (compact single row)
-                HStack(spacing: 8) {
-                    Text(country.flagEmoji)
-                        .font(.system(size: 30))
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                NavigationLink {
+                    CountryDetailView(country: country)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(country.flagEmoji)
+                            .font(.system(size: 30))
+                            .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(country.localizedDisplayName)
-                            .font(.title3.weight(.semibold))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(country.localizedDisplayName)
+                                .font(.headline)
+                                .foregroundStyle(Theme.ink)
+                                .fixedSize(horizontal: false, vertical: true)
 
-                        Text(country.isBootstrapPreview ? LocalizedStringKey("country_data.preview") : LocalizedStringKey("discovery.score_drawer.overall_score"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    if let score = country.score {
-                        HStack(spacing: 8) {
-                            Text(AppNumberFormatting.integerString(score))
-                                .font(.title2.weight(.bold))
-                                .fixedSize()
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 10)
-                                .background(
-                                    Capsule()
-                                        .fill(mapScoreColor(for: score))
-                                )
-                                .foregroundColor(.white)
-
-                            Image(systemName: "chevron.right")
-                                .font(.headline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 32, height: 32)
-                                .background(
-                                    Circle()
-                                        .fill(Color(.secondarySystemBackground))
-                                )
+                            Text(country.isBootstrapPreview ? LocalizedStringKey("country_data.preview") : LocalizedStringKey("discovery.score_drawer.overall_score"))
+                                .font(.caption)
+                                .foregroundStyle(Theme.ink.opacity(0.75))
                         }
+                        Spacer(minLength: 6)
+                        if let score = country.score {
+                            ScorePill(score: score, compact: true)
+                        }
+                        Image(systemName: "chevron.forward")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.ink)
                     }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.chromeIconButtonBackground(size: 44))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("common.close"))
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 18)
-            .frame(maxWidth: 380)
-            .background(
-                RoundedRectangle(cornerRadius: 32)
-                    .fill(.ultraThinMaterial)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 32))
-            .shadow(color: .black.opacity(0.25), radius: 25, y: 8)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 28)
+            CountryMembershipActions(country: country)
         }
-        .buttonStyle(.plain)
+        .padding(16)
+        .frame(maxWidth: 420)
+        .background(Theme.listCardBackground(corner: 24))
     }
 }

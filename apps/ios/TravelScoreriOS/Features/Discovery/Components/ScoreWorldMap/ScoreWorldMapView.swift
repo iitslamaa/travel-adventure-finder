@@ -52,6 +52,8 @@ struct ScoreWorldMapView: View {
                     country: country,
                     onDismiss: { selectedCountryISO = nil }
                 )
+                .padding(.horizontal, Theme.pageHorizontalInset)
+                .floatingDockViewport(gap: 10, alignment: .bottom)
                 .transition(.move(edge: .bottom))
                 .animation(.easeInOut, value: selectedCountryISO)
             }

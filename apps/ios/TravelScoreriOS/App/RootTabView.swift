@@ -154,6 +154,67 @@ extension EnvironmentValues {
     }
 }
 
+// Use the dock's real top edge, not an estimated height. NavigationStack
+// and UIKit can already reserve some bottom space on different iOS releases.
+private struct FloatingDockTopPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat? = nil
+
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = nextValue() ?? value
+    }
+}
+
+private struct FloatingDockTopEnvironmentKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    var floatingDockTop: CGFloat? {
+        get { self[FloatingDockTopEnvironmentKey.self] }
+        set { self[FloatingDockTopEnvironmentKey.self] = newValue }
+    }
+}
+
+/// A page's actual visible bottom varies by route, device and keyboard.
+/// Reserve only the part of that viewport obscured by the painted dock.
+enum FloatingDockLayout {
+    static func clearance(viewportBottom: CGFloat, dockTop: CGFloat?, gap: CGFloat = 8) -> CGFloat {
+        guard let dockTop, dockTop.isFinite, viewportBottom.isFinite else { return 0 }
+        return max(0, viewportBottom - dockTop + gap)
+    }
+}
+
+private struct FloatingDockViewportModifier: ViewModifier {
+    @Environment(\.floatingDockTop) private var dockTop
+    let gap: CGFloat
+    let alignment: Alignment
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let dockTop {
+            GeometryReader { geometry in
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                    .padding(.bottom, FloatingDockLayout.clearance(
+                        viewportBottom: geometry.frame(in: .global).maxY,
+                        dockTop: dockTop,
+                        gap: gap
+                    ))
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// Apply once to a docked page's scroll viewport/paper panel, never to
+    /// both the viewport and its contents. Sheets without the dock opt out.
+    func floatingDockViewport(gap: CGFloat = 8, alignment: Alignment = .top) -> some View {
+        modifier(FloatingDockViewportModifier(gap: gap, alignment: alignment))
+    }
+}
+
 // Keep the observed profile model local to the route that needs it.
 private struct OwnSocialProfileDestination: View {
     @EnvironmentObject private var profileVM: ProfileViewModel
@@ -192,6 +253,7 @@ struct RootTabView: View {
 
     @State private var selectedTab: Tab = .discovery
     @State private var floatingTabBarInset: CGFloat = 0
+    @State private var floatingDockTop: CGFloat?
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -260,8 +322,9 @@ struct RootTabView: View {
                             Color.clear
                                 .preference(
                                     key: FloatingTabBarInsetPreferenceKey.self,
-                                    value: geo.safeAreaInsets.bottom + 12
+                                    value: tabGeo.size.height + geo.safeAreaInsets.bottom + 6
                                 )
+                                .preference(key: FloatingDockTopPreferenceKey.self, value: tabGeo.frame(in: .global).minY)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -274,6 +337,10 @@ struct RootTabView: View {
             if floatingTabBarInset != inset { floatingTabBarInset = inset }
         }
         .environment(\.floatingTabBarInset, floatingTabBarInset)
+        .onPreferenceChange(FloatingDockTopPreferenceKey.self) { top in
+            if floatingDockTop != top { floatingDockTop = top }
+        }
+        .environment(\.floatingDockTop, floatingDockTop)
         .onChange(of: sessionManager.isAuthenticated) { _, isAuthenticated in
             guard !isAuthenticated else { return }
             resetNavigationState()
@@ -347,15 +414,15 @@ struct RootTabView: View {
     }
 
     private var customTabBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 4) {
             tabButton(.discovery, title: String(localized: "tab.discovery"), systemImage: "globe.americas.fill")
             tabButton(.planning, title: String(localized: "tab.planning"), systemImage: "list.bullet", badgeCount: sharedTripInbox.pendingCount)
             tabButton(.media, title: String(localized: "media.title"), systemImage: "newspaper.fill")
             tabButton(.social, title: String(localized: "social.title"), systemImage: "person.2.fill")
             tabButton(.more, title: String(localized: "tab.more"), systemImage: "ellipsis")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
         .background {
             ZStack {
                 Image("country")
@@ -363,7 +430,7 @@ struct RootTabView: View {
                     .scaledToFill()
 
                 RoundedRectangle(cornerRadius: 30, style: .continuous)
-                    .fill(.black.opacity(0.18))
+                    .fill(Theme.ink.opacity(0.66))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
@@ -526,12 +593,15 @@ struct RootTabView: View {
                     }
                 }
                 Text(title)
-                    .font(TAFTypography.caption(.bold))
+                    .font(.caption.weight(isSelected ? .bold : .semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.72)
             }
-            .foregroundStyle(.white.opacity(isSelected ? 1.0 : 0.72))
+            .foregroundStyle(.white.opacity(isSelected ? 1.0 : 0.91))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .frame(minHeight: 52)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
             .background {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -540,6 +610,9 @@ struct RootTabView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityLabel(title)
+        .accessibilityValue(badgeCount > 0 ? AppNumberFormatting.integerString(badgeCount) : "")
     }
 }
 
@@ -625,8 +698,9 @@ struct MediaView: View {
                     }
                     .padding(.horizontal, Theme.pageHorizontalInset)
                     .padding(.top, 18)
-                    .padding(.bottom, 120)
+                    .padding(.bottom, 16)
                 }
+                .floatingDockViewport()
             }
         }
         .navigationTitle("")
@@ -723,8 +797,9 @@ struct MoreView: View {
                     }
                     .padding(.horizontal, Theme.pageHorizontalInset)
                     .padding(.top, 18)
-                    .padding(.bottom, 120)
+                    .padding(.bottom, 16)
                 }
+                .floatingDockViewport()
             }
         }
         .navigationTitle("")
