@@ -93,6 +93,7 @@
 		170C21812F4790E00090BA78 /* intro.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 170C21102F4790E00090BA78 /* intro.mp4 */; };
 		170C21822F7100010090BA78 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 170C21832F7100010090BA78 /* InfoPlist.xcstrings */; };
 		170C21842F7100010090BA78 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 170C21852F7100010090BA78 /* Localizable.xcstrings */; };
+		E1A111142F90000100ABCDEF /* TripExpenseExport.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */; };
 		170C227F2F47A9880090BA78 /* ScorePill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170C227E2F47A9880090BA78 /* ScorePill.swift */; };
 		170F3EC02F218C6C0083E900 /* APIConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170F3EBF2F218C6C0083E900 /* APIConfig.swift */; };
 		17104CD72F49697500864630 /* WhenToGoCountryDrawerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17104CD62F49697500864630 /* WhenToGoCountryDrawerView.swift */; };
@@ -267,6 +268,7 @@
 		170C21252F4790E00090BA78 /* WrapChips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrapChips.swift; sourceTree = "<group>"; };
 		170C21832F7100010090BA78 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		170C21852F7100010090BA78 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = TripExpenseExport.xcstrings; sourceTree = "<group>"; };
 		170C227E2F47A9880090BA78 /* ScorePill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScorePill.swift; sourceTree = "<group>"; };
 		170F3EBF2F218C6C0083E900 /* APIConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIConfig.swift; sourceTree = "<group>"; };
 		17104CD62F49697500864630 /* WhenToGoCountryDrawerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhenToGoCountryDrawerView.swift; sourceTree = "<group>"; };
@@ -883,6 +885,7 @@
 			children = (
 				170C21832F7100010090BA78 /* InfoPlist.xcstrings */,
 				170C21852F7100010090BA78 /* Localizable.xcstrings */,
+				E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */,
 				1732C3C72F633D970096ABC1 /* intro-video.mp4 */,
 				1776C9622F50FCE300AFC488 /* global_languages.json */,
 				170C21102F4790E00090BA78 /* intro.mp4 */,
@@ -1228,6 +1231,7 @@
 				170C217C2F4790E00090BA78 /* Assets.xcassets in Resources */,
 				170C21822F7100010090BA78 /* InfoPlist.xcstrings in Resources */,
 				170C21842F7100010090BA78 /* Localizable.xcstrings in Resources */,
+				E1A111142F90000100ABCDEF /* TripExpenseExport.xcstrings in Resources */,
 				1732C3C82F633D970096ABC1 /* intro-video.mp4 in Resources */,
 				1776C9632F50FCE800AFC488 /* global_languages.json in Resources */,
 				170C217D2F4790E00090BA78 /* auth_loop.mp4 in Resources */,
