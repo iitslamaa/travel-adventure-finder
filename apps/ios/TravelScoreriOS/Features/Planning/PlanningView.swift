@@ -13203,15 +13203,15 @@ private struct TripPlannerExpensesEditorView: View {
             Button {
                 exportExpenses(as: .pdf)
             } label: {
-                Label("PDF report", systemImage: "doc.richtext")
+                Label(String(localized: "PDF report", table: "TripExpenseExport"), systemImage: "doc.richtext")
             }
             Button {
                 exportExpenses(as: .csv)
             } label: {
-                Label("CSV spreadsheet", systemImage: "tablecells")
+                Label(String(localized: "CSV spreadsheet", table: "TripExpenseExport"), systemImage: "tablecells")
             }
         } label: {
-            Label("Export", systemImage: "square.and.arrow.up")
+            Label(String(localized: "Export", table: "TripExpenseExport"), systemImage: "square.and.arrow.up")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.black)
                 .padding(.horizontal, 10)
@@ -13219,8 +13219,8 @@ private struct TripPlannerExpensesEditorView: View {
                 .background(.white.opacity(0.85), in: Capsule())
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .accessibilityLabel("Export expenses")
-        .accessibilityHint("Share the full trip expense report as PDF or CSV")
+        .accessibilityLabel(String(localized: "Export expenses", table: "TripExpenseExport"))
+        .accessibilityHint(String(localized: "Share the full trip expense report as PDF or CSV", table: "TripExpenseExport"))
     }
 
     private func exportExpenses(as format: TripPlannerExpenseExportFormat) {
@@ -13369,10 +13369,10 @@ private struct TripPlannerExpensesEditorView: View {
         }) { file in
             TripPlannerExpenseShareSheet(file: file)
         }
-        .alert("Couldn’t export expenses", isPresented: $showsExpenseExportError) {
+        .alert(String(localized: "Couldn’t export expenses", table: "TripExpenseExport"), isPresented: $showsExpenseExportError) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("Please try exporting again.")
+            Text(String(localized: "Please try exporting again.", table: "TripExpenseExport"))
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)

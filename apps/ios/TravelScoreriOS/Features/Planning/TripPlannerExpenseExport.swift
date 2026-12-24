@@ -1,5 +1,28 @@
 import Foundation
 
+/// Export copy comes from the same bundle localization as the SwiftUI app.
+struct TripPlannerExportLocalization {
+    let bundle: Bundle
+    let locale: Locale
+
+    init(bundle: Bundle = .main, locale: Locale = AppDisplayLocale.current) {
+        self.bundle = bundle
+        self.locale = locale
+    }
+
+    func text(_ key: String) -> String {
+        bundle.localizedString(forKey: key, value: key, table: "TripExpenseExport")
+    }
+
+    func app(_ key: String, _ fallback: String) -> String {
+        bundle.localizedString(forKey: "trip_planner.expenses." + key, value: fallback, table: nil)
+    }
+
+    func number(_ value: Int) -> String {
+        AppCurrencyFormatter.numberText(amount: Double(value), locale: locale, maximumFractionDigits: 0)
+    }
+}
+
 /// An immutable, read-only snapshot of the expense editor. USD is the stored
 /// ledger; the selected reporting currency is a presentation-only conversion.
 struct TripPlannerExpenseExportReport {
@@ -58,6 +81,7 @@ struct TripPlannerExpenseExportReport {
     let reportingRate: Double
     let reportingRateDate: Date?
     let dateTimeZone: TimeZone
+    let localization: TripPlannerExportLocalization
 
     init(
         tripTitle: String,
@@ -67,12 +91,14 @@ struct TripPlannerExpenseExportReport {
         snapshot: ExchangeRateSnapshot?,
         generatedAt: Date = Date(),
         dateTimeZone: TimeZone = .current,
+        localization: TripPlannerExportLocalization = .init(),
         categoryName: (TripPlannerExpense) -> String,
         payerShare: (TripPlannerExpense) -> TripPlannerExpenseShare?
     ) {
         self.tripTitle = tripTitle
         self.generatedAt = generatedAt
         self.dateTimeZone = dateTimeZone
+        self.localization = localization
         let rate = CurrencyConversion.convert(1, from: "USD", to: reportingCurrency, snapshot: snapshot)
         if let rate, rate.isFinite, rate > 0 {
             self.reportingCurrency = reportingCurrency.uppercased()
@@ -98,7 +124,7 @@ struct TripPlannerExpenseExportReport {
                     return value
                 }
             }
-            return "Traveler"
+            return localization.text("Traveler")
         }
 
         var rows: [Entry] = []
@@ -138,7 +164,7 @@ struct TripPlannerExpenseExportReport {
         }
         entries = rows
         balances = net.map { id, amount in
-            Balance(name: names[id] ?? "Traveler", ledgerUSD: amount)
+            Balance(name: names[id] ?? localization.text("Traveler"), ledgerUSD: amount)
         }.sorted {
             if abs($0.ledgerUSD) != abs($1.ledgerUSD) { return abs($0.ledgerUSD) > abs($1.ledgerUSD) }
             return $0.name < $1.name
@@ -150,14 +176,25 @@ struct TripPlannerExpenseExportReport {
 
     func money(_ amount: Double, code: String) -> String {
         AppCurrencyFormatter.string(amount: amount, currencyCode: code,
-                                    locale: Locale(identifier: "en_US"), minimumFractionDigits: 2)
+                                    locale: localization.locale, minimumFractionDigits: 2)
     }
 
     func reportingMoney(_ ledgerUSD: Double) -> String {
         money(ledgerUSD * reportingRate, code: reportingCurrency)
     }
 
+    /// PDF dates follow the app language and locale. CSV dates remain ISO
+    /// 8601 and numeric cells keep a decimal point for portable import.
     func date(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = localization.locale
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = dateTimeZone
+        formatter.dateStyle = .medium
+        return formatter.string(from: date)
+    }
+
+    func isoDate(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
@@ -167,16 +204,38 @@ struct TripPlannerExpenseExportReport {
     }
 
     var rateDescription: String {
-        guard reportingCurrency != "USD" else { return "Reporting totals use the recorded USD ledger." }
-        let rate = AppCurrencyFormatter.numberText(amount: reportingRate, locale: Locale(identifier: "en_US_POSIX"),
+        guard reportingCurrency != "USD" else { return localization.text("Reporting totals use the recorded USD ledger.") }
+        let rate = AppCurrencyFormatter.numberText(amount: reportingRate, locale: localization.locale,
                                                     maximumFractionDigits: 8)
-        let updated = reportingRateDate.map { " • Updated " + date($0) } ?? ""
-        return "Reporting rate: 1 USD = \(rate) \(reportingCurrency) • ExchangeRate-API\(updated)."
+        let updated = reportingRateDate.map {
+            " • " + localization.bundle.localizedString(forKey: "social.activity.fallback.updated", value: "Updated", table: nil) + " " + date($0)
+        } ?? ""
+        return localization.text("Reporting rate") + ": 1 USD = \(rate) \(reportingCurrency) • ExchangeRate-API\(updated)."
+    }
+
+    func shareStatus(_ share: Share) -> String {
+        if share.isPayer { return localization.text("Paid (own share)") }
+        return share.isPaid ? localization.app("paid", "Paid") : localization.app("not_paid", "Not paid")
+    }
+
+    func receiptStatus(_ entry: Entry) -> String { localization.text(entry.receiptStatus) }
+
+    /// Known machine-generated provenance labels are translated on export;
+    /// arbitrary saved provenance text, source names and dates are preserved.
+    func rateSource(_ expense: TripPlannerExpense) -> String {
+        guard let source = expense.ledgerExchangeRateSource else { return "" }
+        if source == "Recovered from recorded USD value" || source.hasPrefix("Reconstructed from full-precision USD ledger") {
+            return localization.text("Recovered from recorded USD value")
+        }
+        if source == "USD (no conversion)" || source == "USD ledger (no conversion)" {
+            return localization.text("USD (no conversion)")
+        }
+        return source
     }
 
     private func shareDescription(_ entry: Entry) -> String {
         entry.shares.map { share in
-            "\(share.name): \(money(share.amount, code: share.currencyCode)) (\(share.status))"
+            "\(share.name): \(money(share.amount, code: share.currencyCode)) (\(shareStatus(share)))"
         }.joined(separator: "; ")
     }
 
@@ -185,26 +244,29 @@ struct TripPlannerExpenseExportReport {
     /// retain their stored precision. Never interpret user-entered text as
     /// spreadsheet formulas, even with leading whitespace/control characters.
     func csvData() -> Data {
+        let l = localization
         let header = [
-            "Trip", "Date", "Expense", "Category", "Paid by", "Original amount", "Original currency",
-            "Original amount status", "Actual charged amount", "Actual charged currency",
-            "Ledger total (USD)", "Open shares (USD)", "Settlement status", "Split details",
-            "Reporting amount", "Reporting currency", "Reporting rate (currency per USD)",
-            "Reporting rate date", "Recorded expense rate (USD per unit)", "Recorded rate source"
+            l.bundle.localizedString(forKey: "trip_planner.trip_name", value: "Trip", table: nil),
+            l.text("Date"), l.app("expense_title", "Expense"), l.app("category", "Category"), l.app("paid_by", "Paid by"),
+            l.text("Original amount"), l.text("Original currency"), l.text("Original amount status"),
+            l.text("Actual charged amount"), l.text("Actual charged currency"),
+            l.text("Ledger total (USD)"), l.text("Open shares (USD)"), l.text("Settlement status"), l.text("Split details"),
+            l.text("Reporting amount"), l.text("Reporting currency"), l.text("Reporting rate (currency per USD)"),
+            l.text("Reporting rate date"), l.text("Recorded expense rate (USD per unit)"), l.text("Recorded rate source")
         ]
         var lines = [header.map { Self.csvText($0) }.joined(separator: ",")]
         for item in entries {
             let expense = item.expense
             let row = [
-                Self.csvText(tripTitle), Self.csvText(date(expense.date)), Self.csvText(expense.title),
+                Self.csvText(tripTitle), Self.csvText(isoDate(expense.date)), Self.csvText(expense.title),
                 Self.csvText(item.category), Self.csvText(item.payer),
-                Self.csvNumber(item.receiptAmount), Self.csvText(item.receiptCurrency), Self.csvText(item.receiptStatus),
+                Self.csvNumber(item.receiptAmount), Self.csvText(item.receiptCurrency), Self.csvText(receiptStatus(item)),
                 Self.csvNumber(expense.chargedAmount), Self.csvText(expense.chargedCurrencyCode ?? ""),
                 Self.csvNumber(expense.totalAmount), Self.csvNumber(item.openUSD),
-                Self.csvText(item.isSettled ? "Settled" : "Open"), Self.csvText(shareDescription(item)),
+                Self.csvText(item.isSettled ? l.app("settled_up", "Settled") : l.text("Open")), Self.csvText(shareDescription(item)),
                 Self.csvNumber(expense.totalAmount * reportingRate), Self.csvText(reportingCurrency),
-                Self.csvNumber(reportingRate), Self.csvText(reportingRateDate.map { date($0) } ?? ""),
-                Self.csvNumber(expense.ledgerExchangeRate), Self.csvText(expense.ledgerExchangeRateSource ?? "")
+                Self.csvNumber(reportingRate), Self.csvText(reportingRateDate.map { isoDate($0) } ?? ""),
+                Self.csvNumber(expense.ledgerExchangeRate), Self.csvText(rateSource(expense))
             ]
             lines.append(row.joined(separator: ","))
         }
@@ -226,11 +288,11 @@ struct TripPlannerExpenseExportReport {
         return "\"" + safe.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
-    static func filenameStem(for tripTitle: String) -> String {
+    static func filenameStem(for tripTitle: String, localization: TripPlannerExportLocalization = .init()) -> String {
         let allowed = CharacterSet.alphanumerics.union(.init(charactersIn: " -_"))
         let safe = tripTitle.unicodeScalars.map { allowed.contains($0) ? String($0) : "-" }.joined()
             .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.init(charactersIn: "-_")))
-        return (safe.isEmpty ? "Trip" : String(safe.prefix(80))) + " - Expenses"
+        return (safe.isEmpty ? localization.bundle.localizedString(forKey: "trip_planner.trip_name", value: "Trip", table: nil) : String(safe.prefix(80))) + " - " + localization.app("title", "Expenses")
     }
 }
 
@@ -249,14 +311,18 @@ private final class TripPlannerExpensePDFWriter {
     private let accent = UIColor(red: 0.17, green: 0.36, blue: 0.30, alpha: 1)
     private var y: CGFloat = 0
     private var pageNumber = 0
+    private var localization = TripPlannerExportLocalization()
+    private var isRTL: Bool { localization.locale.language.characterDirection == .rightToLeft }
     private var context: UIGraphicsPDFRendererContext?
     private var contentWidth: CGFloat { page.width - margin * 2 }
     private var bottom: CGFloat { page.height - margin - 26 }
 
     func data(for report: TripPlannerExpenseExportReport) -> Data {
+        localization = report.localization
+        let l = localization
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = [
-            kCGPDFContextTitle as String: report.tripTitle + " - Expenses",
+            kCGPDFContextTitle as String: report.tripTitle + " - " + l.app("title", "Expenses"),
             kCGPDFContextCreator as String: "Travel Adventure Finder"
         ]
         let renderer = UIGraphicsPDFRenderer(bounds: page, format: format)
@@ -264,38 +330,38 @@ private final class TripPlannerExpensePDFWriter {
             context = ctx
             pageNumber = 0
             beginPage()
-            paragraph("EXPENSE REPORT", size: 10, weight: .semibold, color: accent, after: 9)
+            paragraph(l.text("PDF report").uppercased(with: l.locale), size: 10, weight: .semibold, color: accent, after: 9)
             paragraph(report.tripTitle, size: 26, weight: .bold, after: 7)
-            paragraph("\(report.entries.count) expenses • Exported \(report.date(report.generatedAt))", size: 11, color: muted, after: 20)
+            paragraph(l.app("title", "Expenses") + ": " + l.number(report.entries.count) + " • " + l.text("Exported") + " " + report.date(report.generatedAt), size: 11, color: muted, after: 20)
 
-            paragraph("Total logged", size: 11, weight: .semibold, color: muted, after: 3)
+            paragraph(l.app("stats.total_logged", "Total logged"), size: 11, weight: .semibold, color: muted, after: 3)
             paragraph(report.reportingMoney(report.totalUSD), size: 25, weight: .bold, color: accent, after: 3)
             if report.reportingCurrency != "USD" {
-                paragraph("Recorded ledger: " + report.money(report.totalUSD, code: "USD"), size: 10, color: muted, after: 4)
+                paragraph(l.text("Recorded ledger") + ": " + report.money(report.totalUSD, code: "USD"), size: 10, color: muted, after: 4)
             }
             paragraph(report.rateDescription, size: 9, color: muted, after: 7)
-            paragraph(report.unsettledCount == 0 ? "All expenses settled" : "\(report.unsettledCount) expenses have unpaid shares",
+            paragraph(report.unsettledCount == 0 ? l.app("stats.everyone_settled", "Everyone is settled") : l.app("stats.unpaid_balances", "Unpaid balances remaining") + ": " + l.number(report.unsettledCount),
                       size: 11, weight: .semibold, after: 17)
 
-            section("Outstanding balances")
+            section(l.app("outstanding_balances", "Outstanding balances"))
             if report.balances.isEmpty {
-                paragraph("No balances", size: 11, color: muted, after: 5)
+                paragraph(l.text("No balances"), size: 11, color: muted, after: 5)
             } else {
                 for balance in report.balances {
                     let status: String
                     if abs(balance.ledgerUSD) <= 0.009 {
-                        status = "Settled up"
+                        status = l.app("settled_up", "Settled up")
                     } else {
-                        status = (balance.ledgerUSD > 0 ? "Should receive: " : "Still owes: ") +
+                        status = (balance.ledgerUSD > 0 ? l.app("should_receive", "Should receive") : l.app("still_owes", "Still owes")) + ": " +
                             report.reportingMoney(abs(balance.ledgerUSD))
                     }
                     paragraph(isolatedName(balance.name) + " — " + status, size: 11, after: 5)
                 }
             }
-            paragraph("Net of unpaid shares only; no money is transferred by this report.", size: 9, color: muted, after: 14)
+            paragraph(l.text("Net of unpaid shares only; no money is transferred by this report."), size: 9, color: muted, after: 14)
 
-            section("Logged expenses")
-            if report.entries.isEmpty { paragraph("No expenses yet", size: 11, color: muted) }
+            section(l.app("logged_expenses", "Logged expenses"))
+            if report.entries.isEmpty { paragraph(l.app("none_yet", "No expenses yet."), size: 11, color: muted) }
             for (index, entry) in report.entries.enumerated() {
                 var paragraphs: [PDFParagraph] = []
                 @MainActor func append(_ text: String, size: CGFloat, weight: UIFont.Weight = .regular,
@@ -303,7 +369,7 @@ private final class TripPlannerExpensePDFWriter {
                     paragraphs.append(layoutParagraph(text, size: size, weight: weight, color: color, after: after))
                 }
                 let expense = entry.expense
-                append("\(index + 1). \(expense.title)", size: 14, weight: .semibold, after: 4)
+                append(l.number(index + 1) + ". " + isolatedName(expense.title), size: 14, weight: .semibold, after: 4)
                 let primaryAmount: String
                 if let amount = entry.receiptAmount {
                     primaryAmount = (entry.receipt.kind == .estimated ? "≈ " : "") + report.money(amount, code: entry.receiptCurrency)
@@ -311,19 +377,19 @@ private final class TripPlannerExpensePDFWriter {
                     primaryAmount = report.money(expense.totalAmount, code: "USD")
                 }
                 append(primaryAmount, size: 15, weight: .bold, color: accent, after: 4)
-                append("\(report.date(expense.date)) • \(entry.category) • Paid by \(isolatedName(entry.payer))", size: 10, color: muted, after: 5)
+                append("\(report.date(expense.date)) • \(isolatedName(entry.category)) • " + l.app("paid_by", "Paid by") + " " + isolatedName(entry.payer), size: 10, color: muted, after: 5)
                 if entry.receiptStatus != "Recorded" {
-                    append(entry.receiptStatus, size: 9, color: muted, after: 4)
+                    append(report.receiptStatus(entry), size: 9, color: muted, after: 4)
                 }
                 if entry.receiptCurrency != "USD" || entry.receiptAmount == nil {
-                    append("Recorded ledger: " + report.money(expense.totalAmount, code: "USD"), size: 10, color: muted, after: 4)
+                    append(l.text("Recorded ledger") + ": " + report.money(expense.totalAmount, code: "USD"), size: 10, color: muted, after: 4)
                 }
                 if let charged = expense.chargedAmount, let code = expense.chargedCurrencyCode {
-                    append("Actual charge: " + report.money(charged, code: code), size: 10, color: muted, after: 4)
+                    append(l.text("Actual charge") + ": " + report.money(charged, code: code), size: 10, color: muted, after: 4)
                 }
-                append(entry.isSettled ? "Settled" : "Unpaid shares remaining", size: 10, weight: .semibold, after: 4)
+                append(entry.isSettled ? l.app("settled_up", "Settled up") : l.app("stats.unpaid_balances", "Unpaid balances remaining"), size: 10, weight: .semibold, after: 4)
                 for share in entry.shares {
-                    append(isolatedName(share.name) + " — " + report.money(share.amount, code: share.currencyCode) + " • " + share.status,
+                    append(isolatedName(share.name) + " — " + report.money(share.amount, code: share.currencyCode) + " • " + report.shareStatus(share),
                               size: 10, after: 3)
                 }
                 // An ordinary expense and all of its shares should stay on
@@ -338,7 +404,7 @@ private final class TripPlannerExpensePDFWriter {
                 divider()
             }
             if report.entries.contains(where: { $0.receiptStatus == "Reconstructed" }) {
-                paragraph("Reconstructed original amounts were inferred from saved ledger conversions, not independently verified against receipts.",
+                paragraph(l.text("Reconstructed original amounts were inferred from saved ledger conversions, not independently verified against receipts."),
                           size: 9, color: muted)
             }
             context = nil
@@ -354,7 +420,7 @@ private final class TripPlannerExpensePDFWriter {
         ("Travel Adventure Finder" as NSString).draw(at: CGPoint(x: margin, y: 22), withAttributes: [
             .font: UIFont.systemFont(ofSize: 9, weight: .semibold), .foregroundColor: muted
         ])
-        let footer = "Page \(pageNumber)" as NSString
+        let footer = (localization.text("Page") + " " + localization.number(pageNumber)) as NSString
         let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 9), .foregroundColor: muted]
         let width = footer.size(withAttributes: attributes).width
         footer.draw(at: CGPoint(x: page.width - margin - width, y: page.height - 30), withAttributes: attributes)
@@ -401,8 +467,8 @@ private final class TripPlannerExpensePDFWriter {
     private func layoutParagraph(_ text: String, size: CGFloat, weight: UIFont.Weight = .regular,
                                  color: UIColor? = nil, after: CGFloat = 0) -> PDFParagraph {
         let style = NSMutableParagraphStyle()
-        style.alignment = .left
-        style.baseWritingDirection = .leftToRight
+        style.alignment = isRTL ? .right : .left
+        style.baseWritingDirection = isRTL ? .rightToLeft : .leftToRight
         style.lineBreakMode = .byWordWrapping
         let storage = NSTextStorage(string: text, attributes: [
             .font: UIFont.systemFont(ofSize: size, weight: weight),
@@ -458,7 +524,7 @@ struct TripPlannerExpenseExportFile: Identifiable {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("TripExpenseExport-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent(TripPlannerExpenseExportReport.filenameStem(for: report.tripTitle))
+        let url = directory.appendingPathComponent(TripPlannerExpenseExportReport.filenameStem(for: report.tripTitle, localization: report.localization))
             .appendingPathExtension(format.rawValue)
         do {
             let data = format == .pdf ? TripPlannerExpensePDFWriter().data(for: report) : report.csvData()
