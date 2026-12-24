@@ -198,17 +198,8 @@ final class SocialActivityService {
     }
 
     private func fetchFriendsForFeed(userId: UUID, requestId: String, startedAt: Date) async throws -> FeedFriendContext {
-        if let cachedFriends = friendService.cachedFriends(for: userId) {
-            SocialFeedDebug.log(
-                "service.friends.cache.hit id=\(requestId) user=\(userId.uuidString) count=\(cachedFriends.count) " +
-                "duration=\(SocialFeedDebug.duration(since: startedAt))"
-            )
-            return FeedFriendContext(friends: cachedFriends, source: "memory_cache", timedOut: false)
-        }
-
-        SocialFeedDebug.log("service.friends.cache.miss id=\(requestId) user=\(userId.uuidString)")
         let fetchTask = Task<[Profile], Error> { [friendService] in
-            try await friendService.fetchFriends(for: userId)
+            try await friendService.fetchFriends(for: userId, forceRefresh: true)
         }
 
         switch await waitForFriends(fetchTask, userId: userId, requestId: requestId, startedAt: startedAt) {

@@ -37,12 +37,14 @@ struct MyTravelsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if visitedCountries.isEmpty {
-                ContentUnavailableView(
+                ScrollView {
+                    ContentUnavailableView(
                     PlanningListKind.visited.emptyTitle,
                     systemImage: PlanningListKind.visited.emptySystemImage,
                     description: Text(PlanningListKind.visited.emptyDescription)
                 )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 280)
+                }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 16) {
@@ -129,7 +131,7 @@ struct MyTravelsView: View {
             }
             .presentationDragIndicator(.visible)
         }
-        .task {
+        .pageRefresh(scope: sessionManager.userId?.uuidString ?? "guest") {
             await loadVisitedListIfNeeded()
         }
         .onReceive(traveledStore.$ids) { ids in
@@ -154,14 +156,16 @@ struct MyTravelsView: View {
         hasLoadedOnce = true
 
         let userId = sessionManager.userId
+        let initialIds = traveledCountryIds
         let service = ProfileService(supabase: SupabaseManager.shared)
-        async let freshCountriesTask = CountryAPI.refreshCountriesIfNeeded(minInterval: 60)
+        async let freshCountriesTask = CountryAPI.refreshCountriesIfNeeded(minInterval: 0)
         async let traveledFetchTask: Set<String>? = {
             guard let userId else { return nil }
             return try? await service.fetchTraveledCountries(userId: userId)
         }()
 
-        if let traveled = await traveledFetchTask {
+        if let traveled = await traveledFetchTask,
+           sessionManager.userId == userId, traveledCountryIds == initialIds, !Task.isCancelled {
             traveledCountryIds = traveled
             traveledStore.replace(with: traveled)
         }

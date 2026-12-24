@@ -29,19 +29,14 @@ struct SocialView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.bottom, max(floatingTabBarInset + 24, 112))
                     }
-                    .refreshable {
-                        SocialFeedDebug.log("view.refresh.start user=\(userId)")
-                        await feedVM.loadFeed(for: userId, source: "pull-to-refresh")
-                    }
                 }
             }
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: userId) {
-            SocialFeedDebug.log("view.task.initial user=\(userId)")
-            await feedVM.loadFeed(for: userId, source: "initial-task")
+        .pageRefresh(scope: userId.uuidString) {
+            await feedVM.loadFeed(for: userId, source: "page-refresh")
         }
         .onReceive(NotificationCenter.default.publisher(for: .socialActivityUpdated)) { _ in
             SocialFeedDebug.log("view.notification.received name=socialActivityUpdated user=\(userId)")

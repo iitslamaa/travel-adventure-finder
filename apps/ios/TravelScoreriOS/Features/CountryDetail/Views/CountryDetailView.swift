@@ -480,7 +480,7 @@ struct CountryDetailView: View {
                 .padding(.trailing, 18)
             }
         }
-        .task(id: country.iso2.uppercased()) {
+        .pageRefresh(scope: country.iso2.uppercased() + (sessionManager.userId?.uuidString ?? "guest")) {
             let loadStart = Date().timeIntervalSinceReferenceDate
             let iso2 = country.iso2.uppercased()
             let shouldResolveVisaContext = shouldResolveVisaContextBeforeDisplay
@@ -511,8 +511,12 @@ struct CountryDetailView: View {
             await seedCurrentUserProfileForLanguageCard(loadStart: loadStart)
 
             await refreshCountryIfAvailable()
-            refreshCountryInBackgroundIfNeeded()
-            refreshVisaPresentationInBackground(iso2: iso2, loadStart: loadStart)
+            if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0)?
+                .first(where: { $0.iso2.uppercased() == iso2 }),
+               !Task.isCancelled, country.iso2.uppercased() == iso2 {
+                country = fresh
+            }
+            await refreshVisaPresentation()
             startPassportContextWarmupIfNeeded(
                 shouldResolveVisaContext: shouldResolveVisaContext,
                 iso2: iso2,

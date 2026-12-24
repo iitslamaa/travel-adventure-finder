@@ -76,7 +76,7 @@ final class FriendsViewModel: ObservableObject {
         }
 
         do {
-            let fetchedFriends = try await friendService.fetchFriends(for: userId)
+            let fetchedFriends = try await friendService.fetchFriends(for: userId, forceRefresh: forceRefresh)
             friends = fetchedFriends
             hasLoaded = true
             FriendsDebugLog.message(
@@ -101,18 +101,18 @@ final class FriendsViewModel: ObservableObject {
 
     // MARK: - Incoming Requests Count
 
-    func loadIncomingRequestCount() async {
+    func loadIncomingRequestCount(forceRefresh: Bool = true) async {
         guard let userId = supabase.currentUserId else { return }
 
         if let cachedCount = friendService.cachedIncomingRequestCount(for: userId) {
             incomingRequestCount = cachedCount
             FriendsDebugLog.message("Request count loaded from cache user=\(userId.uuidString) count=\(cachedCount)")
-            return
         }
 
+        guard forceRefresh || friendService.cachedIncomingRequestCount(for: userId) == nil else { return }
         let loadStart = Date()
         do {
-            incomingRequestCount = try await friendService.incomingRequestCount(for: userId)
+            incomingRequestCount = try await friendService.incomingRequestCount(for: userId, forceRefresh: forceRefresh)
             FriendsDebugLog.message(
                 "Request count loaded user=\(userId.uuidString) count=\(incomingRequestCount) duration=\(Int(Date().timeIntervalSince(loadStart) * 1000))ms"
             )
@@ -120,7 +120,6 @@ final class FriendsViewModel: ObservableObject {
             if (error as? URLError)?.code == .cancelled || Task.isCancelled {
                 return
             }
-            incomingRequestCount = 0
         }
     }
 

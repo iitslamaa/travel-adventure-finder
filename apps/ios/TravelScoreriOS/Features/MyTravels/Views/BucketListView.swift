@@ -37,12 +37,14 @@ struct BucketListView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if bucketedCountries.isEmpty {
-                ContentUnavailableView(
+                ScrollView {
+                    ContentUnavailableView(
                     PlanningListKind.bucket.emptyTitle,
                     systemImage: PlanningListKind.bucket.emptySystemImage,
                     description: Text(PlanningListKind.bucket.emptyDescription)
                 )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 280)
+                }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 16) {
@@ -129,7 +131,7 @@ struct BucketListView: View {
             }
             .presentationDragIndicator(.visible)
         }
-        .task {
+        .pageRefresh(scope: sessionManager.userId?.uuidString ?? "guest") {
             await loadBucketListIfNeeded()
         }
         .onReceive(bucketListStore.$ids) { ids in
@@ -164,14 +166,16 @@ struct BucketListView: View {
         hasLoadedOnce = true
 
         let userId = sessionManager.userId
+        let initialIds = bucketCountryIds
         let service = ProfileService(supabase: SupabaseManager.shared)
-        async let freshCountriesTask = CountryAPI.refreshCountriesIfNeeded(minInterval: 60)
+        async let freshCountriesTask = CountryAPI.refreshCountriesIfNeeded(minInterval: 0)
         async let bucketFetchTask: Set<String>? = {
             guard let userId else { return nil }
             return try? await service.fetchBucketListCountries(userId: userId)
         }()
 
-        if let bucket = await bucketFetchTask {
+        if let bucket = await bucketFetchTask,
+           sessionManager.userId == userId, bucketCountryIds == initialIds, !Task.isCancelled {
             SocialFeedDebug.log(
                 "bucket.view.load.remote_bucket user=\(userId?.uuidString ?? "nil") remote_\(SocialFeedDebug.countrySetSummary(bucket)) before_local_\(SocialFeedDebug.countrySetSummary(bucketCountryIds))"
             )

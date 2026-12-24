@@ -40,7 +40,7 @@ final class WhenToGoViewModel: ObservableObject {
     @Published private(set) var seasonSections: [SeasonSection] = []
 
     private let weightsStore: ScoreWeightsStore
-    private let allCountries: [Country]
+    private var allCountries: [Country]
     private var cancellables = Set<AnyCancellable>()
 
     init(countries: [Country], weightsStore: ScoreWeightsStore) {
@@ -77,6 +77,13 @@ final class WhenToGoViewModel: ObservableObject {
     var shoulderCount: Int { seasonSections.first(where: { $0.seasonType == .shoulder })?.countries.count ?? 0 }
     var poorCount: Int { seasonSections.first(where: { $0.seasonType == .poor })?.countries.count ?? 0 }
     var totalCount: Int { countriesForSelectedMonth.count }
+
+    func refreshCountries() async {
+        guard let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0),
+              !fresh.isEmpty, fresh != allCountries else { return }
+        allCountries = fresh
+        recalculateForSelectedMonth()
+    }
 
     func recalculateForSelectedMonth(using weights: ScoreWeights? = nil) {
         let effectiveWeights = weights ?? weightsStore.weights

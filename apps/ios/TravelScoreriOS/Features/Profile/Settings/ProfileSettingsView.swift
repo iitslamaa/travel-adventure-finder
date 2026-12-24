@@ -116,6 +116,56 @@ struct ProfileSettingsView: View {
             || avatarChanged
     }
 
+    private struct DraftRefreshSignature: Equatable {
+        let text: [String]
+        let countries: Set<String>
+        let nationalities: Set<String>
+        let favorites: [String]
+        let languages: [[String]]
+        let image: ObjectIdentifier?
+        let removeAvatar: Bool
+    }
+
+    private var draftRefreshSignature: DraftRefreshSignature {
+        DraftRefreshSignature(
+            text: [firstName, lastName, username, String(describing: nextDestination),
+                   String(describing: currentCountry), String(describing: travelMode),
+                   String(describing: travelStyle), defaultCurrencyCode,
+                   String(describing: visaPassportCountryCode)],
+            countries: homeCountries, nationalities: passportNationalities,
+            favorites: favoriteCountries, languages: languages.map { [$0.name, $0.proficiency] },
+            image: selectedUIImage.map { ObjectIdentifier($0) }, removeAvatar: shouldRemoveAvatar
+        )
+    }
+
+    private func seedProfileDraft() {
+        hasLoadedProfile = true
+        if let profile = profileVM.profile {
+            firstName = profile.firstName ?? profile.tripDisplayName
+            lastName = profile.lastName ?? ""
+            username = profile.username
+
+            homeCountries = Set(profile.livedCountries)
+            travelMode = profile.travelMode.first.flatMap { TravelMode(rawValue: $0) }
+            travelStyle = profile.travelStyle.first.flatMap { TravelStyle(rawValue: $0) }
+            defaultCurrencyCode = AppCurrencyCatalog.normalizedCode(profile.defaultCurrencyCode)
+                ?? currencyPreferenceStore.defaultCurrencyCode
+            nextDestination = profile.nextDestination
+            passportNationalities = Set(profileVM.passportNationalities)
+            visaPassportCountryCode = profileVM.visaPassportCountryCode ?? profileVM.passportNationalities.sorted().first
+
+            currentCountry = profile.currentCountry
+            favoriteCountries = profile.favoriteCountries ?? []
+
+            languages = profile.languages.map {
+                LanguageEntry(
+                    name: $0.code,
+                    proficiency: LanguageProficiency(storageValue: $0.proficiency).storageValue
+                )
+            }
+        }
+    }
+
     var body: some View {
         Group {
 
@@ -140,33 +190,19 @@ struct ProfileSettingsView: View {
             else {
                 settingsContent()
                     .onAppear {
-                        guard !hasLoadedProfile else { return }
-                        hasLoadedProfile = true
-
-                        if let profile = profileVM.profile {
-                            firstName = profile.firstName ?? profile.tripDisplayName
-                            lastName = profile.lastName ?? ""
-                            username = profile.username
-
-                            homeCountries = Set(profile.livedCountries)
-                            travelMode = profile.travelMode.first.flatMap { TravelMode(rawValue: $0) }
-                            travelStyle = profile.travelStyle.first.flatMap { TravelStyle(rawValue: $0) }
-                            defaultCurrencyCode = AppCurrencyCatalog.normalizedCode(profile.defaultCurrencyCode)
-                                ?? currencyPreferenceStore.defaultCurrencyCode
-                            nextDestination = profile.nextDestination
-                            passportNationalities = Set(profileVM.passportNationalities)
-                            visaPassportCountryCode = profileVM.visaPassportCountryCode ?? profileVM.passportNationalities.sorted().first
-
-                            currentCountry = profile.currentCountry
-                            favoriteCountries = profile.favoriteCountries ?? []
-
-                            languages = profile.languages.map {
-                                LanguageEntry(
-                                    name: $0.code,
-                                    proficiency: LanguageProficiency(storageValue: $0.proficiency).storageValue
-                                )
-                            }
-                        }
+                        if !hasLoadedProfile { seedProfileDraft() }
+                    }
+                    .pageRefresh(scope: viewedUserId.uuidString) {
+                        guard hasLoadedProfile, !hasChanges, activeSheet == nil,
+                              !isSavingProfile, !isUploadingAvatar else { return }
+                        let before = draftRefreshSignature
+                        await profileVM.reloadProfile()
+                        // The user may have started typing while the network
+                        // request was running. Do not replace those inputs.
+                        guard before == draftRefreshSignature, activeSheet == nil,
+                              !isSavingProfile, !isUploadingAvatar,
+                              SupabaseManager.shared.currentUserId == viewedUserId else { return }
+                        seedProfileDraft()
                     }
             }
         }

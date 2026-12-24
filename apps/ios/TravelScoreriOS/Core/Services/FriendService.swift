@@ -105,8 +105,8 @@ final class FriendService {
     // MARK: - Friends
 
 
-    func fetchFriends(for userId: UUID) async throws -> [Profile] {
-        if let cachedFriends = Self.friendsCache[userId] {
+    func fetchFriends(for userId: UUID, forceRefresh: Bool = false) async throws -> [Profile] {
+        if !forceRefresh, let cachedFriends = Self.friendsCache[userId] {
             let preview = Self.profilePreview(cachedFriends)
             FriendServiceDebugLog.message("Friends cache hit user=\(userId.uuidString) count=\(cachedFriends.count) preview=[\(preview)]")
             return cachedFriends
@@ -263,9 +263,9 @@ final class FriendService {
         Self.invalidateFriendCaches(for: [myUserId, otherUserId])
     }
 
-    func fetchMutualFriends(currentUserId: UUID, otherUserId: UUID) async throws -> [Profile] {
-        async let currentFriends = fetchFriends(for: currentUserId)
-        async let otherFriends = fetchFriends(for: otherUserId)
+    func fetchMutualFriends(currentUserId: UUID, otherUserId: UUID, forceRefresh: Bool = false) async throws -> [Profile] {
+        async let currentFriends = fetchFriends(for: currentUserId, forceRefresh: forceRefresh)
+        async let otherFriends = fetchFriends(for: otherUserId, forceRefresh: forceRefresh)
 
         let current = try await currentFriends
         let other = try await otherFriends
@@ -277,8 +277,8 @@ final class FriendService {
 
     // MARK: - Requests
 
-    func fetchIncomingRequests(for myUserId: UUID) async throws -> [Profile] {
-        if let cachedRequests = Self.incomingRequestsCache[myUserId] {
+    func fetchIncomingRequests(for myUserId: UUID, forceRefresh: Bool = false) async throws -> [Profile] {
+        if !forceRefresh, let cachedRequests = Self.incomingRequestsCache[myUserId] {
             FriendServiceDebugLog.message("Incoming requests cache hit user=\(myUserId.uuidString) count=\(cachedRequests.count)")
             return cachedRequests
         }
@@ -349,8 +349,8 @@ final class FriendService {
         return profiles
     }
 
-    func incomingRequestCount(for myUserId: UUID) async throws -> Int {
-        if let cachedCount = Self.incomingRequestCountCache[myUserId] {
+    func incomingRequestCount(for myUserId: UUID, forceRefresh: Bool = false) async throws -> Int {
+        if !forceRefresh, let cachedCount = Self.incomingRequestCountCache[myUserId] {
             FriendServiceDebugLog.message("Incoming request count cache hit user=\(myUserId.uuidString) count=\(cachedCount)")
             return cachedCount
         }
@@ -395,7 +395,7 @@ final class FriendService {
     }
 
     func fetchPendingRequestCount(for userId: UUID) async throws -> Int {
-        try await incomingRequestCount(for: userId)
+        try await incomingRequestCount(for: userId, forceRefresh: true)
     }
 
     func hasIncomingRequest(from otherUserId: UUID, to myUserId: UUID) async throws -> Bool {

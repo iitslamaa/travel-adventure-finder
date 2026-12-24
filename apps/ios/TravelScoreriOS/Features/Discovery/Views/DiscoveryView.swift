@@ -27,8 +27,6 @@ struct DiscoveryCountryListView: View {
     @State private var sort: CountrySort = .name
     @State private var sortOrder: SortOrder = .ascending
     @State private var baseCountries: [Country] = []
-    @State private var didRunInitialLoad = false
-    @State private var refreshTask: Task<Void, Never>?
 
     private var countries: [Country] {
         // Searching updates this parent; don't recalculate all country scores
@@ -42,52 +40,12 @@ struct DiscoveryCountryListView: View {
 
     @MainActor
     private func reloadCountries() async {
-        let startedAt = Date()
-        refreshTask?.cancel()
-        var displayedBaseCountries: [Country] = []
-
-        if let cached = CountryAPI.loadCachedCountries(), !cached.isEmpty {
-            displayedBaseCountries = cached
+        if baseCountries.isEmpty, let cached = CountryAPI.loadCachedCountries() {
             baseCountries = cached
-            DiscoveryDebugLog.message(
-                "Country list refresh immediate source=cache countries=\(cached.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
-            )
-        } else if let fetched = try? await CountryAPI.fetchCountries(), !fetched.isEmpty {
-            displayedBaseCountries = fetched
-            baseCountries = fetched
-            DiscoveryDebugLog.message(
-                "Country list refresh immediate source=fetch countries=\(fetched.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
-            )
         }
-
-        refreshTask = Task {
-            let remoteStart = Date()
-            guard let refreshed = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0), !refreshed.isEmpty else {
-                await MainActor.run {
-                    DiscoveryDebugLog.message(
-                        "Country list refresh background source=none duration=\(Int(Date().timeIntervalSince(remoteStart) * 1000))ms"
-                    )
-                }
-                return
-            }
-
-            if refreshed == displayedBaseCountries {
-                await MainActor.run {
-                    DiscoveryDebugLog.message(
-                        "Country list refresh background source=unchanged countries=\(refreshed.count) duration=\(Int(Date().timeIntervalSince(remoteStart) * 1000))ms"
-                    )
-                }
-                return
-            }
-
-            guard !Task.isCancelled else { return }
-
-            await MainActor.run {
-                baseCountries = refreshed
-                DiscoveryDebugLog.message(
-                    "Country list refresh background source=refreshIfNeeded countries=\(refreshed.count) duration=\(Int(Date().timeIntervalSince(remoteStart) * 1000))ms"
-                )
-            }
+        if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0),
+           !fresh.isEmpty, fresh != baseCountries {
+            baseCountries = fresh
         }
     }
 
@@ -132,45 +90,8 @@ struct DiscoveryCountryListView: View {
         )
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable {
-            await reloadCountries()
-        }
-        .task {
-            guard !didRunInitialLoad else { return }
-            didRunInitialLoad = true
-            let startedAt = Date()
-            if baseCountries.isEmpty, let cached = CountryAPI.loadCachedCountries(), !cached.isEmpty {
-                baseCountries = cached
-            } else if baseCountries.isEmpty,
-                      let fetched = try? await CountryAPI.fetchCountries(),
-                      !fetched.isEmpty {
-                baseCountries = fetched
-            }
-
-            let initialCountryCount = baseCountries.count
-
-            refreshTask?.cancel()
-            refreshTask = Task {
-                guard let refreshed = await CountryAPI.refreshCountriesIfNeeded(minInterval: 60), !refreshed.isEmpty else {
-                    return
-                }
-
-                guard !Task.isCancelled else { return }
-
-                await MainActor.run {
-                    baseCountries = refreshed
-                    DiscoveryDebugLog.message(
-                        "Country list initial refresh countries=\(refreshed.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
-                    )
-                }
-            }
-
-            DiscoveryDebugLog.message(
-                "Country list initial render countries=\(initialCountryCount) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
-            )
-        }
+        .pageRefresh { await reloadCountries() }
         .onDisappear {
-            refreshTask?.cancel()
             isSearchFocused = false
         }
     }
@@ -183,7 +104,6 @@ struct DiscoveryView: View {
     @EnvironmentObject private var traveledStore: TraveledStore
     @State private var showingWeights = false
     @State private var baseCountries: [Country] = []
-    @State private var didLoadCountries = false
 
     private var countries: [Country] {
         let filteredCountries: [Country]
@@ -294,20 +214,14 @@ struct DiscoveryView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .task {
-            guard !didLoadCountries else { return }
-            didLoadCountries = true
-            await Task.yield()
-            let startedAt = Date()
-            let cached = CountryAPI.loadCachedCountries()
-
-            if let cached, !cached.isEmpty {
+        .pageRefresh {
+            if baseCountries.isEmpty, let cached = CountryAPI.loadCachedCountries() {
                 baseCountries = cached
             }
-
-            DiscoveryDebugLog.message(
-                "Discovery home loaded source=\(baseCountries.isEmpty ? "empty" : "cache") countries=\(baseCountries.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
-            )
+            if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0),
+               !fresh.isEmpty, fresh != baseCountries {
+                baseCountries = fresh
+            }
         }
         .sheet(isPresented: $showingWeights) {
             NavigationStack {

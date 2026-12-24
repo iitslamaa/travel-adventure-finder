@@ -108,16 +108,16 @@ struct FriendsView: View {
             } message: {
                 Text(friendsVM.errorMessage ?? "")
             }
-            .task(id: userId) {
+            .pageRefresh(scope: userId.uuidString) {
                 let shouldLoadRequestCount = isOwnFriendsPage
                 let startedAt = Date()
 
                 if shouldLoadRequestCount {
-                    async let friendsLoad: Void = friendsVM.loadFriends(for: userId, forceRefresh: false)
+                    async let friendsLoad: Void = friendsVM.loadFriends(for: userId, forceRefresh: true)
                     async let requestCountLoad: Void = friendsVM.loadIncomingRequestCount()
                     _ = await (friendsLoad, requestCountLoad)
                 } else {
-                    await friendsVM.loadFriends(for: userId, forceRefresh: false)
+                    await friendsVM.loadFriends(for: userId, forceRefresh: true)
                 }
 
                 FriendsScreenDebugLog.message(
@@ -226,12 +226,6 @@ struct FriendsView: View {
                             .padding(.horizontal, 16)
                             .padding(.top, 6)
                             .padding(.bottom, floatingTabBarInset + 76)
-                        }
-                        .refreshable {
-                            await friendsVM.loadFriends(for: userId, forceRefresh: true)
-                            if isOwnFriendsPage {
-                                await friendsVM.loadIncomingRequestCount()
-                            }
                         }
                         .frame(maxHeight: .infinity)
                     }

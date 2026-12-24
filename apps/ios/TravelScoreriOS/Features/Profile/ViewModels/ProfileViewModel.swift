@@ -212,6 +212,17 @@ final class ProfileViewModel: ObservableObject {
             "profile.vm.reload.enter user=\(userId.uuidString) profile=\(debugLogField(profile?.id.uuidString)) " +
             "has_core=\(hasLoadedCoreData) has_task=\(loadTask != nil)"
         )
+        if let existing = loadTask {
+            await existing.value
+        }
+        if isRefreshing { return }
+        // Seed on first entry with the established cache-first load, then
+        // revalidate below even when this VM was already loaded.
+        if !hasLoadedCoreData { await loadIfNeeded() }
+        if isRefreshing {
+            await loadTask?.value
+            return
+        }
         isRefreshing = true
         errorMessage = nil
 
@@ -521,7 +532,8 @@ final class ProfileViewModel: ObservableObject {
         async let myProfileTask = currentUserProfile(userId: currentUserId)
         async let mutualFriendsTask = friendService.fetchMutualFriends(
             currentUserId: currentUserId,
-            otherUserId: viewedUserId
+            otherUserId: viewedUserId,
+            forceRefresh: true
         )
 
         do {
