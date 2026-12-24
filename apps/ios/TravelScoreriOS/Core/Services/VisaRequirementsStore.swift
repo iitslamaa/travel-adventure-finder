@@ -359,59 +359,10 @@ final class VisaRequirementsStore: ObservableObject {
         passportCountryCodes: [String]? = nil,
         fallbackPassportCountryCode: String? = nil
     ) async -> Country {
-        let hydrateStart = Date().timeIntervalSinceReferenceDate
-        let resolvedPassportCountryCodes = resolvedPassportCountryCodes(
-            passportCountryCodes,
-            fallbackPassportCountryCode: fallbackPassportCountryCode
-        )
-        primeCachedDatasets(for: resolvedPassportCountryCodes)
-        let passportList = resolvedPassportCountryCodes.joined(separator: ",")
-        let requiresForcedRefresh = resolvedPassportCountryCodes.contains { rowsByPassport[$0]?.isEmpty ?? true }
-        let cached = applySnapshot(
-            to: country,
-            passportCountryCodes: resolvedPassportCountryCodes,
-            logHits: true
-        )
-
-        if requiresForcedRefresh {
-            do {
-                try await refreshIfNeeded(
-                    passportCountryCodes: resolvedPassportCountryCodes,
-                    force: true
-                )
-            } catch {
-                #if DEBUG
-                #endif
-            }
-
-            let hydrated = applySnapshot(
-                to: cached,
-                passportCountryCodes: resolvedPassportCountryCodes,
-                logHits: true
-            )
-            VisaRequirementsDebugLog.message(
-                "Hydrate iso2=\(country.iso2.uppercased()) passports=\(passportList) duration=\(VisaRequirementsDebugLog.durationText(since: hydrateStart))"
-            )
-            return hydrated
-        }
-
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                try await self.refreshIfNeeded(
-                    passportCountryCodes: resolvedPassportCountryCodes,
-                    force: false
-                )
-            } catch {
-                #if DEBUG
-                #endif
-            }
-        }
-
-        VisaRequirementsDebugLog.message(
-            "Hydrate iso2=\(country.iso2.uppercased()) passports=\(passportList) duration=\(VisaRequirementsDebugLog.durationText(since: hydrateStart))"
-        )
-        return cached
+        let codes = resolvedPassportCountryCodes(passportCountryCodes, fallbackPassportCountryCode: fallbackPassportCountryCode)
+        primeCachedDatasets(for: codes)
+        await refreshPassports(codes)
+        return applySnapshot(to: country, passportCountryCodes: codes, logHits: true)
     }
 
     func hydrate(
@@ -419,54 +370,36 @@ final class VisaRequirementsStore: ObservableObject {
         passportCountryCodes: [String]? = nil,
         fallbackPassportCountryCode: String? = nil
     ) async -> [Country] {
-        let resolvedPassportCountryCodes = resolvedPassportCountryCodes(
-            passportCountryCodes,
-            fallbackPassportCountryCode: fallbackPassportCountryCode
-        )
-        primeCachedDatasets(for: resolvedPassportCountryCodes)
-        let requiresForcedRefresh = resolvedPassportCountryCodes.contains { rowsByPassport[$0]?.isEmpty ?? true }
-        let cached = countries.map {
-            applySnapshot(to: $0, passportCountryCodes: resolvedPassportCountryCodes, logHits: false)
-        }
+        let codes = resolvedPassportCountryCodes(passportCountryCodes, fallbackPassportCountryCode: fallbackPassportCountryCode)
+        primeCachedDatasets(for: codes)
+        await refreshPassports(codes)
+        return countries.map { applySnapshot(to: $0, passportCountryCodes: codes, logHits: false) }
+    }
 
-        if requiresForcedRefresh {
+    private var refreshTasks: [String: Task<Void, Error>] = [:]
+
+    private func refreshPassports(_ codes: [String]) async {
+        for code in codes {
+            if let existing = refreshTasks[code] {
+                _ = try? await existing.value
+                continue
+            }
+            let force = rowsByPassport[code]?.isEmpty ?? true
+            let task = Task { try await self.refreshIfNeeded(passportCountryCodes: [code], force: force) }
+            refreshTasks[code] = task
+            isRefreshing = true
             do {
-                try await refreshIfNeeded(
-                    passportCountryCodes: resolvedPassportCountryCodes,
-                    force: true
-                )
+                try await task.value
             } catch {
-                #if DEBUG
-                #endif
+                VisaRequirementsDebugLog.message("Refresh failed passport=\(code)")
             }
-
-            return countries.map {
-                applySnapshot(to: $0, passportCountryCodes: resolvedPassportCountryCodes, logHits: false)
-            }
+            refreshTasks[code] = nil
+            isRefreshing = !refreshTasks.isEmpty
         }
-
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                try await self.refreshIfNeeded(
-                    passportCountryCodes: resolvedPassportCountryCodes,
-                    force: false
-                )
-            } catch {
-                #if DEBUG
-                #endif
-            }
-        }
-
-        return cached
     }
 
     private func refreshIfNeeded(passportCountryCodes: [String], force: Bool) async throws {
         guard let service else { return }
-        if isRefreshing { return }
-
-        isRefreshing = true
-        defer { isRefreshing = false }
 
         for passportCountryCode in passportCountryCodes {
             let refreshStart = Date().timeIntervalSinceReferenceDate
@@ -486,8 +419,6 @@ final class VisaRequirementsStore: ObservableObject {
                 continue
             }
 
-            lastVersionCheckAtByPassport[passportCountryCode] = Date()
-
             guard let latestRun = try await service.fetchLatestVersion(passportCountryCode: passportCountryCode) else { continue }
             let remoteVersion = latestRun.version
             let currentVersion = latestVersionByPassport[passportCountryCode]
@@ -496,6 +427,7 @@ final class VisaRequirementsStore: ObservableObject {
                 VisaRequirementsDebugLog.message(
                     "Refresh skipped passport=\(passportCountryCode) reason=already-current version=\(remoteVersion) rows=\(currentRows.count) duration=\(VisaRequirementsDebugLog.durationText(since: refreshStart))"
                 )
+                lastVersionCheckAtByPassport[passportCountryCode] = Date()
                 continue
             }
 
@@ -504,6 +436,8 @@ final class VisaRequirementsStore: ObservableObject {
                 version: remoteVersion
             )
 
+            guard !freshRows.isEmpty else { continue }
+            lastVersionCheckAtByPassport[passportCountryCode] = Date()
             latestVersionByPassport[passportCountryCode] = remoteVersion
             rowsByPassport[passportCountryCode] = freshRows
             hydratedByKey = [:]
@@ -569,7 +503,9 @@ final class VisaRequirementsStore: ObservableObject {
                     "Snapshot unavailable iso2=\(iso2) passports=\(passportList)"
                 )
             }
-            return country
+            // Never present the public US baseline as another passport’s result.
+            let existingCode = country.visaPassportCode?.uppercased() ?? "US"
+            return passportCountryCodes.contains(existingCode) ? country : country.removingVisa()
         }
 
         hydratedByKey[cacheKey] = hydratedResult

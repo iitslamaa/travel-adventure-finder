@@ -7,6 +7,7 @@ import SwiftUI
 
 struct MyTravelsView: View {
     @EnvironmentObject private var sessionManager: SessionManager
+    @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @EnvironmentObject private var traveledStore: TraveledStore
     @EnvironmentObject private var profileVM: ProfileViewModel
     @EnvironmentObject private var bucketListStore: BucketListStore
@@ -61,7 +62,7 @@ struct MyTravelsView: View {
                                         $0.normalizedSearchKey.contains(searchText.normalizedSearchKey)
                                     }
                                 }) { country in
-                                    CountryQuickActionRow(country: country) {
+                                    CountryQuickActionRow(country: weightsStore.scoredCountry(country)) {
                                         selectedCountry = country
                                     }
                                 }
@@ -104,6 +105,7 @@ struct MyTravelsView: View {
         }
         .pageRefresh(scope: sessionManager.userId?.uuidString ?? "guest") {
             await loadVisitedListIfNeeded()
+            await weightsStore.refreshPersonalization()
         }
         .onReceive(traveledStore.$ids) { ids in
             traveledCountryIds = ids

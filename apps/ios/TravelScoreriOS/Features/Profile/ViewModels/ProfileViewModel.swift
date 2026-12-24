@@ -219,7 +219,7 @@ final class ProfileViewModel: ObservableObject {
         if isRefreshing { return }
         // Seed on first entry with the established cache-first load, then
         // revalidate below even when this VM was already loaded.
-        if !hasLoadedCoreData { await loadIfNeeded() }
+        if !hasLoadedCoreData { await loadIfNeeded(); return }
         if isRefreshing {
             await loadTask?.value
             return
@@ -237,6 +237,8 @@ final class ProfileViewModel: ObservableObject {
         }
 
         await loadTask?.value
+        guard generation == loadGeneration else { return }
+        loadTask = nil
 
         isRefreshing = false
         SocialFeedDebug.log(
@@ -281,7 +283,7 @@ final class ProfileViewModel: ObservableObject {
         let isSwitchingUsers = profile?.id != nil && profile?.id != userId
         let profileCacheStartedAt = Date()
         SocialFeedDebug.log("profile.vm.load_if_needed.cache.profile_memory.start user=\(userId.uuidString)")
-        let cachedProfile = profileService.memoryCachedProfile(userId: userId)
+        let cachedProfile = profileService.cachedProfile(userId: userId)
         SocialFeedDebug.log(
             "profile.vm.load_if_needed.cache.profile_memory.end user=\(userId.uuidString) hit=\(cachedProfile != nil) " +
             "duration=\(SocialFeedDebug.duration(since: profileCacheStartedAt))"
@@ -528,61 +530,31 @@ final class ProfileViewModel: ObservableObject {
             return
         }
 
-        async let myTraveledTask = profileService.fetchTraveledCountries(userId: currentUserId)
-        async let myBucketTask = profileService.fetchBucketListCountries(userId: currentUserId)
-        async let myProfileTask = currentUserProfile(userId: currentUserId)
-        async let mutualFriendsTask = friendService.fetchMutualFriends(
-            currentUserId: currentUserId,
-            otherUserId: viewedUserId,
-            forceRefresh: true
+        async let myTraveledTask = try? profileService.fetchTraveledCountries(userId: currentUserId)
+        async let myBucketTask = try? profileService.fetchBucketListCountries(userId: currentUserId)
+        async let myProfileTask = try? currentUserProfile(userId: currentUserId)
+        async let mutualFriendsTask = try? friendService.fetchMutualFriends(
+            currentUserId: currentUserId, otherUserId: viewedUserId, forceRefresh: true
         )
+        let (myTraveled, myBucket, myProfile, fetchedMutualFriends) = await (myTraveledTask, myBucketTask, myProfileTask, mutualFriendsTask)
+        guard !Task.isCancelled, generation == loadGeneration,
+              userId == viewedUserId, supabase.currentUserId == currentUserId else { return }
 
-        do {
-            let myTraveled = try await myTraveledTask
-            let myBucket = try await myBucketTask
-            let myProfile = try await myProfileTask
-            let fetchedMutualFriends = try await mutualFriendsTask
-
-            guard generation == loadGeneration,
-                  self.userId == viewedUserId else {
-                SocialFeedDebug.log(
-                    "profile.vm.secondary.discard user=\(viewedUserId.uuidString) generation=\(generation.uuidString) " +
-                    "active_generation=\(loadGeneration.uuidString) current_viewed_user=\(self.userId.uuidString)"
-                )
-                return
-            }
-
-            let normalizedMyTraveled = Set(
-                myTraveled.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
-            )
-            let normalizedMyBucket = Set(
-                myBucket.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
-            )
-            let normalizedViewedTraveled = Set(
-                viewedTraveledCountries.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
-            )
-            let normalizedViewedBucket = Set(
-                viewedBucketListCountries.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
-            )
-
-            mutualTraveledCountries = Array(normalizedMyTraveled.intersection(normalizedViewedTraveled))
-            mutualBucketCountries = Array(normalizedMyBucket.intersection(normalizedViewedBucket))
-
-            if let viewedLanguages = profile?.languages {
-                let myLanguageCodes = Set(myProfile.languages.map { $0.code.uppercased() })
-                let viewedLanguageCodes = Set(viewedLanguages.map { $0.code.uppercased() })
-                mutualLanguages = Array(myLanguageCodes.intersection(viewedLanguageCodes))
-            }
-
-            mutualFriends = fetchedMutualFriends
-            computeOrderedLists()
-            SocialFeedDebug.log(
-                "profile.vm.secondary.success user=\(viewedUserId.uuidString) mutual_traveled=\(mutualTraveledCountries.count) " +
-                "mutual_bucket=\(mutualBucketCountries.count) mutual_languages=\(mutualLanguages.count) mutual_friends=\(mutualFriends.count)"
-            )
-        } catch {
-            SocialFeedDebug.log("profile.vm.secondary.error user=\(viewedUserId.uuidString) error=\(SocialFeedDebug.describe(error))")
+        func normalized(_ codes: Set<String>) -> Set<String> {
+            Set(codes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() })
         }
+        if let myTraveled {
+            mutualTraveledCountries = Array(normalized(myTraveled).intersection(normalized(viewedTraveledCountries)))
+        }
+        if let myBucket {
+            mutualBucketCountries = Array(normalized(myBucket).intersection(normalized(viewedBucketListCountries)))
+        }
+        if let myProfile, let viewedLanguages = profile?.languages {
+            mutualLanguages = Array(Set(myProfile.languages.map { $0.code.uppercased() })
+                .intersection(Set(viewedLanguages.map { $0.code.uppercased() })))
+        }
+        if let fetchedMutualFriends { mutualFriends = fetchedMutualFriends }
+        computeOrderedLists()
     }
 
     func ensureFriendsLoaded() async {
@@ -648,13 +620,11 @@ final class ProfileViewModel: ObservableObject {
     }
 
     private func currentUserProfile(userId: UUID) async throws -> Profile {
-        if let cachedProfile = profileService.cachedProfile(userId: userId) {
-            SocialFeedDebug.log("profile.vm.current_user_profile.cache_hit user=\(userId.uuidString)")
-            return cachedProfile
+        do { return try await profileService.fetchMyProfile(userId: userId, useCache: false) }
+        catch {
+            if let cached = profileService.cachedProfile(userId: userId) { return cached }
+            throw error
         }
-
-        SocialFeedDebug.log("profile.vm.current_user_profile.network user=\(userId.uuidString)")
-        return try await profileService.fetchMyProfile(userId: userId)
     }
 
     private func debugRelationship(_ state: RelationshipState) -> String {

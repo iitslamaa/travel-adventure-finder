@@ -7,6 +7,7 @@ import SwiftUI
 
 struct BucketListView: View {
     @EnvironmentObject private var sessionManager: SessionManager
+    @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @EnvironmentObject private var bucketListStore: BucketListStore
     @EnvironmentObject private var profileVM: ProfileViewModel
     @EnvironmentObject private var traveledStore: TraveledStore
@@ -61,7 +62,7 @@ struct BucketListView: View {
                                         $0.normalizedSearchKey.contains(searchText.normalizedSearchKey)
                                     }
                                 }) { country in
-                                    CountryQuickActionRow(country: country) {
+                                    CountryQuickActionRow(country: weightsStore.scoredCountry(country)) {
                                         selectedCountry = country
                                     }
                                 }
@@ -104,6 +105,7 @@ struct BucketListView: View {
         }
         .pageRefresh(scope: sessionManager.userId?.uuidString ?? "guest") {
             await loadBucketListIfNeeded()
+            await weightsStore.refreshPersonalization()
         }
         .onReceive(bucketListStore.$ids) { ids in
             SocialFeedDebug.log(

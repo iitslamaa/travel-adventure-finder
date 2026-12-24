@@ -90,7 +90,7 @@ struct DiscoveryCountryListView: View {
         )
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .pageRefresh { await reloadCountries() }
+        .pageRefresh { await reloadCountries(); await weightsStore.refreshPersonalization() }
         .onDisappear {
             isSearchFocused = false
         }
@@ -114,10 +114,7 @@ struct DiscoveryView: View {
         }
 
         return filteredCountries.map {
-            $0.applyingOverallScore(
-                using: weightsStore.weights,
-                selectedMonth: weightsStore.selectedMonth
-            )
+            weightsStore.scoredCountry($0)
         }
     }
 
@@ -228,6 +225,7 @@ struct DiscoveryView: View {
                !fresh.isEmpty, fresh != baseCountries {
                 baseCountries = fresh
             }
+            await weightsStore.refreshPersonalization()
         }
         .sheet(isPresented: $showingWeights) {
             NavigationStack {

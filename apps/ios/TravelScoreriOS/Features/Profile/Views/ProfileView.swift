@@ -211,7 +211,14 @@ struct ProfileView: View {
     }
 
     private var loadingPlaceholder: AnyView {
-        AnyView(ProfileLoadingView()
+        if !profileVM.isLoading, profileVM.errorMessage != nil, profileVM.profile == nil {
+            return AnyView(VStack(spacing: 12) {
+                Text("common.error")
+                Button("common.retry") { Task { await profileVM.reloadProfile() } }
+                    .buttonStyle(.borderedProminent)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity))
+        }
+        return AnyView(ProfileLoadingView()
             .onAppear {
                 SocialFeedDebug.log(
                     "profile.view.loading.appear user=\(userId.uuidString) " +

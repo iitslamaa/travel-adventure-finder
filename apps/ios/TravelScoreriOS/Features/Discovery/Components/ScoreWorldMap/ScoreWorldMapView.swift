@@ -15,7 +15,7 @@ struct ScoreWorldMapView: View {
         guard let freshCountries else { return countries }
         return freshCountries
             .filter { !weightsStore.excludeVisitedCountries || !traveledStore.ids.contains($0.id) }
-            .map { $0.applyingOverallScore(using: weightsStore.weights, selectedMonth: weightsStore.selectedMonth) }
+            .map { weightsStore.scoredCountry($0) }
     }
     
     @State private var selectedCountryISO: String? = nil
@@ -67,6 +67,7 @@ struct ScoreWorldMapView: View {
             if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0), !fresh.isEmpty {
                 freshCountries = fresh
             }
+            await weightsStore.refreshPersonalization()
         }
         .preferredColorScheme(nil)
     }

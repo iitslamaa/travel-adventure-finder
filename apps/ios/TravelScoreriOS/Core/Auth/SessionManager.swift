@@ -19,9 +19,7 @@ final class SessionManager: ObservableObject {
     }
     @Published var didContinueAsGuest: Bool = false
     @Published private(set) var userId: UUID? = nil {
-        didSet {
-            
-        }
+        didSet { scoreWeightsStore.configureAccount(userId) }
     }
     @Published private(set) var authScreenNonce: UUID = UUID()
     @Published private(set) var isAuthSuppressed: Bool = false
@@ -316,6 +314,7 @@ final class SessionManager: ObservableObject {
         scorePreferencesSyncTask = Task { [weak self] in
             guard let self else { return }
             await self.scoreWeightsStore.hydrateFromSupabase(userId: userId, supabase: self.supabase)
+            await self.scoreWeightsStore.refreshPersonalization()
 
             if !Task.isCancelled, self.scorePreferencesSyncingUserId == userId {
                 self.scorePreferencesSyncingUserId = nil

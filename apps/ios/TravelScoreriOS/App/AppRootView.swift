@@ -21,6 +21,7 @@ private enum AppRootDebugLog {
 struct AppRootView: View {
     private let instanceId = UUID()
     @EnvironmentObject private var sessionManager: SessionManager
+    @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
     @StateObject private var profileVMHolder = ProfileVMHolder()
     @StateObject private var authViewModel = AuthViewModel()
@@ -89,6 +90,10 @@ struct AppRootView: View {
                     "Configured auth session instance=\(instanceId.uuidString) mode=logged-out duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
                 )
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .scorePersonalizationChanged).receive(on: DispatchQueue.main)) { notification in
+            guard let userID = notification.object as? UUID, userID == sessionManager.userId else { return }
+            Task { await weightsStore.invalidatePersonalization() }
         }
         .task(id: profileVMHolder.profileVM?.profile?.defaultCurrencyCode) {
             currencyPreferenceStore.synchronizeProfileCurrency(

@@ -956,6 +956,7 @@ final class ProfileService {
                 .eq("id", value: userId)
                 .execute()
         }
+        NotificationCenter.default.post(name: .scorePersonalizationChanged, object: userId)
     }
 
     func cacheProfile(_ profile: Profile) {
@@ -1094,6 +1095,7 @@ final class ProfileService {
             Self.passportPreferencesCache[userId],
             forKey: Self.passportCacheKey(for: userId)
         )
+        NotificationCenter.default.post(name: .scorePersonalizationChanged, object: userId)
     }
 
     private func hydrateProfileIdentityFromAuthMetadataIfNeeded(

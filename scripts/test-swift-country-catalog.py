@@ -55,6 +55,23 @@ import Foundation
         }
         let nz = countries.first { $0.id == "NZ" }!
         precondition(nz.currencyCode == "NZD" && nz.resolvedSeasonalityScore(for: 12) == 100)
+        // Updating a passport must neither lose the local currency nor retain
+        // a fee, notes, or stay limit from the previously selected passport.
+        let us = nz.applyingVisa(visaEaseScore: 100, visaType: "visa_free", visaAllowedDays: 90,
+            visaFeeUsd: 25, visaNotes: "US", visaSourceUrl: nil, visaPassportCode: "US",
+            visaPassportLabel: "US", visaRecommendedPassportLabel: "US")
+        let lb = us.applyingVisa(visaEaseScore: 25, visaType: "visa_required", visaAllowedDays: nil,
+            visaFeeUsd: nil, visaNotes: nil, visaSourceUrl: nil, visaPassportCode: "LB",
+            visaPassportLabel: "LB", visaRecommendedPassportLabel: nil)
+        precondition(lb.currencyCode == "NZD" && lb.seasonalityBestMonths == nz.seasonalityBestMonths)
+        precondition(lb.visaAllowedDays == nil && lb.visaFeeUsd == nil && lb.visaNotes == nil)
+        precondition(lb.visaPassportCode == "LB" && lb.visaEaseScore == 25)
+        precondition(lb.removingVisa().visaEaseScore == nil && lb.removingVisa().visaPassportCode == nil)
+        let languageWeights = ScoreWeights(affordability: 0, visa: 0, advisory: 0, seasonality: 0, language: 1)
+        precondition(lb.applyingLanguageScore(100).recalculatedScore(using: languageWeights) == 100)
+        precondition(lb.applyingLanguageScore(0).recalculatedScore(using: languageWeights) == 0)
+        precondition(lb.applyingLanguageScore(100).applyingLanguageScore(nil).recalculatedScore(using: languageWeights) == nil)
+        print("PASS: passport swaps preserve currency and erase previous visa metadata; language contributes to weighted score.")
         precondition(!CountryAPI.isUsableCatalog([]))
         precondition(!CountryAPI.isUsableCatalog(Array(countries.prefix(5))))
         precondition(!CountryAPI.isUsableCatalog(countries + [nz]))
