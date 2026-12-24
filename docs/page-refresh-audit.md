@@ -61,3 +61,31 @@ foreground the app, and verify that a test-account change is visible without
 a manual swipe. Test network failure, empty lists, the map refresh control,
 and an open unsaved expense/checklist/settings draft. Confirm that normal
 navigation, scroll position, and expense exports remain intact.
+
+### Native simulator findings
+
+Actual Xcode debug builds ran on iPhone 17 (iOS 26.1) and vish (iOS
+17.5). Testing used the signed-in accounts and existing trip data without
+changing expenses or saving editor drafts. The first build caught a missing
+Combine import under the project's Swift import-visibility settings.
+Runtime testing caught and fixed a missing live-trip store dependency, an
+unsafe checklist localization format, and an async callback metadata crash
+on the older SwiftUI runtime. The fixed screens were subsequently opened
+again on both simulators and their revalidation traces completed. All 21
+reachable refresh call sites produced completed appearance traces across the
+iterative native test runs on each simulator; the world-map refresh button
+produced completed manual-button traces on each simulator. An iPhone 17
+Home/reopen test preserved the Expenses screen and completed a fresh
+foreground revalidation.
+
+The debug-only page trace distinguishes appearance/foreground, pull, and
+explicit-button requests. A start/finish trace verifies that the refresh
+operation was invoked and returned; it does not prove that a remote mutation
+was propagated, nor that a fetch succeeded when the network is unavailable.
+The computer controller failed to deliver even ordinary scrolling reliably
+on both simulators; no native pull trace was observed. Manual pulls on both
+simulators, additional foreground coverage and a controlled cross-account
+freshness test remain acceptance requirements. Static/draft-only screens and the unused
+ScoreWorldMapView (no navigation references) are excluded from the currently
+reachable server-backed screen count. Keep this PR in draft until the
+remaining interaction tests have been confirmed.
