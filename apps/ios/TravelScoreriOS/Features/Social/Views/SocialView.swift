@@ -169,7 +169,7 @@ struct SocialView: View {
             }
         }
         .frame(width: contentWidth, alignment: .center)
-        .frame(minHeight: buttonSize)
+        .frame(height: buttonSize)
     }
 
     private func socialActionButton(
@@ -189,12 +189,12 @@ struct SocialView: View {
                     )
 
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
-            .frame(maxWidth: .infinity, minHeight: 100)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(12)
             .background(Theme.listCardBackground(corner: 24))
             .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))

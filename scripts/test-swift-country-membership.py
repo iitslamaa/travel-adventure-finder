@@ -120,3 +120,10 @@ strings = json.loads(catalog.read_text())["strings"]
 for key in ["planning.country_toggle.add_format", "planning.country_toggle.remove_format", "common.add", "common.clear", "common.cancel", "common.save", "feedback.error"]:
     assert len(strings[key]["localizations"]) >= 33, key
 print("PASS: all shared membership/control strings use the existing localized catalog")
+
+# Older SwiftUI runtimes reflect the stored async callback when presenting the
+# picker. It must be explicitly actor-isolated (not nonisolated(nonsending)).
+planner = (ROOT / "apps/ios/TravelScoreriOS/Features/Planning/PlanningView.swift").read_text()
+assert "let onSave: @MainActor (Set<String>, Set<String>) async -> Bool" in planner
+assert "onSave: @escaping @MainActor (Set<String>, Set<String>) async -> Bool" in planner
+print("PASS: picker save callback is explicitly actor-isolated for older SwiftUI runtimes")

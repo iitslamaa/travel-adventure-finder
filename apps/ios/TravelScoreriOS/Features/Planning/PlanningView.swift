@@ -672,7 +672,9 @@ struct PlanningCountryPickerView: View {
     let countries: [Country]
     let selectedIds: Set<String>
     let otherSelectedIds: Set<String>
-    let onSave: (Set<String>, Set<String>) async -> Bool
+    // Explicit isolation avoids nonisolated(nonsending) closure metadata
+    // that older SwiftUI runtimes cannot reflect when creating this sheet.
+    let onSave: @MainActor (Set<String>, Set<String>) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
@@ -688,7 +690,7 @@ struct PlanningCountryPickerView: View {
         countries: [Country],
         selectedIds: Set<String>,
         otherSelectedIds: Set<String>,
-        onSave: @escaping (Set<String>, Set<String>) async -> Bool
+        onSave: @escaping @MainActor (Set<String>, Set<String>) async -> Bool
     ) {
         self.kind = kind
         self.countries = countries

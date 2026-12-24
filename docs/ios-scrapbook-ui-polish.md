@@ -51,3 +51,24 @@ rewrite is required.
   all 33 supported languages.
 - No real visited-list or bucket-list membership was changed as part of QA.
   The simulated service tests do not establish live server behavior.
+
+## Follow-up: restore Social and fix iOS 17 sheet crash
+
+The original polish changed the Social action row from a fixed square height
+to a minimum height while its child buttons still requested unlimited height.
+This introduced an unwanted layout regression. Social now uses the original
+screen implementation from the base commit, including the original shared
+paper-card tint and shadows.
+
+On vish (iOS 17.5), Xcode stopped in SwiftUI's type-metadata reflection
+while constructing `PlanningCountryPickerView` (a null program counter
+followed by a `nonisolated(nonsending)` function metadata accessor).
+The picker save callback now explicitly uses `@MainActor` isolation, matching
+the previously fixed notification sheet pattern. The regression script checks
+that both the stored closure and initializer carry the annotation.
+
+On the corrected vish build, Social's three square cards and populated activity
+feed were visually inspected. Opening the visited picker no longer crashes:
+selecting a temporary draft enabled Save, deselecting it disabled Save, and
+closing the picker returned to the unchanged 52-country list. Xcode remained
+in the running state after this interaction. No live membership was edited.

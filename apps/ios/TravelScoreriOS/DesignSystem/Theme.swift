@@ -233,12 +233,12 @@ enum Theme {
 
     static func listCardBackground(corner: CGFloat = 28) -> some View {
         RoundedRectangle(cornerRadius: corner, style: .continuous)
-            .fill(paper.opacity(0.94))
+            .fill(Color(red: 0.95, green: 0.91, blue: 0.84).opacity(0.88))
             .overlay(
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .stroke(Color(red: 0.99, green: 0.97, blue: 0.92).opacity(0.62), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.13), radius: 12, y: 6)
+            .shadow(color: .black.opacity(0.12), radius: 18, y: 10)
     }
 
     static func profileCardBackground(corner: CGFloat = 24) -> some View {
