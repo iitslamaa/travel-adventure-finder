@@ -93,6 +93,7 @@
 		170C21812F4790E00090BA78 /* intro.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 170C21102F4790E00090BA78 /* intro.mp4 */; };
 		170C21822F7100010090BA78 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 170C21832F7100010090BA78 /* InfoPlist.xcstrings */; };
 		170C21842F7100010090BA78 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 170C21852F7100010090BA78 /* Localizable.xcstrings */; };
+		E1A111142F90000100ABCDEF /* TripExpenseExport.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */; };
 		170C227F2F47A9880090BA78 /* ScorePill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170C227E2F47A9880090BA78 /* ScorePill.swift */; };
 		170F3EC02F218C6C0083E900 /* APIConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170F3EBF2F218C6C0083E900 /* APIConfig.swift */; };
 		17104CD72F49697500864630 /* WhenToGoCountryDrawerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17104CD62F49697500864630 /* WhenToGoCountryDrawerView.swift */; };
@@ -154,6 +155,7 @@
 		17F2E1602F4C3C27009A7E6D /* CountryScoreSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F2E15F2F4C3C27009A7E6D /* CountryScoreSection.swift */; };
 		17F9A0012F60000100AA0001 /* VisaRequirementsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F9A0002F60000100AA0001 /* VisaRequirementsStore.swift */; };
 		17F9A0012F70000100000001 /* CountryOverviewDescriptionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F9A0002F70000100000001 /* CountryOverviewDescriptionStore.swift */; };
+		E1A111122F90000100ABCDEF /* TripPlannerExpenseExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A111132F90000100ABCDEF /* TripPlannerExpenseExport.swift */; };
 		E1A111112F90000100ABCDEF /* TripPlannerUsernameSearchController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A111102F90000100ABCDEF /* TripPlannerUsernameSearchController.swift */; };
 		E1B200062FA0000100ABCDEF /* SocialActivityEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B200012FA0000100ABCDEF /* SocialActivityEvent.swift */; };
 		E1B200072FA0000100ABCDEF /* SocialActivityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B200022FA0000100ABCDEF /* SocialActivityService.swift */; };
@@ -266,6 +268,7 @@
 		170C21252F4790E00090BA78 /* WrapChips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrapChips.swift; sourceTree = "<group>"; };
 		170C21832F7100010090BA78 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		170C21852F7100010090BA78 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = TripExpenseExport.xcstrings; sourceTree = "<group>"; };
 		170C227E2F47A9880090BA78 /* ScorePill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScorePill.swift; sourceTree = "<group>"; };
 		170F3EBF2F218C6C0083E900 /* APIConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIConfig.swift; sourceTree = "<group>"; };
 		17104CD62F49697500864630 /* WhenToGoCountryDrawerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhenToGoCountryDrawerView.swift; sourceTree = "<group>"; };
@@ -324,6 +327,7 @@
 		17F2E15F2F4C3C27009A7E6D /* CountryScoreSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryScoreSection.swift; sourceTree = "<group>"; };
 		17F9A0002F60000100AA0001 /* VisaRequirementsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisaRequirementsStore.swift; sourceTree = "<group>"; };
 		17F9A0002F70000100000001 /* CountryOverviewDescriptionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryOverviewDescriptionStore.swift; sourceTree = "<group>"; };
+		E1A111132F90000100ABCDEF /* TripPlannerExpenseExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripPlannerExpenseExport.swift; sourceTree = "<group>"; };
 		E1A111102F90000100ABCDEF /* TripPlannerUsernameSearchController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripPlannerUsernameSearchController.swift; sourceTree = "<group>"; };
 		E1B200012FA0000100ABCDEF /* SocialActivityEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialActivityEvent.swift; sourceTree = "<group>"; };
 		E1B200022FA0000100ABCDEF /* SocialActivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialActivityService.swift; sourceTree = "<group>"; };
@@ -881,6 +885,7 @@
 			children = (
 				170C21832F7100010090BA78 /* InfoPlist.xcstrings */,
 				170C21852F7100010090BA78 /* Localizable.xcstrings */,
+				E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */,
 				1732C3C72F633D970096ABC1 /* intro-video.mp4 */,
 				1776C9622F50FCE300AFC488 /* global_languages.json */,
 				170C21102F4790E00090BA78 /* intro.mp4 */,
@@ -1021,6 +1026,7 @@
 			isa = PBXGroup;
 			children = (
 				17C1D3352F594CD700FD768B /* PlanningView.swift */,
+				E1A111132F90000100ABCDEF /* TripPlannerExpenseExport.swift */,
 				E1A111102F90000100ABCDEF /* TripPlannerUsernameSearchController.swift */,
 			);
 			path = Planning;
@@ -1225,6 +1231,7 @@
 				170C217C2F4790E00090BA78 /* Assets.xcassets in Resources */,
 				170C21822F7100010090BA78 /* InfoPlist.xcstrings in Resources */,
 				170C21842F7100010090BA78 /* Localizable.xcstrings in Resources */,
+				E1A111142F90000100ABCDEF /* TripExpenseExport.xcstrings in Resources */,
 				1732C3C82F633D970096ABC1 /* intro-video.mp4 in Resources */,
 				1776C9632F50FCE800AFC488 /* global_languages.json in Resources */,
 				170C217D2F4790E00090BA78 /* auth_loop.mp4 in Resources */,
@@ -1277,6 +1284,7 @@
 				E2A100042FB1000100A1B2C3 /* ProfileTravelSnapshotCard.swift in Sources */,
 				170C21372F4790E00090BA78 /* ProfileHeaderView.swift in Sources */,
 				17C1D3362F594CDA00FD768B /* PlanningView.swift in Sources */,
+				E1A111122F90000100ABCDEF /* TripPlannerExpenseExport.swift in Sources */,
 				E1A111112F90000100ABCDEF /* TripPlannerUsernameSearchController.swift in Sources */,
 				170C21382F4790E00090BA78 /* ProfileInfoSection.swift in Sources */,
 				170C21392F4790E00090BA78 /* ProfileView.swift in Sources */,

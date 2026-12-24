@@ -13103,6 +13103,9 @@ private struct TripPlannerExpensesEditorView: View {
     @State private var expenses: [TripPlannerExpense]
     @State private var composerPresentation: TripPlannerExpenseComposerPresentation?
     @State private var selectedBalance: TripPlannerExpenseBalance?
+    @State private var expenseExportFile: TripPlannerExpenseExportFile?
+    @State private var expenseExportDirectory: URL?
+    @State private var showsExpenseExportError = false
 
     init(
         trip: TripPlannerTrip,
@@ -13179,17 +13182,66 @@ private struct TripPlannerExpensesEditorView: View {
 
     @ViewBuilder
     private var spendingBreakdownSection: some View {
-        if !categoryBreakdown.isEmpty {
-            TripPlannerSectionCard(
+        if !expenses.isEmpty {
+            TripPlannerEditableSectionCard(
                 title: String(localized: "trip_planner.expenses.spending_breakdown"),
                 subtitle: ""
             ) {
+                expenseExportMenu
+            } content: {
                 TripPlannerExpenseCategoryBreakdownView(
                     breakdown: categoryBreakdown,
                     totalSpent: expenses.reduce(0) { $0 + $1.totalAmount },
                     currencyCode: currencyCode
                 )
             }
+        }
+    }
+
+    private var expenseExportMenu: some View {
+        Menu {
+            Button {
+                exportExpenses(as: .pdf)
+            } label: {
+                Label(String(localized: "PDF report", table: "TripExpenseExport"), systemImage: "doc.richtext")
+            }
+            Button {
+                exportExpenses(as: .csv)
+            } label: {
+                Label(String(localized: "CSV spreadsheet", table: "TripExpenseExport"), systemImage: "tablecells")
+            }
+        } label: {
+            Label(String(localized: "Export", table: "TripExpenseExport"), systemImage: "square.and.arrow.up")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(.white.opacity(0.85), in: Capsule())
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .accessibilityLabel(String(localized: "Export expenses", table: "TripExpenseExport"))
+        .accessibilityHint(String(localized: "Share the full trip expense report as PDF or CSV", table: "TripExpenseExport"))
+    }
+
+    private func exportExpenses(as format: TripPlannerExpenseExportFormat) {
+        // Snapshot the editor's current state, including settlement edits.
+        // Generating a report must never call persistExpenses or change the trip.
+        let names = Dictionary(expenseParticipants.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let report = TripPlannerExpenseExportReport(
+            tripTitle: trip.title,
+            expenses: expenses,
+            participantNames: names,
+            reportingCurrency: currencyCode,
+            snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
+            categoryName: { $0.categoryDisplayTitle },
+            payerShare: { $0.payerShare }
+        )
+        do {
+            let file = try TripPlannerExpenseExportFile.make(report: report, format: format)
+            expenseExportDirectory = file.directory
+            expenseExportFile = file
+        } catch {
+            showsExpenseExportError = true
         }
     }
 
@@ -13308,6 +13360,19 @@ private struct TripPlannerExpensesEditorView: View {
                 expenses: $expenses,
                 onSave: persistExpenses
             )
+        }
+        .sheet(item: $expenseExportFile, onDismiss: {
+            if let directory = expenseExportDirectory {
+                try? FileManager.default.removeItem(at: directory)
+            }
+            expenseExportDirectory = nil
+        }) { file in
+            TripPlannerExpenseShareSheet(file: file)
+        }
+        .alert(String(localized: "Couldn’t export expenses", table: "TripExpenseExport"), isPresented: $showsExpenseExportError) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(String(localized: "Please try exporting again.", table: "TripExpenseExport"))
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -14467,7 +14532,7 @@ private struct TripPlannerExpenseRow: View {
             payerAndSharersRow
 
             if let charged = expense.chargedAmount, let code = expense.chargedCurrencyCode {
-                Text("Charged: " + AppCurrencyFormatter.string(amount: charged, currencyCode: code, minimumFractionDigits: 2))
+                Text(String(localized: "Actual charge", table: "TripExpenseExport") + ": " + AppCurrencyFormatter.string(amount: charged, currencyCode: code, minimumFractionDigits: 2))
                     .font(.caption.bold())
             }
             if expense.linkedChecklistItemId != nil {
@@ -14513,12 +14578,12 @@ private struct TripPlannerExpenseRow: View {
         HStack(spacing: 3) {
             if receipt.kind == .estimated {
                 Text("≈").font(.caption.bold())
-                    .accessibilityLabel("Estimated original amount")
+                    .accessibilityLabel(String(localized: "Estimated", table: "TripExpenseExport"))
             } else if receipt.kind == .currencyUnknown {
                 Image(systemName: "questionmark.circle")
                     .font(.caption)
                     .foregroundStyle(.black.opacity(0.56))
-                    .accessibilityLabel("Original currency unknown")
+                    .accessibilityLabel(String(localized: "Original currency unknown", table: "TripExpenseExport"))
             }
             if let amount = receipt.amount {
                 AppCurrencyAmountLabel(
@@ -14530,7 +14595,7 @@ private struct TripPlannerExpenseRow: View {
                     minimumFractionDigits: 2
                 )
             } else {
-                Text("\(receipt.currencyCode) • amount unknown")
+                Text(receipt.currencyCode + " • " + String(localized: "Original amount unavailable", table: "TripExpenseExport"))
                     .font(.caption.weight(.bold))
             }
         }
@@ -14567,7 +14632,7 @@ private struct TripPlannerExpenseRow: View {
             )
             .accessibilityHidden(true)
 
-            Text("Paid by \(payer?.firstName ?? expense.paidByName)")
+            Text(String(localized: "trip_planner.expenses.paid_by") + " " + (payer?.firstName ?? expense.paidByName))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.black.opacity(0.74))
                 .lineLimit(1)
@@ -14592,7 +14657,7 @@ private struct TripPlannerExpenseSharedAvatars: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Text("With")
+            Text(String(localized: "With", table: "TripExpenseExport"))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.black.opacity(0.56))
                 .lineLimit(1)
@@ -14612,7 +14677,7 @@ private struct TripPlannerExpenseSharedAvatars: View {
         }
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Shared with"))
+        .accessibilityLabel(Text(String(localized: "trip_planner.expenses.shared_by")))
         .accessibilityValue(shares.map { share in
             let name = participants.first { $0.id == share.participantId }?.name ?? share.participantName
             let status = share.isPaid ? String(localized: "trip_planner.expenses.settled_up") : String(localized: "trip_planner.expenses.stats.unpaid_balances")
