@@ -3,10 +3,14 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import csv
+import io
+import sys
 
 root = Path(__file__).resolve().parents[1]
 models = (root / "apps/ios/TravelScoreriOS/Features/Profile/Settings/ProfileSettingsModels.swift").read_text()
 planning = (root / "apps/ios/TravelScoreriOS/Features/Planning/PlanningView.swift").read_text()
+export = (root / "apps/ios/TravelScoreriOS/Features/Planning/TripPlannerExpenseExport.swift").read_text()
 
 def section(start, end):
     return models[models.index(start):models.index(end, models.index(start))]
@@ -33,7 +37,7 @@ extension KeyedDecodingContainer {
     func decodeFlexibleDateIfPresent(forKey key: Key) throws -> Date? { try decodeIfPresent(Date.self, forKey: key) }
 }
 """ + planning[planning.index("struct TripPlannerChecklistReceipt:"):planning.index("struct TripPlannerPackingEntry:")] + planning[planning.index("struct TripPlannerExpenseShare:"):planning.index("struct TripPlannerTrip:")] + "\n" + planning[
-    planning.index("private extension TripPlannerExpense {"):planning.index("    var payerShare:", planning.index("private extension TripPlannerExpense {"))
+    planning.index("private extension TripPlannerExpense {"):planning.index("    func matchesChecklistItem(", planning.index("private extension TripPlannerExpense {"))
 ] + "}\n" + """
 func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.000001 }
 let snapshot = ExchangeRateSnapshot(baseCurrencyCode: "USD", publishedAt: nil, fetchedAt: Date(), rates: ["USD": 1, "NZD": 1.7, "EUR": 0.92])
@@ -134,7 +138,70 @@ assert(!reopened.shares[1].isPaid && reopened.shares[1].paymentMethod == nil)
 assert(reopened.shares[0].isPaid && !reopened.shares[2].isPaid)
 print("PASS: currency labels, precision, independent locked rates, reporting conversion, unavailable FX, exact splits, isolated settlement changes, original receipt currency, metadata-only edit detection, historical estimates, and checklist persistence")
 """
+
+source += "\n" + export + """
+let exportDate = Date(timeIntervalSince1970: 1736121600)
+let unpaidUSD = TripPlannerExpenseShare(participantId: friendID, participantName: "Friend", participantUsername: nil, amountOwed: 33.302735981628736)
+let recovered = TripPlannerExpense(entryCurrencyCode: "NZD", originalAmount: 124.37,
+    ledgerExchangeRate: 66.60547196325747 / 124.37, ledgerExchangeRateSource: "Recovered from recorded USD value",
+    title: "  =1+1, \\"quoted\\"\\nلمى 🐧", totalAmount: 66.60547196325747,
+    paidById: payerID, paidByName: "Payer", paidByUsername: nil, splitMode: .everyone, date: exportDate,
+    participantIds: [payerID, friendID], participantNames: ["Payer", "Friend"], shares: [unpaidUSD])
+let onlyFriend = TripPlannerExpense(entryCurrencyCode: "USD", title: "Friend only", totalAmount: 25,
+    paidById: payerID, paidByName: "Payer", paidByUsername: nil, splitMode: .everyone, date: exportDate,
+    participantIds: [friendID], participantNames: ["Friend"],
+    shares: [TripPlannerExpenseShare(participantId: friendID, participantName: "Friend", participantUsername: nil, amountOwed: 25, isPaid: true)])
+let report = TripPlannerExpenseExportReport(tripTitle: "New Zealand / سفر", expenses: [recovered, onlyFriend, expense, oldNZD, oldUnknown],
+    participantNames: [payerID: "Payer", friendID: "Friend", thirdID: "Third"],
+    reportingCurrency: "NZD", snapshot: refreshed, generatedAt: exportDate,
+    dateTimeZone: TimeZone(secondsFromGMT: 0)!,
+    categoryName: { _ in "Other" }, payerShare: { $0.payerShare })
+assert(report.entries.count == 5)
+assert(close(report.totalUSD, 66.60547196325747 + 25 + 60 + 60 + 60))
+assert(close(report.reportingRate, 1.9))
+assert(close(report.balances.map(\\.ledgerUSD).reduce(0, +), 0))
+let restoredExport = report.entries.first(where: { $0.expense.id == recovered.id })!
+assert(restoredExport.receiptCurrency == "NZD" && restoredExport.receiptAmount == 124.37)
+assert(restoredExport.receiptStatus == "Reconstructed")
+assert(restoredExport.shares.count == 2 && restoredExport.shares.first!.isPayer && restoredExport.shares.first!.isPaid)
+assert(close(restoredExport.openUSD, 33.302735981628736))
+let soloBeneficiary = report.entries.first(where: { $0.expense.id == onlyFriend.id })!
+assert(soloBeneficiary.shares.count == 1 && !soloBeneficiary.shares.first!.isPayer && soloBeneficiary.isSettled)
+let unknownExport = report.entries.first(where: { $0.expense.id == oldUnknown.id })!
+assert(unknownExport.receiptCurrency.isEmpty && unknownExport.receiptAmount == nil)
+let legacyExport = report.entries.first(where: { $0.expense.id == oldNZD.id })!
+assert(legacyExport.receiptStatus == "Estimated" && close(legacyExport.receiptAmount!, 114))
+let legacyNoRate = TripPlannerExpenseExportReport(tripTitle: "Test", expenses: [oldNZD],
+    participantNames: [:], reportingCurrency: "NZD", snapshot: nil, categoryName: { _ in "Other" }, payerShare: { $0.payerShare })
+assert(legacyNoRate.reportingCurrency == "USD" && legacyNoRate.reportingRate == 1)
+assert(legacyNoRate.entries[0].receiptAmount == nil && legacyNoRate.entries[0].receiptCurrency == "NZD")
+assert(!TripPlannerExpenseExportReport.filenameStem(for: "../A/B").contains("/"))
+assert(!TripPlannerExpenseExportReport.filenameStem(for: "../A/B").contains(".."))
+assert(TripPlannerExpenseExportReport.filenameStem(for: "") == "Trip - Expenses")
+try report.csvData().write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+print("PASS: export uses original currencies, independent reporting rate, legacy receipt status, exact ledger balances, payer inference, settlement and safe filename")
+"""
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "main.swift"
     path.write_text(source)
-    subprocess.run(["swift", "-module-cache-path", directory, str(path)], check=True)
+    if "--typecheck-ios" in sys.argv:
+        sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], text=True).strip()
+        subprocess.run(["xcrun", "swiftc", "-typecheck", "-target", "arm64-apple-ios17.0-simulator",
+                        "-sdk", sdk, "-module-cache-path", directory, str(path)], check=True)
+        print("PASS: export UIKit PDF and SwiftUI share-sheet helpers typecheck for iOS 17")
+    csv_path = Path(directory) / "expense-report.csv"
+    subprocess.run(["swift", "-module-cache-path", directory, str(path), str(csv_path)], check=True)
+    raw = csv_path.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline="")))
+    assert len(rows) == 5
+    restored = next(row for row in rows if row["Original amount status"] == "Reconstructed")
+    assert restored["Expense"] == "'  =1+1, \"quoted\"\nلمى 🐧"
+    assert restored["Original amount"] == "124.37" and restored["Original currency"] == "NZD"
+    assert float(restored["Ledger total (USD)"]) == 66.60547196325747
+    assert restored["Settlement status"] == "Open" and "Paid (own share)" in restored["Split details"]
+    assert all(row["Reporting currency"] == "NZD" for row in rows)
+    assert any(row["Original amount status"] == "Original currency unknown" and not row["Original amount"] for row in rows)
+    assert abs(sum(float(row["Ledger total (USD)"]) for row in rows) - (66.60547196325747 + 25 + 60 + 60 + 60)) < 1e-9
+    assert all(None not in row for row in rows)
+    print("PASS: CSV round-trip, UTF-8/Arabic/emoji, escaped commas/quotes/newlines, formula safety, numeric totals and one row per expense")
