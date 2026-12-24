@@ -154,6 +154,7 @@
 		17F2E1602F4C3C27009A7E6D /* CountryScoreSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F2E15F2F4C3C27009A7E6D /* CountryScoreSection.swift */; };
 		17F9A0012F60000100AA0001 /* VisaRequirementsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F9A0002F60000100AA0001 /* VisaRequirementsStore.swift */; };
 		17F9A0012F70000100000001 /* CountryOverviewDescriptionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F9A0002F70000100000001 /* CountryOverviewDescriptionStore.swift */; };
+		E1A111122F90000100ABCDEF /* TripPlannerExpenseExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A111132F90000100ABCDEF /* TripPlannerExpenseExport.swift */; };
 		E1A111112F90000100ABCDEF /* TripPlannerUsernameSearchController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A111102F90000100ABCDEF /* TripPlannerUsernameSearchController.swift */; };
 		E1B200062FA0000100ABCDEF /* SocialActivityEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B200012FA0000100ABCDEF /* SocialActivityEvent.swift */; };
 		E1B200072FA0000100ABCDEF /* SocialActivityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B200022FA0000100ABCDEF /* SocialActivityService.swift */; };
@@ -324,6 +325,7 @@
 		17F2E15F2F4C3C27009A7E6D /* CountryScoreSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryScoreSection.swift; sourceTree = "<group>"; };
 		17F9A0002F60000100AA0001 /* VisaRequirementsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisaRequirementsStore.swift; sourceTree = "<group>"; };
 		17F9A0002F70000100000001 /* CountryOverviewDescriptionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryOverviewDescriptionStore.swift; sourceTree = "<group>"; };
+		E1A111132F90000100ABCDEF /* TripPlannerExpenseExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripPlannerExpenseExport.swift; sourceTree = "<group>"; };
 		E1A111102F90000100ABCDEF /* TripPlannerUsernameSearchController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripPlannerUsernameSearchController.swift; sourceTree = "<group>"; };
 		E1B200012FA0000100ABCDEF /* SocialActivityEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialActivityEvent.swift; sourceTree = "<group>"; };
 		E1B200022FA0000100ABCDEF /* SocialActivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialActivityService.swift; sourceTree = "<group>"; };
@@ -1021,6 +1023,7 @@
 			isa = PBXGroup;
 			children = (
 				17C1D3352F594CD700FD768B /* PlanningView.swift */,
+				E1A111132F90000100ABCDEF /* TripPlannerExpenseExport.swift */,
 				E1A111102F90000100ABCDEF /* TripPlannerUsernameSearchController.swift */,
 			);
 			path = Planning;
@@ -1277,6 +1280,7 @@
 				E2A100042FB1000100A1B2C3 /* ProfileTravelSnapshotCard.swift in Sources */,
 				170C21372F4790E00090BA78 /* ProfileHeaderView.swift in Sources */,
 				17C1D3362F594CDA00FD768B /* PlanningView.swift in Sources */,
+				E1A111122F90000100ABCDEF /* TripPlannerExpenseExport.swift in Sources */,
 				E1A111112F90000100ABCDEF /* TripPlannerUsernameSearchController.swift in Sources */,
 				170C21382F4790E00090BA78 /* ProfileInfoSection.swift in Sources */,
 				170C21392F4790E00090BA78 /* ProfileView.swift in Sources */,
