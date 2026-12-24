@@ -1,0 +1,48 @@
+# Swift group expense upgrade
+
+## Ledger contract
+
+- Existing `totalAmount` and `shares[].amountOwed` are USD ledger values. They remain decodable and compatible with older records.
+- New entries use one amount and one selected currency, preserving `entryCurrencyCode` and `originalAmount`. Historical optional `chargedAmount` and `chargedCurrencyCode` remain decodable and are preserved on metadata-only edits. Explicitly changing a previous dual-amount expense's price replaces the older charge with the new single-price entry.
+- `ledgerExchangeRate` is USD per unit of the entered currency (actual charged currency for older dual-amount records), and `ledgerExchangeRateSource` records provenance and publication/fetch date. The provider rate is locked per expense; a metadata-only edit or daily rate refresh never reprices it. New expenses do not expose manual rates or a separate charge field.
+- Legacy foreign-currency entries without the exact receipt amount keep their original USD ledger and saved currency code. The composer displays an explicitly approximate placeholder, not a saved value. Typing the exact amount in the original saved currency restores the receipt without changing the ledger. An unknown original currency remains unknown unless the traveler explicitly enters a price. Checklist-linked expenses retain their existing receipt metadata.
+- The trip reporting currency menu suggests the current selection, destination, profile default and recorded currencies ahead of other currencies, indicating the selection with a checkmark. Display rates are separate from each expense's locked rate. Reporting currency is a personal per-trip device preference and does not change the USD ledger or original price.
+- Reporting uses automatic ExchangeRate-API rates only; earlier device-local reporting overrides are no longer applied. Existing saved per-expense rates and balances are unchanged. The app checks at local midnight while active and when returning to the foreground. iOS does not guarantee an exact midnight wake when suspended.
+- Everyone includes the payer; their own share is automatically paid, never adds to outstanding debt. Actual-charge shares are allocated in minor units before conversion. Existing settled shares are preserved for edits that do not alter the financial allocation.
+- Tap a participant's balance for a sheet with all their outstanding payments, grouped by the counterparty and showing direction, amounts and dates. Individual payments can be marked paid/unpaid. Mark all settled requires explicit confirmation of all payments (including reciprocal or multi-party obligations, not merely a net amount). The app records status, not actual transfers; it preserves charge amounts, ledger rates and other travelers' unrelated shares.
+- The planner has one pinned notification entry with a combined unread count. Opening it shows compact shared-trip updates and received expense events with avatar, date and read state. Inbox RPCs limit history to the latest 100 events for the authenticated recipient's accessible trips. The push queue remains private.
+
+## APNs rollout
+
+1. Enable Push Notifications for the iOS app identifier in Apple Developer; regenerate its signing profile. Register the embedded `com.iitslamaa.TravelScoreriOS.ExpenseNotificationService` extension identifier and sign it. The app uses development APNs in Debug and production APNs in Release.
+2. Apply the new Supabase migration to staging first. It adds restricted device registration and an idempotent outbox on shared-trip row updates. Edits/deletions are not new notification events, existing historical expenses are not sent on initial share, and the actor is excluded.
+3. Configure server-only Edge Function secrets: `APNS_PRIVATE_KEY` (p8 PEM or base64 PKCS#8 contents), `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` (app bundle identifier), and `APNS_ENVIRONMENT` (`sandbox` for development simulator testing, `production` only with a production-authorized key). Never commit key material. The worker filters registered devices by that environment.
+4. Deploy `trip-expense-push`. The worker-auth migration generates the private cron authorization secret inside Supabase Vault. Configure Supabase Cron to POST to the function once per minute using `Authorization: Bearer ` followed by the Vault decrypted value named `trip_expense_push_worker_secret`; never print or paste the value. The worker verifies it through a service-role-only RPC, leases pending events, and retries transient delivery errors. Enable the schedule only once the corresponding APNs credentials have been configured and tested. Use the environment's own project URL.
+5. Grant notifications on two signed-in test devices. Add one uniquely named expense to their existing shared trip. Verify exactly one notification on the recipient, none on the actor, and the photo attachment (if the author has an accessible HTTPS avatar). Edit the expense and confirm no second new-expense alert. Check signout removes the device association. Test on a physical device before production release.
+
+### Sandbox smoke test (Dec 22, 2026)
+
+- Registered separate test accounts on vish (iOS 17.5) and iPhone 17 (iOS 26.1). Added a test expense from each in a separate shared test trip. Saw the real APNs banner on both receiving simulators; the worker returned HTTP 200 with `sent: 1` for each event, and only the intended recipient had a delivery record.
+- Verified the in-app notification with the sender's profile photo, and the notification link fetched the updated trip before opening it. The expanded iOS attachment itself still needs visual verification.
+- Enabled the once-per-minute sandbox worker schedule and verified an automatic invocation returned HTTP 200. Production APNs credentials and a physical-device test are still needed before release.
+
+## Manual regression checklist
+
+- The trip overview shows a single prominent total logged, with a short settlement status beneath it and no separate currency card or still-owed total. Logged expenses display the payer and compact avatars of the actual other sharers (checkmark for paid, clock for pending; overflow count for larger groups), with exact shares and balances inside the expense. The approximate marker remains on unrecovered legacy receipts, but explanatory receipt history and recorded USD values are shown only inside the expense editor. Reconstructed amounts can include inferred rate provenance without changing historical ledger values.
+- Expense rows prioritize the name (up to two lines) and trailing original-currency amount; category and date share a secondary line. The ISO code uses 92% of the amount font size, and the currency symbol matches the amount typography. Check both long names and large totals on narrow screens.
+- On the Expenses screen, spending breakdown appears first. The reporting currency is a compact code-and-symbol menu beside Outstanding balances, with suggested/checkmarked currency choices and an Exchange rate details action. Changing it updates reporting amounts without changing any saved expense amount, currency or locked rate.
+- Add a new expense without a name: Add remains disabled.
+- Enter a single NZD 180 price, with two participants: both shares display NZD 90, payer is already paid, and the canonical ledger uses the automatically locked provider rate.
+- Switch trip reporting between NZD and USD: the converted display changes, while saved price and canonical USD amounts remain unchanged.
+- Verify the provider and publication date are shown in the trip totals. Simulate an unavailable rate: reporter stays labeled USD, new expense saving is blocked if the entered amount cannot be converted.
+- Add 100.01 NZD across 3 travelers: minor-unit shares sum to the entered amount. Change category after choosing Selected: chosen share mode is preserved.
+- Edit an old expense title: canonical USD amount and share amounts are unchanged. Payer's legacy share is inferred from the ledger and is not a debt.
+- Verify long balances fit on vish (iOS 17.5) and iPhone 17, and inspect the date/price row and the currency selection checkmark.
+
+### Refinement regression checks
+
+- Add two NZD receipts with rates 0.60 and 0.65 USD per NZD respectively; note each canonical USD total. Refresh daily provider and switch the display currency. Confirm both canonical totals stay fixed. Open the first expense and edit only its name; verify both receipts and canonical values are unchanged.
+- For a two-person trip with debts in both directions, verify the net balance and individual directions in the settlement sheet. For 3+ travelers, settle one share and verify unrelated debts remain open; confirmation of all settles only shares involving the selected traveler. Reopen a paid share; payer's own share must remain paid. Confirm no expense-added notification triggers for settlement edits.
+- Verify mixed historical USD and NZD receipts keep their saved original currency. Legacy foreign-currency estimates are explicitly labeled, unknown currency is not guessed, and metadata-only edits preserve ledger values. Restore an exact receipt amount and verify the ledger stays unchanged by default. Verify checklist receipt metadata persists through linking, editing and reopening.
+- Verify NZD and USD appear in the suggested section for a New Zealand trip. Tap the fixed planner notification row, dismiss one shared-trip update, and confirm the count decreases; with the staging migration, add a new expense from a second test account and check the recipient inbox and push.
+- Check the logged row reads “Paid by [name]”, with no dangling null/interpolation.
