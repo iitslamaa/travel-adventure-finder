@@ -289,7 +289,7 @@ private final class TripPlannerExpensePDFWriter {
                         status = (balance.ledgerUSD > 0 ? "Should receive: " : "Still owes: ") +
                             report.reportingMoney(abs(balance.ledgerUSD))
                     }
-                    paragraph(balance.name + " — " + status, size: 11, after: 5)
+                    paragraph(isolatedName(balance.name) + " — " + status, size: 11, after: 5)
                 }
             }
             paragraph("Net of unpaid shares only; no money is transferred by this report.", size: 9, color: muted, after: 14)
@@ -297,31 +297,44 @@ private final class TripPlannerExpensePDFWriter {
             section("Logged expenses")
             if report.entries.isEmpty { paragraph("No expenses yet", size: 11, color: muted) }
             for (index, entry) in report.entries.enumerated() {
-                ensureSpace(76)
+                var paragraphs: [PDFParagraph] = []
+                @MainActor func append(_ text: String, size: CGFloat, weight: UIFont.Weight = .regular,
+                            color: UIColor? = nil, after: CGFloat = 0) {
+                    paragraphs.append(layoutParagraph(text, size: size, weight: weight, color: color, after: after))
+                }
                 let expense = entry.expense
-                paragraph("\(index + 1). \(expense.title)", size: 14, weight: .semibold, after: 4)
+                append("\(index + 1). \(expense.title)", size: 14, weight: .semibold, after: 4)
                 let primaryAmount: String
                 if let amount = entry.receiptAmount {
                     primaryAmount = (entry.receipt.kind == .estimated ? "≈ " : "") + report.money(amount, code: entry.receiptCurrency)
                 } else {
                     primaryAmount = report.money(expense.totalAmount, code: "USD")
                 }
-                paragraph(primaryAmount, size: 15, weight: .bold, color: accent, after: 4)
-                paragraph("\(report.date(expense.date)) • \(entry.category) • Paid by \(entry.payer)", size: 10, color: muted, after: 5)
+                append(primaryAmount, size: 15, weight: .bold, color: accent, after: 4)
+                append("\(report.date(expense.date)) • \(entry.category) • Paid by \(isolatedName(entry.payer))", size: 10, color: muted, after: 5)
                 if entry.receiptStatus != "Recorded" {
-                    paragraph(entry.receiptStatus, size: 9, color: muted, after: 4)
+                    append(entry.receiptStatus, size: 9, color: muted, after: 4)
                 }
                 if entry.receiptCurrency != "USD" || entry.receiptAmount == nil {
-                    paragraph("Recorded ledger: " + report.money(expense.totalAmount, code: "USD"), size: 10, color: muted, after: 4)
+                    append("Recorded ledger: " + report.money(expense.totalAmount, code: "USD"), size: 10, color: muted, after: 4)
                 }
                 if let charged = expense.chargedAmount, let code = expense.chargedCurrencyCode {
-                    paragraph("Actual charge: " + report.money(charged, code: code), size: 10, color: muted, after: 4)
+                    append("Actual charge: " + report.money(charged, code: code), size: 10, color: muted, after: 4)
                 }
-                paragraph(entry.isSettled ? "Settled" : "Unpaid shares remaining", size: 10, weight: .semibold, after: 4)
+                append(entry.isSettled ? "Settled" : "Unpaid shares remaining", size: 10, weight: .semibold, after: 4)
                 for share in entry.shares {
-                    paragraph(share.name + " — " + report.money(share.amount, code: share.currencyCode) + " • " + share.status,
+                    append(isolatedName(share.name) + " — " + report.money(share.amount, code: share.currencyCode) + " • " + share.status,
                               size: 10, after: 3)
                 }
+                // An ordinary expense and all of its shares should stay on
+                // the same page. A very long entry can still flow across pages.
+                let blockHeight = paragraphs.reduce(17) { $0 + $1.height }
+                if blockHeight <= bottom - (margin + 6) {
+                    ensureSpace(blockHeight)
+                } else {
+                    ensureSpace(76)
+                }
+                paragraphs.forEach(draw)
                 divider()
             }
             if report.entries.contains(where: { $0.receiptStatus == "Reconstructed" }) {
@@ -358,7 +371,7 @@ private final class TripPlannerExpensePDFWriter {
     }
 
     private func divider() {
-        ensureSpace(12)
+        ensureSpace(17)
         y += 5
         context?.cgContext.setStrokeColor(UIColor(white: 0.87, alpha: 1).cgColor)
         context?.cgContext.setLineWidth(0.6)
@@ -368,11 +381,28 @@ private final class TripPlannerExpensePDFWriter {
         y += 12
     }
 
-    private func paragraph(_ text: String, size: CGFloat, weight: UIFont.Weight = .regular,
-                           color: UIColor? = nil, after: CGFloat = 0) {
-        guard !text.isEmpty else { return }
+    /// Keep the report's label/amount order left-to-right while preserving
+    /// the natural shaping and direction of names in any language.
+    private func isolatedName(_ name: String) -> String {
+        "\u{2068}" + name + "\u{2069}"
+    }
+
+    private struct PDFParagraph {
+        let storage: NSTextStorage
+        let manager: NSLayoutManager
+        let fragments: [(rect: CGRect, glyphs: NSRange, height: CGFloat)]
+        let after: CGFloat
+
+        var height: CGFloat {
+            fragments.reduce(after) { $0 + $1.height }
+        }
+    }
+
+    private func layoutParagraph(_ text: String, size: CGFloat, weight: UIFont.Weight = .regular,
+                                 color: UIColor? = nil, after: CGFloat = 0) -> PDFParagraph {
         let style = NSMutableParagraphStyle()
-        style.alignment = .natural
+        style.alignment = .left
+        style.baseWritingDirection = .leftToRight
         style.lineBreakMode = .byWordWrapping
         let storage = NSTextStorage(string: text, attributes: [
             .font: UIFont.systemFont(ofSize: size, weight: weight),
@@ -385,17 +415,31 @@ private final class TripPlannerExpensePDFWriter {
         manager.addTextContainer(container)
         storage.addLayoutManager(manager)
         let glyphs = manager.glyphRange(for: container)
-        // Preserve shaped glyphs and bidirectional text across page breaks.
-        // Draw each fragment with the layout origin adjusted to its current page.
+        var fragments: [(rect: CGRect, glyphs: NSRange, height: CGFloat)] = []
         manager.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, glyphRange, _ in
-            let height = max(rect.height, size + 2)
-            self.ensureSpace(height)
-            let origin = CGPoint(x: self.margin, y: self.y - rect.minY)
-            manager.drawGlyphs(forGlyphRange: glyphRange, at: origin)
-            self.y += height
+            fragments.append((rect, glyphRange, max(rect.height, size + 2)))
         }
-        y += after
+        return PDFParagraph(storage: storage, manager: manager, fragments: fragments, after: text.isEmpty ? 0 : after)
     }
+
+    private func draw(_ layout: PDFParagraph) {
+        // Retain the TextKit storage while drawing its shaped glyphs.
+        withExtendedLifetime(layout.storage) {
+            for fragment in layout.fragments {
+                ensureSpace(fragment.height)
+                let origin = CGPoint(x: margin, y: y - fragment.rect.minY)
+                layout.manager.drawGlyphs(forGlyphRange: fragment.glyphs, at: origin)
+                y += fragment.height
+            }
+            y += layout.after
+        }
+    }
+
+    private func paragraph(_ text: String, size: CGFloat, weight: UIFont.Weight = .regular,
+                           color: UIColor? = nil, after: CGFloat = 0) {
+        draw(layoutParagraph(text, size: size, weight: weight, color: color, after: after))
+    }
+
 }
 
 enum TripPlannerExpenseExportFormat: String {
