@@ -80,6 +80,7 @@ final class ProfileViewModel: ObservableObject {
             SocialFeedDebug.log("profile.vm.state.refreshing user=\(userId.uuidString) old=\(oldValue) new=\(isRefreshing)")
         }
     }
+    @Published var isSavingCountryMembership = false
     @Published var viewedTraveledCountries: Set<String> = [] {
         didSet {
             SocialFeedDebug.log(

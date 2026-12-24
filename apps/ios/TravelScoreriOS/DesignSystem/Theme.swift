@@ -45,6 +45,9 @@ enum Theme {
     static var spacingLarge: CGFloat { current.spacingLarge }
     static let pageHorizontalInset: CGFloat = 18
     static let readableContentMaxWidth: CGFloat = 720
+    static let ink = Color(red: 0.22, green: 0.17, blue: 0.13)
+    static let controlPaper = Color(red: 0.99, green: 0.98, blue: 0.95)
+    static let paper = Color(red: 0.96, green: 0.93, blue: 0.87)
 
     // MARK: - Color Tokens
 
@@ -230,12 +233,12 @@ enum Theme {
 
     static func listCardBackground(corner: CGFloat = 28) -> some View {
         RoundedRectangle(cornerRadius: corner, style: .continuous)
-            .fill(Color(red: 0.95, green: 0.91, blue: 0.84).opacity(0.88))
+            .fill(paper.opacity(0.94))
             .overlay(
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .stroke(Color(red: 0.99, green: 0.97, blue: 0.92).opacity(0.62), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.12), radius: 18, y: 10)
+            .shadow(color: .black.opacity(0.13), radius: 12, y: 6)
     }
 
     static func profileCardBackground(corner: CGFloat = 24) -> some View {
@@ -349,13 +352,13 @@ enum Theme {
 
     static func chromeIconButtonBackground(size: CGFloat = 40) -> some View {
         Circle()
-            .fill(Color(red: 0.96, green: 0.93, blue: 0.87).opacity(0.92))
-            .frame(width: size, height: size)
+            .fill(controlPaper.opacity(0.98))
+            .frame(width: max(size, 44), height: max(size, 44))
             .overlay(
                 Circle()
                     .stroke(.white.opacity(0.6), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+            .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
     }
 
     // MARK: - Scrapbook Collage Layout
@@ -412,16 +415,14 @@ enum Theme {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundColor(.black)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .font(.headline.weight(.bold))
+                    .foregroundColor(ink)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Text(subtitle)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.black.opacity(0.8))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
+                    .font(.subheadline)
+                    .foregroundColor(ink.opacity(0.82))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -434,7 +435,8 @@ enum Theme {
                         .fill(Color(red: 0.96, green: 0.93, blue: 0.87).opacity(0.88))
                 )
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .center)
         .background(listCardBackground())
         .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -455,7 +457,7 @@ enum Theme {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.55)
-                    .frame(maxWidth: geo.size.width * 0.72)
+                    .frame(maxWidth: max(0, geo.size.width - 104))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)

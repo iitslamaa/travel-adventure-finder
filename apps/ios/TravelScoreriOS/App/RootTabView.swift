@@ -260,7 +260,7 @@ struct RootTabView: View {
                             Color.clear
                                 .preference(
                                     key: FloatingTabBarInsetPreferenceKey.self,
-                                    value: geo.safeAreaInsets.bottom + 12
+                                    value: tabGeo.size.height + geo.safeAreaInsets.bottom + 6
                                 )
                         }
                     }
@@ -347,15 +347,15 @@ struct RootTabView: View {
     }
 
     private var customTabBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 4) {
             tabButton(.discovery, title: String(localized: "tab.discovery"), systemImage: "globe.americas.fill")
             tabButton(.planning, title: String(localized: "tab.planning"), systemImage: "list.bullet", badgeCount: sharedTripInbox.pendingCount)
             tabButton(.media, title: String(localized: "media.title"), systemImage: "newspaper.fill")
             tabButton(.social, title: String(localized: "social.title"), systemImage: "person.2.fill")
             tabButton(.more, title: String(localized: "tab.more"), systemImage: "ellipsis")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
         .background {
             ZStack {
                 Image("country")
@@ -363,7 +363,7 @@ struct RootTabView: View {
                     .scaledToFill()
 
                 RoundedRectangle(cornerRadius: 30, style: .continuous)
-                    .fill(.black.opacity(0.18))
+                    .fill(Theme.ink.opacity(0.66))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
@@ -526,12 +526,15 @@ struct RootTabView: View {
                     }
                 }
                 Text(title)
-                    .font(TAFTypography.caption(.bold))
+                    .font(.caption.weight(isSelected ? .bold : .semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.72)
             }
-            .foregroundStyle(.white.opacity(isSelected ? 1.0 : 0.72))
+            .foregroundStyle(.white.opacity(isSelected ? 1.0 : 0.91))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .frame(minHeight: 52)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
             .background {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -540,6 +543,9 @@ struct RootTabView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityLabel(title)
+        .accessibilityValue(badgeCount > 0 ? AppNumberFormatting.integerString(badgeCount) : "")
     }
 }
 

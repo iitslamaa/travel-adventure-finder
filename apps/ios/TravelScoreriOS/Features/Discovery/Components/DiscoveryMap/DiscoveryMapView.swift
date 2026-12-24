@@ -10,6 +10,7 @@ struct DiscoveryMapView: View {
     let countries: [Country]
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @EnvironmentObject private var traveledStore: TraveledStore
+    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @State private var freshCountries: [Country]?
     private var displayedCountries: [Country] {
         guard let freshCountries else { return countries }
@@ -54,8 +55,7 @@ struct DiscoveryMapView: View {
                     onDismiss: { selectedCountryISO = nil }
                 )
                 .padding(.horizontal, 16)
-                .padding(.bottom, 20)
-                .safeAreaPadding(.bottom)
+                .padding(.bottom, floatingTabBarInset + 10)
                 .zIndex(2)
                 .transition(.move(edge: .bottom))
                 .animation(.easeInOut, value: selectedCountryISO)

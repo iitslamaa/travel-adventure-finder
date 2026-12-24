@@ -16,6 +16,8 @@ struct MyTravelsView: View {
     @State private var isLoading: Bool = true
     @State private var hasLoadedOnce: Bool = false
     @State private var showingAddCountries = false
+    @State private var selectedCountry: Country?
+    @State private var searchText = ""
 
     private var visitedCountries: [Country] {
         countries
@@ -28,104 +30,72 @@ struct MyTravelsView: View {
             Theme.pageBackground("travel2")
                 .ignoresSafeArea()
 
-            if isLoading {
-                VStack(spacing: 12) {
-                    ProgressView()
-                    Text("common.loading")
-                        .font(.subheadline)
-                        .foregroundColor(.black)
+            VStack(spacing: 12) {
+                SavedCountryListHeader(kind: .visited, count: traveledCountryIds.count) {
+                    showingAddCountries = true
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if visitedCountries.isEmpty {
-                ScrollView {
-                    ContentUnavailableView(
-                    PlanningListKind.visited.emptyTitle,
-                    systemImage: PlanningListKind.visited.emptySystemImage,
-                    description: Text(PlanningListKind.visited.emptyDescription)
-                )
-                    .frame(maxWidth: .infinity, minHeight: 280)
-                }
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 16) {
-                        ForEach(visitedCountries) { country in
-                            NavigationLink {
-                                CountryDetailView(country: country)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Text(country.flagEmoji)
-                                        .font(.largeTitle)
 
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(country.localizedDisplayName)
-                                            .font(.headline)
-                                            .foregroundColor(Theme.textPrimary)
+                if isLoading {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if visitedCountries.isEmpty {
+                    ScrollView {
+                        ContentUnavailableView(
+                            PlanningListKind.visited.emptyTitle,
+                            systemImage: PlanningListKind.visited.emptySystemImage,
+                            description: Text(PlanningListKind.visited.emptyDescription)
+                        )
+                        .frame(maxWidth: .infinity, minHeight: 200)
+                        .background(Theme.listCardBackground())
+                        .padding(.horizontal, Theme.pageHorizontalInset)
+                    }
+                } else {
+                    VStack(spacing: 10) {
+                        if visitedCountries.count > 5 || !searchText.isEmpty {
+                            SavedCountrySearchField(text: $searchText)
+                                .padding(.horizontal, Theme.pageHorizontalInset)
+                        }
+                        ScrollView {
+                            LazyVStack(spacing: 10) {
+                                ForEach(visitedCountries.filter { country in
+                                    searchText.isEmpty || country.localizedSearchableNames.contains {
+                                        $0.normalizedSearchKey.contains(searchText.normalizedSearchKey)
                                     }
-
-                                    Spacer()
-
-                                    if let score = country.score {
-                                        ScorePill(score: score)
-                                    } else {
-                                        Text("—")
-                                            .font(.caption.bold())
-                                            .foregroundColor(Theme.textPrimary)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 4)
-                                            .background(
-                                                Capsule()
-                                                    .fill(Color.gray.opacity(0.15))
-                                            )
-                                            .overlay(
-                                                Capsule()
-                                                    .stroke(Color.gray.opacity(0.3), lineWidth: 1)
-                                            )
+                                }) { country in
+                                    CountryQuickActionRow(country: country) {
+                                        selectedCountry = country
                                     }
                                 }
-                                .padding(16)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                        .fill(Color(red: 0.97, green: 0.95, blue: 0.90).opacity(0.94))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                                .stroke(.white.opacity(0.34), lineWidth: 1)
-                                        )
-                                )
-                                .shadow(color: .black.opacity(0.10), radius: 8, y: 5)
+                                if !searchText.isEmpty && !visitedCountries.contains(where: { country in
+                                    country.localizedSearchableNames.contains { $0.normalizedSearchKey.contains(searchText.normalizedSearchKey) }
+                                }) {
+                                    ContentUnavailableView.search(text: searchText)
+                                        .background(Theme.listCardBackground())
+                                }
                             }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, Theme.pageHorizontalInset)
+                            .padding(.bottom, floatingTabBarInset + 12)
                         }
+                        .scrollIndicators(.hidden)
+                        .scrollDismissesKeyboard(.interactively)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, floatingTabBarInset + 12)
                 }
-                .scrollIndicators(.hidden)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .navigationTitle("planning.visited_list.title")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showingAddCountries = true
-                } label: {
-                    Text("common.edit")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.black)
-                }
-            }
+        .navigationTitle(PlanningListKind.visited.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $selectedCountry) { country in
+            CountryDetailView(country: country)
         }
         .sheet(isPresented: $showingAddCountries) {
             NavigationStack {
                 PlanningCountryPickerView(
                     kind: .visited,
-                    countries: countries,
+                    countries: countries.isEmpty ? (CountryAPI.loadCachedCountries() ?? []) : countries,
                     selectedIds: traveledCountryIds,
                     otherSelectedIds: bucketListStore.ids,
-                    onSave: { updatedIds in
-                        Task {
-                            await saveVisitedCountries(updatedIds)
-                        }
+                    onSave: { additions, removals in
+                        await saveCountries(additions: additions, removals: removals)
                     }
                 )
             }
@@ -178,42 +148,31 @@ struct MyTravelsView: View {
     }
 
     @MainActor
-    private func saveVisitedCountries(_ updatedIds: Set<String>) async {
-        let previousIds = traveledCountryIds
-
-        if sessionManager.isAuthenticated {
-            if profileVM.viewedTraveledCountries != traveledCountryIds {
-                profileVM.viewedTraveledCountries = traveledCountryIds
-                profileVM.computeOrderedLists()
-            }
-
-            let removals = previousIds.subtracting(updatedIds).sorted()
-            let additions = updatedIds.subtracting(previousIds).sorted()
-
-            for countryId in removals {
-                await profileVM.toggleTraveled(countryId, recordActivity: false)
-            }
-
-            for countryId in additions {
-                await profileVM.toggleTraveled(countryId, recordActivity: false)
-            }
-
-            if let userId = sessionManager.userId, !additions.isEmpty {
-                try? await SocialActivityService().recordCountryListActivity(
-                    actorUserId: userId,
-                    eventType: .countryVisited,
-                    countryIds: additions
-                )
-            }
-
-            let latestIds = profileVM.viewedTraveledCountries
-            traveledCountryIds = latestIds
-            traveledStore.replace(with: latestIds)
-        } else {
-            traveledCountryIds = updatedIds
-            traveledStore.replace(with: updatedIds)
+    private func saveCountries(additions: Set<String>, removals: Set<String>) async -> Bool {
+        let targetUser = sessionManager.userId
+        let changes = additions.union(removals).sorted()
+        var allSucceeded = true
+        var added: [String] = []
+        for countryId in changes {
+            guard sessionManager.userId == targetUser else { return false }
+            let desired = additions.contains(countryId)
+            guard traveledStore.ids.contains(countryId) != desired else { continue }
+            let succeeded = await profileVM.setCountryMembership(
+                countryId, kind: .visited, isSelected: desired,
+                session: sessionManager, bucket: bucketListStore, traveled: traveledStore,
+                recordActivity: false
+            )
+            allSucceeded = allSucceeded && succeeded
+            if succeeded && desired { added.append(countryId) }
         }
+        if let targetUser, sessionManager.userId == targetUser, !added.isEmpty {
+            try? await SocialActivityService().recordCountryListActivity(
+                actorUserId: targetUser, eventType: .countryVisited, countryIds: added
+            )
+        }
+        return allSucceeded
     }
+
 }
 
 #Preview {

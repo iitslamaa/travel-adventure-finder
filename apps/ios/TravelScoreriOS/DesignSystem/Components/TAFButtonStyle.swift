@@ -15,18 +15,22 @@ enum TAFButtonVariant {
 
 struct TAFButtonStyle: ButtonStyle {
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
     let variant: TAFButtonVariant
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(TAFTypography.body(.semibold))
+            .font(.body.weight(.semibold))
             .foregroundStyle(foreground)
             .frame(maxWidth: .infinity)
-            .frame(height: 52)
+            .padding(.vertical, 14)
+            .frame(minHeight: 52)
             .background(background(configuration: configuration))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .animation(.spring(response: 0.25, dampingFraction: 0.85), value: configuration.isPressed)
+            .opacity(isEnabled ? 1 : 0.56)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1.0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 
     private var foreground: Color {

@@ -12,9 +12,19 @@ struct CountryHeaderCard: View {
     let country: Country
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        VStack(spacing: 16) {
+            header
+            CountryMembershipActions(country: country)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.countryDetailCardBackground(corner: 22))
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 12) {
             Text(country.flagEmoji)
-                .font(.system(size: 60))
+                .font(.system(size: 48))
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(country.localizedDisplayName)
@@ -66,9 +76,6 @@ struct CountryHeaderCard: View {
                     )
             }
         }
-        .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.countryDetailCardBackground(corner: 14))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

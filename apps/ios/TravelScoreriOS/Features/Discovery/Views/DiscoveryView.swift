@@ -102,6 +102,7 @@ struct DiscoveryView: View {
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @EnvironmentObject private var sessionManager: SessionManager
     @EnvironmentObject private var traveledStore: TraveledStore
+    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @State private var showingWeights = false
     @State private var baseCountries: [Country] = CountryAPI.loadCachedCountries() ?? []
 
@@ -187,7 +188,9 @@ struct DiscoveryView: View {
                     .frame(maxWidth: .infinity)
                     .background(.clear)
                     .padding(.horizontal, Theme.pageHorizontalInset)
+                    .padding(.bottom, floatingTabBarInset + 12)
                 }
+                .scrollIndicators(.hidden)
             }
 
             VStack {
@@ -196,11 +199,13 @@ struct DiscoveryView: View {
                         showingWeights = true
                     } label: {
                         Image(systemName: "slider.horizontal.3")
-                            .font(TAFTypography.title(.bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 36, height: 36)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                            .frame(width: 44, height: 44)
+                            .background(Theme.chromeIconButtonBackground(size: 44))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(Text("common.edit"))
 
                     Spacer()
                 }

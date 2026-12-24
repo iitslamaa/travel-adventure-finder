@@ -10,9 +10,64 @@ import Supabase
 
 extension ProfileViewModel {
 
+    /// All country-list controls use one explicit desired membership and serialize
+    /// writes. Never flip a stale UI value or report success after rollback.
+    func setCountryMembership(
+        _ countryId: String,
+        kind: PlanningListKind,
+        isSelected: Bool,
+        session: SessionManager,
+        bucket: BucketListStore,
+        traveled: TraveledStore,
+        recordActivity: Bool = true
+    ) async -> Bool {
+        guard !isSavingCountryMembership else { return false }
+        let originalUserId = session.userId
+        let authenticated = session.isAuthenticated
+        let current = kind == .bucket ? bucket.ids : traveled.ids
+        guard current.contains(countryId) != isSelected else { return true }
+        isSavingCountryMembership = true
+        defer { isSavingCountryMembership = false }
+
+        if authenticated {
+            guard originalUserId == userId else { return false }
+            let success: Bool
+            switch kind {
+            case .bucket:
+                if viewedBucketListCountries != current {
+                    viewedBucketListCountries = current
+                    computeOrderedLists()
+                }
+                success = await toggleBucket(countryId, recordActivity: recordActivity)
+            case .visited:
+                if viewedTraveledCountries != current {
+                    viewedTraveledCountries = current
+                    computeOrderedLists()
+                }
+                success = await toggleTraveled(countryId, recordActivity: recordActivity)
+            }
+            guard success, session.userId == originalUserId, session.isAuthenticated else { return false }
+        }
+
+        // Update only this membership; unrelated data may have refreshed.
+        var latest = kind == .bucket ? bucket.ids : traveled.ids
+        if isSelected { latest.insert(countryId) } else { latest.remove(countryId) }
+        switch kind {
+        case .bucket:
+            bucket.replace(with: latest)
+            viewedBucketListCountries = latest
+        case .visited:
+            traveled.replace(with: latest)
+            viewedTraveledCountries = latest
+        }
+        computeOrderedLists()
+        return true
+    }
+
     // MARK: - Bucket Toggle
 
-    func toggleBucket(_ countryId: String, recordActivity: Bool = true) async {
+    @discardableResult
+    func toggleBucket(_ countryId: String, recordActivity: Bool = true) async -> Bool {
         SocialFeedDebug.log(
             "profile.bucket.toggle.start user=\(userId) country=\(countryId) guest=\(isGuestMode) before_\(SocialFeedDebug.countrySetSummary(viewedBucketListCountries))"
         )
@@ -27,11 +82,11 @@ extension ProfileViewModel {
             SocialFeedDebug.log(
                 "profile.bucket.toggle.guest.end user=\(userId) country=\(countryId) was_in_bucket=\(wasInBucket) after_\(SocialFeedDebug.countrySetSummary(viewedBucketListCountries))"
             )
-            return
+            return true
         }
 
-        guard let currentUserId = supabase.currentUserId else {
-            return
+        guard let currentUserId = supabase.currentUserId, currentUserId == userId else {
+            return false
         }
 
         let wasInBucket = viewedBucketListCountries.contains(countryId)
@@ -77,6 +132,7 @@ extension ProfileViewModel {
             )
             SocialFeedDebug.log("profile.bucket.toggle.notification user=\(userId) country=\(countryId) posting=socialActivityUpdated")
             NotificationCenter.default.post(name: .socialActivityUpdated, object: nil)
+            return true
         } catch {
             // Rollback if server write fails
             if wasInBucket {
@@ -90,12 +146,14 @@ extension ProfileViewModel {
                 "profile.bucket.toggle.error user=\(userId) country=\(countryId) rolled_back_\(SocialFeedDebug.countrySetSummary(viewedBucketListCountries)) error=\(SocialFeedDebug.describe(error))"
             )
             errorMessage = error.localizedDescription
+            return false
         }
     }
 
     // MARK: - Traveled Toggle
 
-    func toggleTraveled(_ countryId: String, recordActivity: Bool = true) async {
+    @discardableResult
+    func toggleTraveled(_ countryId: String, recordActivity: Bool = true) async -> Bool {
         SocialFeedDebug.log("profile.traveled.toggle.start user=\(userId) country=\(countryId) guest=\(isGuestMode)")
         if isGuestMode {
             let wasVisited = viewedTraveledCountries.contains(countryId)
@@ -106,10 +164,10 @@ extension ProfileViewModel {
             }
             computeOrderedLists()
             SocialFeedDebug.log("profile.traveled.toggle.guest.end user=\(userId) country=\(countryId) was_visited=\(wasVisited) new_count=\(viewedTraveledCountries.count)")
-            return
+            return true
         }
 
-        let currentUserId = self.userId
+        guard let currentUserId = supabase.currentUserId, currentUserId == self.userId else { return false }
 
         let wasVisited = viewedTraveledCountries.contains(countryId)
         SocialFeedDebug.log("profile.traveled.toggle.optimistic user=\(userId) country=\(countryId) was_visited=\(wasVisited)")
@@ -149,8 +207,10 @@ extension ProfileViewModel {
                 }
             }
 
+            profileService.cacheTraveledMembership(userId: currentUserId, countryCode: countryId, selected: !wasVisited)
             SocialFeedDebug.log("profile.traveled.toggle.notification user=\(userId) country=\(countryId) posting=socialActivityUpdated")
             NotificationCenter.default.post(name: .socialActivityUpdated, object: nil)
+            return true
         } catch {
             // Rollback on failure
             if wasVisited {
@@ -162,6 +222,7 @@ extension ProfileViewModel {
             computeOrderedLists()
             SocialFeedDebug.log("profile.traveled.toggle.error user=\(userId) country=\(countryId) error=\(SocialFeedDebug.describe(error))")
             errorMessage = error.localizedDescription
+            return false
         }
     }
 

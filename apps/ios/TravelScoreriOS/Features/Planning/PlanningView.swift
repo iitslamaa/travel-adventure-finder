@@ -457,6 +457,20 @@ enum PlanningListKind {
         case .visited: return .green
         }
     }
+
+    var membershipInk: Color {
+        switch self {
+        case .bucket: return Color(red: 0.48, green: 0.31, blue: 0.09)
+        case .visited: return Color(red: 0.13, green: 0.37, blue: 0.23)
+        }
+    }
+
+    var membershipPaper: Color {
+        switch self {
+        case .bucket: return Color(red: 0.98, green: 0.92, blue: 0.77)
+        case .visited: return Color(red: 0.87, green: 0.94, blue: 0.87)
+        }
+    }
 }
 
 struct PlanningView: View {
@@ -478,6 +492,7 @@ struct PlanningView: View {
 // MARK: - Lists Root
 
 struct ListsView: View {
+    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @EnvironmentObject private var sharedTripInbox: SharedTripInboxStore
     @State private var scrollAnchor: String? = nil
 
@@ -540,6 +555,7 @@ struct ListsView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, Theme.pageHorizontalInset)
                     .padding(.top, 18)
+                    .padding(.bottom, floatingTabBarInset + 12)
                 }
                 .scrollContentBackground(.hidden)
                 .background(Color.clear)
@@ -594,13 +610,14 @@ private struct TripPlannerNavigationChrome<Trailing: View>: ViewModifier {
                             dismiss()
                         } label: {
                             ZStack {
-                                Theme.chromeIconButtonBackground(size: 40)
+                                Theme.chromeIconButtonBackground(size: 44)
                                 Image(systemName: "chevron.left")
                                     .font(.system(size: 18, weight: .semibold))
                                     .foregroundStyle(.black)
                             }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(Text("common.back"))
                     }
 
                     Spacer()
@@ -650,83 +667,28 @@ private struct TripPlannerDebugProbeView: View {
     }
 }
 
-struct PlanningListActionButton: View {
-    let kind: PlanningListKind
-    let isActive: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle()
-                    .fill(
-                        isActive
-                        ? kind.tint.opacity(0.90)
-                        : Color.white.opacity(0.82)
-                    )
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        Circle()
-                            .stroke(
-                                isActive
-                                ? kind.tint.opacity(0.95)
-                                : Color.white.opacity(0.65),
-                                lineWidth: 1.5
-                            )
-                    )
-                    .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
-
-                if kind == .bucket {
-                    Text("🪣")
-                        .font(.system(size: 22))
-                        .opacity(isActive ? 1.0 : 0.85)
-                } else {
-                    Image(systemName: isActive ? kind.filledIcon : kind.icon)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.black)
-                }
-
-                Circle()
-                    .fill(Color.white.opacity(0.96))
-                    .frame(width: 17, height: 17)
-                    .overlay(
-                        Image(systemName: isActive ? "checkmark" : "plus")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(isActive ? Color.green : Color.black.opacity(0.72))
-                    )
-                    .shadow(color: .black.opacity(0.10), radius: 3, y: 2)
-                    .offset(x: 13, y: 13)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(
-            isActive
-            ? String(format: String(localized: "planning.country_toggle.remove_format"), locale: AppDisplayLocale.current, kind.shortTitle)
-            : String(format: String(localized: "planning.country_toggle.add_format"), locale: AppDisplayLocale.current, kind.shortTitle)
-        )
-    }
-}
-
 struct PlanningCountryPickerView: View {
     let kind: PlanningListKind
     let countries: [Country]
     let selectedIds: Set<String>
     let otherSelectedIds: Set<String>
-    let onSave: (Set<String>) -> Void
+    let onSave: (Set<String>, Set<String>) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
     @State private var sort: CountrySort = .name
     @State private var sortOrder: SortOrder = .ascending
     @State private var draftSelectedIds: Set<String>
+    @State private var baselineSelectedIds: Set<String>
     @State private var isSaving = false
+    @State private var showSaveError = false
 
     init(
         kind: PlanningListKind,
         countries: [Country],
         selectedIds: Set<String>,
         otherSelectedIds: Set<String>,
-        onSave: @escaping (Set<String>) -> Void
+        onSave: @escaping (Set<String>, Set<String>) async -> Bool
     ) {
         self.kind = kind
         self.countries = countries
@@ -734,10 +696,12 @@ struct PlanningCountryPickerView: View {
         self.otherSelectedIds = otherSelectedIds
         self.onSave = onSave
         _draftSelectedIds = State(initialValue: selectedIds)
+        _baselineSelectedIds = State(initialValue: selectedIds)
     }
 
     private var hasChanges: Bool {
-        draftSelectedIds != selectedIds
+        !draftSelectedIds.subtracting(baselineSelectedIds).subtracting(selectedIds).isEmpty ||
+        !baselineSelectedIds.subtracting(draftSelectedIds).intersection(selectedIds).isEmpty
     }
 
     var body: some View {
@@ -754,6 +718,8 @@ struct PlanningCountryPickerView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .disabled(isSaving)
+                .accessibilityLabel(Text("common.cancel"))
 
                 DiscoveryControlsView(
                     sort: $sort,
@@ -763,22 +729,25 @@ struct PlanningCountryPickerView: View {
 
                 Button {
                     isSaving = true
-                    onSave(draftSelectedIds)
-                    dismiss()
+                    Task { @MainActor in
+                        let additions = draftSelectedIds.subtracting(baselineSelectedIds)
+                        let removals = baselineSelectedIds.subtracting(draftSelectedIds)
+                        let succeeded = await onSave(additions, removals)
+                        isSaving = false
+                        if succeeded { dismiss() } else { showSaveError = true }
+                    }
                 } label: {
-                    Text(isSaving ? String(localized: "common.saving") : String(localized: "common.save"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(
-                            Capsule()
-                                .fill(hasChanges ? Theme.accent : Color.gray.opacity(0.55))
-                        )
+                    HStack(spacing: 6) {
+                        if isSaving { ProgressView().controlSize(.small) }
+                        Text("common.save").font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(hasChanges ? .white : Theme.ink.opacity(0.55))
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(Capsule().fill(hasChanges ? Theme.ink : Theme.controlPaper))
                 }
                 .buttonStyle(.plain)
                 .disabled(!hasChanges || isSaving)
-                .opacity(hasChanges ? 1 : 0.5)
             }
             .padding(.horizontal, 16)
             .padding(.top, 6)
@@ -816,6 +785,28 @@ struct PlanningCountryPickerView: View {
                 )
             )
             .frame(maxHeight: .infinity, alignment: .top)
+            .environment(\.floatingTabBarInset, 0)
+            .disabled(isSaving)
+        }
+        .onChange(of: selectedIds) { old, new in
+            // Reconcile server refreshes for untouched rows only. Retain edits
+            // while a save is in flight or a partial failure is retried.
+            let edited = draftSelectedIds.symmetricDifference(baselineSelectedIds)
+            for id in old.symmetricDifference(new) where !edited.contains(id) {
+                if new.contains(id) {
+                    baselineSelectedIds.insert(id)
+                    draftSelectedIds.insert(id)
+                } else {
+                    baselineSelectedIds.remove(id)
+                    draftSelectedIds.remove(id)
+                }
+            }
+        }
+        .interactiveDismissDisabled(isSaving || hasChanges)
+        .alert("common.error", isPresented: $showSaveError) {
+            Button("common.done", role: .cancel) {}
+        } message: {
+            Text("feedback.error")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(
@@ -15867,13 +15858,13 @@ private struct TripPlannerSectionCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: subtitle.isEmpty ? 0 : 4) {
                 Text(title)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(.black)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Theme.ink)
 
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 14))
-                        .foregroundStyle(.black.opacity(0.68))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink.opacity(0.76))
                 }
             }
 
@@ -15881,15 +15872,7 @@ private struct TripPlannerSectionCard<Content: View>: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color(red: 0.97, green: 0.94, blue: 0.88).opacity(0.94))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .stroke(.white.opacity(0.45), lineWidth: 1)
-                )
-        )
-        .shadow(color: .black.opacity(0.1), radius: 10, y: 6)
+        .background(Theme.listCardBackground())
     }
 }
 
@@ -15909,39 +15892,34 @@ private struct TripPlannerNavigationSectionCard<Content: View>: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: subtitle.isEmpty ? 0 : 4) {
                     Text(title)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.black)
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.system(size: 14))
-                            .foregroundStyle(.black.opacity(0.68))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.ink.opacity(0.76))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-
-                content
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.ink.opacity(0.72))
+                    .accessibilityHidden(true)
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(Color(red: 0.97, green: 0.94, blue: 0.88).opacity(0.94))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .stroke(.white.opacity(0.45), lineWidth: 1)
-                    )
-            )
-            .shadow(color: .black.opacity(0.1), radius: 10, y: 6)
 
-            Image(systemName: "chevron.forward")
-                .font(.system(size: 14, weight: .black))
-                .foregroundStyle(.black.opacity(0.62))
-                .padding(18)
+            content
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.listCardBackground())
+        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 }
 

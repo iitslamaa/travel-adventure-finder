@@ -69,7 +69,7 @@ struct FriendRequestsView: View {
                             dismiss()
                         } label: {
                             ZStack {
-                                Theme.chromeIconButtonBackground(size: 40)
+                                Theme.chromeIconButtonBackground(size: 44)
                                 Image(systemName: "chevron.left")
                                     .font(.system(size: 18, weight: .semibold))
                                     .foregroundStyle(.black)
@@ -151,7 +151,7 @@ struct FriendRequestsView: View {
                     }
                 }
                 .frame(width: contentWidth)
-                .padding(.bottom, floatingTabBarInset + 76)
+                .padding(.bottom, 16)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -454,14 +454,18 @@ struct FriendRequestsView: View {
                     vm.clearSearch()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(.black)
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 44, height: 44)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("common.clear"))
             }
         }
-        .padding(8)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 48)
         .background(
             RoundedRectangle(cornerRadius: 14)
-                .fill(Color(red: 0.94, green: 0.92, blue: 0.86))
+                .fill(Theme.controlPaper)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14)
