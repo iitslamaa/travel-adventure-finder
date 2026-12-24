@@ -8,8 +8,8 @@ import Supabase
 import PostgREST
 
 private enum FriendServiceDebugLog {
-    static func message(_ text: String) {
-        SocialFeedDebug.log("friend.service.\(text)")
+    static func message(_ text: @autoclosure () -> String) {
+        SocialFeedDebug.log("friend.service.\(text())")
     }
 
     static func duration(since start: Date) -> String {

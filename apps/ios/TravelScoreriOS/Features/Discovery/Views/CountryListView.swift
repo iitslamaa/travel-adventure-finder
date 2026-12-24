@@ -38,7 +38,15 @@ struct CountryListView: View {
     @EnvironmentObject private var bucketListStore: BucketListStore
     @EnvironmentObject private var traveledStore: TraveledStore
     @Environment(\.floatingTabBarInset) private var floatingTabBarInset
+    @Environment(\.locale) private var locale
 
+    private struct SearchEntry {
+        let country: Country
+        let name: String
+        let searchNames: [String]
+    }
+
+    @State private var searchEntries: [SearchEntry] = []
     @State private var visibleCountries: [Country] = []
     @State private var selectedCountry: Country?
     @State private var toast: CountryListToast?
@@ -53,58 +61,41 @@ struct CountryListView: View {
         }
     }
 
+    private func rebuildSearchIndex() {
+        let weights = weightsStore.weights
+        let month = weightsStore.selectedMonth
+        searchEntries = countries.map { rawCountry in
+            let country = appliesWeighting
+                ? rawCountry.applyingOverallScore(using: weights, selectedMonth: month)
+                : rawCountry
+            let names = country.localizedSearchableNames
+            return SearchEntry(
+                country: country,
+                name: names.first ?? country.name,
+                searchNames: names.map(\.normalizedSearchKey)
+            )
+        }
+        scheduleRecomputeVisible()
+    }
+
     private func scheduleRecomputeVisible() {
-        let displayCountries: [Country]
-        if appliesWeighting {
-            let weights = weightsStore.weights
-            displayCountries = countries.map {
-                $0.applyingOverallScore(
-                    using: weights,
-                    selectedMonth: weightsStore.selectedMonth
-                )
-            }
-        } else {
-            displayCountries = countries
+        let query = searchText.normalizedSearchKey
+        let matches = query.isEmpty ? searchEntries : searchEntries.filter { entry in
+            entry.searchNames.contains { $0.contains(query) }
         }
 
-        let snapshotSearch = searchText
-        let snapshotSort = sort
-        let snapshotSortOrder = sortOrder
-
-        let filtered: [Country]
-        if snapshotSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            filtered = displayCountries
-        } else {
-            let normalizedSearch = snapshotSearch.normalizedSearchKey
-            filtered = displayCountries.filter { country in
-                country.localizedSearchableNames.contains {
-                    $0.normalizedSearchKey.contains(normalizedSearch)
-                }
-            }
-        }
-
-        let baseSorted: [Country]
-        switch snapshotSort {
+        let sorted: [SearchEntry]
+        switch sort {
         case .name:
-            baseSorted = filtered.sorted {
-                $0.localizedDisplayName.localizedCaseInsensitiveCompare($1.localizedDisplayName) == .orderedAscending
+            let ascending = matches.sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
             }
+            sorted = sortOrder == .ascending ? ascending : Array(ascending.reversed())
         case .score:
-            baseSorted = filtered.sorted { ($0.score ?? Int.min) > ($1.score ?? Int.min) }
+            sorted = matches.sorted { ($0.country.score ?? Int.min) > ($1.country.score ?? Int.min) }
         }
-
-        let result: [Country]
-
-        if snapshotSort == .score {
-            result = baseSorted
-        } else {
-            switch snapshotSortOrder {
-            case .ascending: result = baseSorted
-            case .descending: result = Array(baseSorted.reversed())
-            }
-        }
-
-        visibleCountries = result
+        let result = sorted.map(\.country)
+        if visibleCountries != result { visibleCountries = result }
     }
 
     var body: some View {
@@ -139,13 +130,18 @@ struct CountryListView: View {
         .navigationDestination(item: $selectedCountry) { country in
             CountryDetailView(country: country)
         }
-        .onAppear { scheduleRecomputeVisible() }
+        .onAppear { rebuildSearchIndex() }
         .onChange(of: searchText) { _, _ in scheduleRecomputeVisible() }
         .onChange(of: sort) { _, _ in scheduleRecomputeVisible() }
         .onChange(of: sortOrder) { _, _ in scheduleRecomputeVisible() }
-        .onChange(of: countries) { _, _ in scheduleRecomputeVisible() }
-        .onReceive(weightsStore.$weights) { _ in scheduleRecomputeVisible() }
-        .onReceive(weightsStore.$selectedMonth) { _ in scheduleRecomputeVisible() }
+        .onChange(of: countries) { _, _ in rebuildSearchIndex() }
+        .onChange(of: locale) { _, _ in rebuildSearchIndex() }
+        .onChange(of: weightsStore.weights) { _, _ in
+            if appliesWeighting { rebuildSearchIndex() }
+        }
+        .onChange(of: weightsStore.selectedMonth) { _, _ in
+            if appliesWeighting { rebuildSearchIndex() }
+        }
     }
 
     private var searchBar: some View {

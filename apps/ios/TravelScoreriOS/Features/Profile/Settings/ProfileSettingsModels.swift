@@ -160,8 +160,10 @@ enum AppCurrencyCatalog {
         }
     }()
 
+    private static let supportedCodeSet = Set(Locale.commonISOCurrencyCodes.map { $0.uppercased() }).union(["USD"])
+
     static func isSupported(_ code: String) -> Bool {
-        supportedCodes.contains(code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
+        supportedCodeSet.contains(code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
     }
 
     static func normalizedCode(_ code: String?) -> String? {
@@ -180,7 +182,14 @@ enum AppCurrencyCatalog {
 
     static func symbol(for code: String, locale: Locale = AppDisplayLocale.current) -> String {
         let normalized = code.uppercased()
-        if let nativeSymbol = nativeSymbolMap[normalized] {
+        if let nativeSymbol = nativeSymbolOverrides[normalized] {
+            return nativeSymbol
+        }
+        if isSupported(normalized), !attemptedNativeSymbols.contains(normalized) {
+            attemptedNativeSymbols.insert(normalized)
+            inferredNativeSymbols[normalized] = inferredNativeSymbol(for: normalized)
+        }
+        if let nativeSymbol = inferredNativeSymbols[normalized] {
             return nativeSymbol
         }
 
@@ -374,17 +383,8 @@ enum AppCurrencyCatalog {
         "ZMW": "ZK"
     ]
 
-    private static let nativeSymbolMap: [String: String] = {
-        var resolved = nativeSymbolOverrides
-
-        for code in supportedCodes where resolved[code] == nil {
-            if let inferred = inferredNativeSymbol(for: code) {
-                resolved[code] = inferred
-            }
-        }
-
-        return resolved
-    }()
+    private static var attemptedNativeSymbols: Set<String> = []
+    private static var inferredNativeSymbols: [String: String] = [:]
 
     private static func inferredNativeSymbol(for code: String) -> String? {
         let normalized = code.uppercased()
@@ -411,17 +411,36 @@ private enum CurrencyStorageKeys {
 }
 
 enum AppCurrencyFormatter {
+    private struct DecimalFormatKey: Hashable {
+        let locale: Locale
+        let maximum: Int
+        let minimum: Int
+        let grouping: Bool
+    }
+
+    private static var decimalFormatters: [DecimalFormatKey: NumberFormatter] = [:]
+
+    private static func decimalFormatter(locale: Locale, maximum: Int, minimum: Int, grouping: Bool = true) -> NumberFormatter {
+        let key = DecimalFormatKey(locale: locale, maximum: maximum, minimum: minimum, grouping: grouping)
+        if let formatter = decimalFormatters[key] { return formatter }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = locale
+        formatter.maximumFractionDigits = maximum
+        formatter.minimumFractionDigits = minimum
+        if !grouping { formatter.usesGroupingSeparator = false }
+        if decimalFormatters.count >= 32 { decimalFormatters.removeAll(keepingCapacity: true) }
+        decimalFormatters[key] = formatter
+        return formatter
+    }
+
     static func numberText(
         amount: Double,
         locale: Locale = AppDisplayLocale.current,
         maximumFractionDigits: Int = 2,
         minimumFractionDigits: Int = 0
     ) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.locale = locale
-        formatter.maximumFractionDigits = maximumFractionDigits
-        formatter.minimumFractionDigits = minimumFractionDigits
+        let formatter = decimalFormatter(locale: locale, maximum: maximumFractionDigits, minimum: minimumFractionDigits)
         return formatter.string(from: NSNumber(value: amount)) ?? String(amount)
     }
 
@@ -449,13 +468,8 @@ enum AppCurrencyFormatter {
         currencyCode: String = "USD",
         locale: Locale = AppDisplayLocale.current
     ) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.locale = locale
         let digits = AppCurrencyCatalog.minorUnitDigits(for: currencyCode)
-        formatter.minimumFractionDigits = digits
-        formatter.maximumFractionDigits = digits
-        formatter.usesGroupingSeparator = false
+        let formatter = decimalFormatter(locale: locale, maximum: digits, minimum: digits, grouping: false)
         return formatter.string(from: NSNumber(value: amount)) ?? String(amount)
     }
 }

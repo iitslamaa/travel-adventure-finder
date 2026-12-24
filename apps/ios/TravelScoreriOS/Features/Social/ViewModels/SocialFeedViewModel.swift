@@ -55,11 +55,12 @@ final class SocialFeedViewModel: ObservableObject {
 }
 
 enum SocialFeedDebug {
-    nonisolated static func log(_ message: String) {
+    nonisolated static func log(_ message: @autoclosure () -> String) {
         #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-TravelAFVerbosePerformanceLogging") else { return }
         let timestamp = String(format: "%.3f", Date().timeIntervalSinceReferenceDate)
         let uptime = String(format: "%.3f", ProcessInfo.processInfo.systemUptime)
-        print("[SocialFeed \(timestamp) uptime=\(uptime)] \(message)")
+        print("[SocialFeed \(timestamp) uptime=\(uptime)] \(message())")
         #endif
     }
 

@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct ScoreWeights: Codable {
+struct ScoreWeights: Codable, Equatable {
     var affordability: Double
     var visa: Double
     var advisory: Double

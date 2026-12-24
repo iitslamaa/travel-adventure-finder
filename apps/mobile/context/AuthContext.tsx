@@ -118,11 +118,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfileLoading(true);
     const userId = user.id;
 
-    let profileRes = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle();
+    let [profileRes, bucketRes, visitedRes] = await Promise.all([
+      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+      supabase.from('user_bucket_list').select('country_id').eq('user_id', userId),
+      supabase.from('user_traveled').select('country_id').eq('user_id', userId),
+    ]);
 
     if (!profileRes.data) {
       await ensureProfileExists(user);
@@ -132,17 +132,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .eq('id', userId)
         .maybeSingle();
     }
-
-    const [bucketRes, visitedRes] = await Promise.all([
-      supabase
-        .from('user_bucket_list')
-        .select('country_id')
-        .eq('user_id', userId),
-      supabase
-        .from('user_traveled')
-        .select('country_id')
-        .eq('user_id', userId),
-    ]);
 
     if (profileRes.error) {
       console.error('Failed to fetch profile', profileRes.error);
@@ -242,10 +231,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const boot = async () => {
-      const introFlag = await AsyncStorage.getItem('hasSeenIntro');
+      const [introFlag, { data }] = await Promise.all([
+        AsyncStorage.getItem('hasSeenIntro').catch(() => null),
+        supabase.auth.getSession(),
+      ]);
       setHasSeenIntro(introFlag === 'true');
-
-      const { data } = await supabase.auth.getSession();
       const s = data.session ?? null;
       setSession(s);
       setLoading(false);

@@ -43,27 +43,49 @@ enum AppDisplayLocale {
 }
 
 enum AppDateFormatting {
+    private struct FormatKey: Hashable {
+        let locale: Locale
+        let calendar: Calendar.Identifier
+        let timeZone: TimeZone
+        let dateStyle: DateFormatter.Style
+        let timeStyle: DateFormatter.Style
+        let template: String?
+    }
+
+    private static var dateFormatters: [FormatKey: DateFormatter] = [:]
+
+    private static func formatter(dateStyle: DateFormatter.Style = .none, timeStyle: DateFormatter.Style = .none, template: String? = nil) -> DateFormatter {
+        let locale = AppDisplayLocale.current
+        let calendar = Calendar.autoupdatingCurrent
+        let timeZone = TimeZone.autoupdatingCurrent
+        let key = FormatKey(locale: locale, calendar: calendar.identifier,
+                            timeZone: TimeZone.current, dateStyle: dateStyle, timeStyle: timeStyle, template: template)
+        if let cached = dateFormatters[key] { return cached }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        if let template {
+            formatter.setLocalizedDateFormatFromTemplate(template)
+        } else {
+            formatter.dateStyle = dateStyle
+            formatter.timeStyle = timeStyle
+        }
+        if dateFormatters.count >= 32 { dateFormatters.removeAll(keepingCapacity: true) }
+        dateFormatters[key] = formatter
+        return formatter
+    }
+
     static func dateString(
         from date: Date,
         dateStyle: DateFormatter.Style = .medium,
         timeStyle: DateFormatter.Style = .none
     ) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = AppDisplayLocale.current
-        formatter.calendar = .autoupdatingCurrent
-        formatter.timeZone = .autoupdatingCurrent
-        formatter.dateStyle = dateStyle
-        formatter.timeStyle = timeStyle
-        return formatter.string(from: date)
+        formatter(dateStyle: dateStyle, timeStyle: timeStyle).string(from: date)
     }
 
     static func dateString(from date: Date, template: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = AppDisplayLocale.current
-        formatter.calendar = .autoupdatingCurrent
-        formatter.timeZone = .autoupdatingCurrent
-        formatter.setLocalizedDateFormatFromTemplate(template)
-        return formatter.string(from: date)
+        formatter(template: template).string(from: date)
     }
 
     static func dateRangeString(start: Date, end: Date) -> String {
@@ -81,11 +103,7 @@ enum AppDateFormatting {
         return dateString(from: date, dateStyle: .medium)
     }
 
-    private static func parseDate(from rawValue: String) -> Date? {
-        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-
-        let isoFormatters: [ISO8601DateFormatter] = [
+    private static let isoFormatters: [ISO8601DateFormatter] = [
             {
                 let formatter = ISO8601DateFormatter()
                 formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -102,6 +120,10 @@ enum AppDateFormatting {
                 return formatter
             }()
         ]
+
+    private static func parseDate(from rawValue: String) -> Date? {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
 
         for formatter in isoFormatters {
             if let date = formatter.date(from: trimmed) {
@@ -131,35 +153,41 @@ enum AppDateFormatting {
 }
 
 enum AppNumberFormatting {
-    private static func localizedDigitMap() -> [Character: String] {
+    private static var cachedLocale: Locale?
+    private static var cachedFormatter: NumberFormatter?
+    private static var cachedDigitMap: [Character: String]?
+
+    private static func integerFormatter() -> NumberFormatter {
+        let locale = AppDisplayLocale.numberFormattingLocale
+        if cachedLocale == locale, let cachedFormatter { return cachedFormatter }
         let formatter = NumberFormatter()
-        formatter.locale = AppDisplayLocale.numberFormattingLocale
+        formatter.locale = locale
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = 0
         formatter.minimumFractionDigits = 0
+        cachedLocale = locale
+        cachedFormatter = formatter
+        cachedDigitMap = nil
+        return formatter
+    }
 
-        return Dictionary(uniqueKeysWithValues: (0...9).map { digit in
+    private static func localizedDigitMap() -> [Character: String] {
+        let formatter = integerFormatter()
+        if let cachedDigitMap { return cachedDigitMap }
+        let map = Dictionary(uniqueKeysWithValues: (0...9).map { digit in
             let localized = formatter.string(from: NSNumber(value: digit)) ?? String(digit)
             return (Character(String(digit)), localized)
         })
+        cachedDigitMap = map
+        return map
     }
 
     static func integerString<T: BinaryInteger>(_ value: T) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = AppDisplayLocale.numberFormattingLocale
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 0
-        formatter.minimumFractionDigits = 0
-        return formatter.string(from: NSNumber(value: Int64(value))) ?? String(value)
+        integerFormatter().string(from: NSNumber(value: Int64(value))) ?? String(value)
     }
 
     static func integerString(_ value: Double) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = AppDisplayLocale.numberFormattingLocale
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 0
-        formatter.minimumFractionDigits = 0
-        return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.0f", value)
+        integerFormatter().string(from: NSNumber(value: value)) ?? String(format: "%.0f", value)
     }
 
     static func localizedDigits(in text: String) -> String {

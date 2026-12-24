@@ -64,7 +64,7 @@ export function WorldMap({
   onSelect,
   interactive = true,
 }: WorldMapProps) {
-  const { fullFeatures, simplifiedFeatures } = useGeoJson();
+  const sourceFeatures = useGeoJson(Boolean(selectedIso));
 
   const ISO3_TO_ISO2: Record<string, string> = useMemo(() => {
     const map: Record<string, string> = {};
@@ -88,9 +88,6 @@ export function WorldMap({
 
   const mapRef = useRef<MapView | null>(null);
   const [isMapReady, setIsMapReady] = useState(false);
-
-  // Use simplified features for world view; full features only for selected
-  const sourceFeatures = selectedIso ? fullFeatures : simplifiedFeatures;
 
   const polygons = useMemo(() => {
     return (sourceFeatures ?? []).flatMap((feature: any, featureIndex: number): PolygonRing[] => {

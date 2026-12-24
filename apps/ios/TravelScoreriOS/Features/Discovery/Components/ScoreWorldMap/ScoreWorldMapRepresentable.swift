@@ -67,8 +67,7 @@ struct ScoreWorldMapRepresentable: UIViewRepresentable {
             installSimplifiedDatasetIfNeeded(into: uiView)
         }
 
-        context.coordinator.updateSelection(normalizedSelection)
-        context.coordinator.updateHighlights(highlightedISOs)
+        context.coordinator.updateState(selection: normalizedSelection, highlights: highlightedISOs)
 
         guard let iso = normalizedSelection else {
             return

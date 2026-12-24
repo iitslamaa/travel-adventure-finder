@@ -9,9 +9,10 @@ import Foundation
 import Supabase
 
 private enum CountryAPIDebugLog {
-    static func message(_ text: String) {
+    static func message(_ text: @autoclosure () -> String) {
         #if DEBUG
-        print("[CountryAPI] \(text)")
+        guard ProcessInfo.processInfo.arguments.contains("-TravelAFVerbosePerformanceLogging") else { return }
+        print("[CountryAPI] \(text())")
         #endif
     }
 }
@@ -21,7 +22,7 @@ enum CountryAPI {
     static var countriesURL: URL { baseURL.appendingPathComponent("api/countries") }
     private static let cacheLock = NSLock()
     private static var memoryCachedCountries: [Country]?
-    private static var inFlightRefreshTask: Task<[Country]?, Never>?
+    private static var inFlightRefreshTask: Task<[Country], Error>?
     private static let requestTimeout: TimeInterval = 12
     private static let resourceTimeout: TimeInterval = 20
     private static let networkSession: URLSession = {
@@ -33,14 +34,14 @@ enum CountryAPI {
     }()
 
     private struct CountriesResponsePayload {
-        let data: Data
+        let data: Data?
         let etag: String?
     }
 
     static func fetchCountries() async throws -> [Country] {
         let startedAt = Date()
         do {
-            let countries = try await fetchAndCacheCountries()
+            let countries = try await sharedFetchCountries()
             CountryAPIDebugLog.message(
                 "fetchCountries source=remote count=\(countries.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
             )
@@ -96,45 +97,36 @@ extension CountryAPI {
             return nil
         }
 
-        if let inFlightTask = withCacheLock({ inFlightRefreshTask }) {
-            CountryAPIDebugLog.message("refreshCountriesIfNeeded joined in-flight request")
-            return await inFlightTask.value
-        }
-
-        let refreshTask = Task<[Country]?, Never> {
-            defer {
-                withCacheLock {
-                    inFlightRefreshTask = nil
-                }
+        do {
+            let countries = try await sharedFetchCountries()
+            CountryAPIDebugLog.message(
+                "refreshCountriesIfNeeded applied source=remote count=\(countries.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
+            )
+            return countries
+        } catch {
+            if isTransientNetworkError(error),
+               let cached = loadCachedCountries(),
+               !cached.isEmpty {
+                return cached
             }
+            CountryAPIDebugLog.message("refreshCountriesIfNeeded failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
 
-            do {
-                let countries = try await fetchAndCacheCountries(refreshedAt: now)
-                CountryAPIDebugLog.message(
-                    "refreshCountriesIfNeeded applied source=remote count=\(countries.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
-                )
-                return countries
-            } catch {
-                if isTransientNetworkError(error),
-                   let cached = loadCachedCountries(),
-                   !cached.isEmpty {
-                    CountryAPIDebugLog.message(
-                        "refreshCountriesIfNeeded source=cache-fallback count=\(cached.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms error=\(error.localizedDescription)"
-                    )
-                    return cached
-                }
-                CountryAPIDebugLog.message(
-                    "refreshCountriesIfNeeded failed duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms error=\(error.localizedDescription)"
-                )
-                return nil
+    // The check and insertion occur under the same lock. Initial list loads,
+    // detail requests and background refreshes share a single request.
+    private static func sharedFetchCountries() async throws -> [Country] {
+        let task = withCacheLock { () -> Task<[Country], Error> in
+            if let existing = inFlightRefreshTask { return existing }
+            let created = Task<[Country], Error> {
+                defer { withCacheLock { inFlightRefreshTask = nil } }
+                return try await fetchAndCacheCountries()
             }
+            inFlightRefreshTask = created
+            return created
         }
-
-        withCacheLock {
-            inFlightRefreshTask = refreshTask
-        }
-
-        return await refreshTask.value
+        return try await task.value
     }
 
     // MARK: - Private helpers
@@ -153,12 +145,21 @@ extension CountryAPI {
 
     private static func fetchAndCacheCountries(refreshedAt: TimeInterval = Date().timeIntervalSince1970) async throws -> [Country] {
         let response = try await fetchCountriesData()
-        let data = response.data
-        let countries = try decodeCountries(from: data)
-        CountriesCache.saveData(data)
+        let countries: [Country]
+        if let data = response.data {
+            countries = try decodeCountries(from: data)
+            CountriesCache.saveData(data)
+            updateMemoryCache(with: countries)
+        } else {
+            // A 304 is a validation of the current cache, not new data. Avoid
+            // another disk read, full JSON decode, file rewrite and view refresh.
+            guard let cached = loadCachedCountries() else {
+                throw URLError(.badServerResponse)
+            }
+            countries = cached
+        }
         CountriesCache.saveETag(response.etag)
         UserDefaults.standard.set(refreshedAt, forKey: CountriesCache.lastRefreshKey)
-        updateMemoryCache(with: countries)
         return countries
     }
 
@@ -233,7 +234,8 @@ extension CountryAPI {
         var request = URLRequest(url: countriesURL)
         request.httpMethod = "GET"
         request.timeoutInterval = requestTimeout
-        if let etag = CountriesCache.loadETag(), !etag.isEmpty {
+        if let etag = CountriesCache.loadETag(), !etag.isEmpty,
+           withCacheLock({ memoryCachedCountries != nil }) || CountriesCache.hasData {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
 
@@ -247,14 +249,9 @@ extension CountryAPI {
             throw URLError(.badServerResponse)
         }
         if http.statusCode == 304 {
-            guard let cached = CountriesCache.loadData() else {
-                throw URLError(.badServerResponse)
-            }
             let etag = http.value(forHTTPHeaderField: "ETag") ?? CountriesCache.loadETag()
-            CountryAPIDebugLog.message(
-                "fetchCountriesData status=304 bytes=\(cached.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
-            )
-            return CountriesResponsePayload(data: cached, etag: etag)
+            CountryAPIDebugLog.message("fetchCountriesData status=304 (validated cache)")
+            return CountriesResponsePayload(data: nil, etag: etag)
         }
 
         if !(200..<300).contains(http.statusCode) {
@@ -313,6 +310,11 @@ extension CountryAPI {
                 create: true
             )) ?? fm.temporaryDirectory
             return dir.appendingPathComponent(fileName)
+        }
+
+        static var hasData: Bool {
+            FileManager.default.fileExists(atPath: cacheURL.path)
+                || legacyFileNames.contains { FileManager.default.fileExists(atPath: cacheURL(for: $0).path) }
         }
 
         static func saveData(_ data: Data) {

@@ -39,12 +39,9 @@ function visaCategoryToScore(v: VisaEase | undefined): number {
   }
 }
 
-function affordabilityFromGdpMap(gdp: Record<string, number> | undefined, iso2: string): { afford?: number, raw?: number } {
-  if (!gdp) return { afford: undefined };
-  const vals = Object.values(gdp).filter((n) => Number.isFinite(n));
-  if (vals.length < 2) return { afford: undefined };
-  const min = Math.min(...vals);
-  const max = Math.max(...vals);
+function affordabilityFromGdpMap(gdp: Record<string, number>, iso2: string, range: { min: number; max: number } | undefined): { afford?: number, raw?: number } {
+  if (!range) return { afford: undefined };
+  const { min, max } = range;
   const raw = gdp[iso2];
   if (!Number.isFinite(raw)) return { afford: undefined };
   // Normalize: higher GDP PPP => less affordable. Map to 0..100 where 100=cheapest
@@ -89,13 +86,18 @@ export async function loadFacts(iso2List: string[], advisories: Advisory[]): Pro
     readJson<Record<string, number>>('infrastructure.json').catch(() => ({} as Record<string, number>)),
   ]);
 
+  const gdpValues = Object.values(gdp).filter(Number.isFinite);
+  const gdpRange = gdpValues.length < 2 ? undefined : {
+    min: Math.min(...gdpValues),
+    max: Math.max(...gdpValues),
+  };
   const out: Record<string, CountryFacts> = {};
 
   for (const iso2Raw of iso2List) {
     const iso2 = iso2Raw.toUpperCase();
     const adv = advByIso[iso2];
 
-    const { afford, raw } = affordabilityFromGdpMap(gdp, iso2);
+    const { afford, raw } = affordabilityFromGdpMap(gdp, iso2, gdpRange);
 
     // seasonality normalization
     const season = seasonalityScoreForNow(seasonalityRaw[iso2]);

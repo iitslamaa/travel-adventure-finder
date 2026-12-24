@@ -126,7 +126,7 @@ struct SocialView: View {
                 .padding(16)
                 .background(Theme.listCardBackground(corner: 20))
             } else {
-                VStack(spacing: 2) {
+                LazyVStack(spacing: 2) {
                     ForEach(feedVM.events) { event in
                         activityRow(for: event)
                     }
