@@ -13,8 +13,8 @@ class CountryPolygon: MKMultiPolygon {
 
 struct WorldGeoJSONLoader {
 
-    private static var cachedSimplifiedPolygons: [CountryPolygon]?
-    private static var cachedFullPolygons: [CountryPolygon]?
+    private static let cachedSimplifiedPolygons = decodePolygons(fileName: "travelaf.world.simplified")
+    private static let cachedFullPolygons = decodePolygons(fileName: "travelaf.world.full")
 
     // RN parity: ISO3 -> ISO2 map (optional file: iso3_to_iso2.json)
     private static var iso3ToIso2: [String: String] = {
@@ -41,29 +41,7 @@ struct WorldGeoJSONLoader {
     }
 
     static func loadPolygons(selectedIso: String? = nil) -> [CountryPolygon] {
-        let isFullDatasetRequested = selectedIso != nil
-
-        if isFullDatasetRequested, let cachedFullPolygons {
-            return cachedFullPolygons
-        }
-
-        if !isFullDatasetRequested, let cachedSimplifiedPolygons {
-            return cachedSimplifiedPolygons
-        }
-
-        let fileName = isFullDatasetRequested
-            ? "travelaf.world.full"
-            : "travelaf.world.simplified"
-
-        let polygons = decodePolygons(fileName: fileName)
-
-        if isFullDatasetRequested {
-            cachedFullPolygons = polygons
-        } else {
-            cachedSimplifiedPolygons = polygons
-        }
-
-        return polygons
+        selectedIso == nil ? cachedSimplifiedPolygons : cachedFullPolygons
     }
 
     private static func decodePolygons(fileName: String) -> [CountryPolygon] {

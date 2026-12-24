@@ -104,7 +104,7 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
                 continue
             }
 
-            renderer.createPath()
+            if renderer.path == nil { renderer.createPath() }
             let point = renderer.point(for: mapPoint)
             
             if let path = renderer.path,
@@ -138,31 +138,17 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
     
     // MARK: - Highlight Updates
 
-    func updateSelection(_ newISO: String?) {
-        let normalizedSelection = newISO?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
-        let currentSelection = selectedCountryISO?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
-
-        guard normalizedSelection != currentSelection else {
-            selectedCountryISO = normalizedSelection
-            return
-        }
-
-        selectedCountryISO = normalizedSelection
+    func updateState(selection: String?, highlights: [String]) {
+        let nextSelection = normalizeISO(selection)
+        let nextHighlights = highlights.map { $0.uppercased() }
+        let selectionChanged = normalizeISO(selectedCountryISO) != nextSelection
+        let highlightsChanged = Set(highlightedISOs) != Set(nextHighlights)
+        selectedCountryISO = nextSelection
+        highlightedISOs = nextHighlights
+        guard selectionChanged || highlightsChanged else { return }
         rebuildOverlays()
     }
-    
-    func updateHighlights(_ newISOs: [String]) {
-        let normalizedISOs = newISOs.map { $0.uppercased() }
-        guard normalizedISOs != highlightedISOs else { return }
 
-        self.highlightedISOs = normalizedISOs
-        rebuildOverlays()
-    }
-    
     // MARK: - Overlay Rebuild (Deterministic Redraw)
     
     func rebuildOverlays() {

@@ -52,6 +52,7 @@ export async function fxLocalPerUSDByCurrency(currencyCode?: string): Promise<nu
 export async function fxLocalPerUSDByCurrencyMap(codes: string[]): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   const unique = Array.from(new Set(codes.map(normCurrency))).filter(Boolean);
+  if (!unique.length) return out;
   const rates = await fetchRatesUSD();
   for (const c of unique) {
     const v = rates[c];

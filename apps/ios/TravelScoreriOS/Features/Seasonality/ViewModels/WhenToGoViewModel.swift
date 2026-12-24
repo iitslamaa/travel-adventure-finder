@@ -27,6 +27,7 @@ final class WhenToGoViewModel: ObservableObject {
 
     @Published var selectedMonthIndex: Int = WhenToGoViewModel.currentMonth {
         didSet {
+            guard oldValue != selectedMonthIndex else { return }
             if weightsStore.selectedMonth != selectedMonthIndex {
                 weightsStore.selectedMonth = selectedMonthIndex
             }
@@ -46,24 +47,27 @@ final class WhenToGoViewModel: ObservableObject {
         self.allCountries = countries
         self.weightsStore = weightsStore
 
+        self.selectedMonthIndex = weightsStore.selectedMonth
+
         weightsStore.$weights
-            .sink { [weak self] _ in
-                self?.recalculateForSelectedMonth()
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] weights in
+                // @Published sends before assignment; use the new weights.
+                self?.recalculateForSelectedMonth(using: weights)
             }
             .store(in: &cancellables)
 
         weightsStore.$selectedMonth
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] month in
-                guard let self else { return }
-                if self.selectedMonthIndex != month {
-                    self.selectedMonthIndex = month
-                } else {
-                    self.recalculateForSelectedMonth()
-                }
+                guard let self, self.weightsStore.selectedMonth == month,
+                      self.selectedMonthIndex != month else { return }
+                self.selectedMonthIndex = month
             }
             .store(in: &cancellables)
-
-        self.selectedMonthIndex = weightsStore.selectedMonth
 
         recalculateForSelectedMonth()
     }
@@ -74,7 +78,8 @@ final class WhenToGoViewModel: ObservableObject {
     var poorCount: Int { seasonSections.first(where: { $0.seasonType == .poor })?.countries.count ?? 0 }
     var totalCount: Int { countriesForSelectedMonth.count }
 
-    func recalculateForSelectedMonth() {
+    func recalculateForSelectedMonth(using weights: ScoreWeights? = nil) {
+        let effectiveWeights = weights ?? weightsStore.weights
         let items = allCountries.compactMap { country -> WhenToGoItem? in
             guard let seasonType = computeSeasonType(for: country),
                   let seasonalityScore = computeSeasonalityScore(for: country)
@@ -82,7 +87,7 @@ final class WhenToGoViewModel: ObservableObject {
 
             var adjustedCountry = country
             adjustedCountry.score = adjustedCountry.recalculatedScore(
-                using: weightsStore.weights,
+                using: effectiveWeights,
                 selectedMonth: selectedMonthIndex
             )
 
@@ -93,8 +98,9 @@ final class WhenToGoViewModel: ObservableObject {
             )
         }
 
-        countriesForSelectedMonth = items
-        seasonSections = buildSections(from: items)
+        let sections = buildSections(from: items)
+        if countriesForSelectedMonth != items { countriesForSelectedMonth = items }
+        if seasonSections != sections { seasonSections = sections }
     }
 
     private func computeSeasonType(for country: Country) -> SeasonType? {

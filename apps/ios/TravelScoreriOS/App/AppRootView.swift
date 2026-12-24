@@ -10,9 +10,10 @@ import SwiftUI
 import Combine
 
 private enum AppRootDebugLog {
-    static func message(_ text: String) {
+    static func message(_ text: @autoclosure () -> String) {
         #if DEBUG
-        print("[AppRoot] \(text)")
+        guard ProcessInfo.processInfo.arguments.contains("-TravelAFVerbosePerformanceLogging") else { return }
+        print("[AppRoot] \(text())")
         #endif
     }
 }

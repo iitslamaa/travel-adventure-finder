@@ -64,14 +64,67 @@ export async function gdpPerCapitaUSD(iso2: string): Promise<number | undefined>
   }
 }
 
+// Public, non-personal data only. Coalesce simultaneous cold requests and
+// use World Bank's documented most-recent-non-empty-values query.
+let allCountriesInFlight: Promise<void> | undefined;
+let allCountriesFetchedAt = 0;
+let allCountriesRetryAfter = 0;
+
+function refreshAllCountries(): Promise<void> {
+  if (allCountriesInFlight) return allCountriesInFlight;
+  const request = (async () => {
+    const url = 'https://api.worldbank.org/v2/country/all/indicator/NY.GDP.PCAP.CD?format=json&mrnev=1&per_page=1000';
+    const first = await fetchJson<[WbMeta, WbPoint[]]>(url);
+    if (!first?.[0] || !Array.isArray(first[1])) throw new Error('Invalid World Bank response');
+    const points = [...first[1]];
+    const pages = Number(first[0].pages);
+    if (!Number.isInteger(pages) || pages < 1 || pages > 10) throw new Error('Invalid World Bank page count');
+    for (let page = 2; page <= pages; page++) {
+      const next = await fetchJson<[WbMeta, WbPoint[]]>(`${url}&page=${page}`);
+      if (!Array.isArray(next?.[1])) throw new Error('Invalid World Bank page');
+      points.push(...next[1]);
+    }
+    const latest = new Map<string, WbPoint>();
+    for (const point of points) {
+      const iso = normIso2(point.country?.id ?? '');
+      if (!/^[A-Z]{2}$/.test(iso) || point.value == null || !Number.isFinite(Number(point.value))) continue;
+      const previous = latest.get(iso);
+      if (!previous || Number(point.date) > Number(previous.date)) latest.set(iso, point);
+    }
+    const ts = Date.now();
+    for (const [iso, point] of latest) gdpCache.set(iso, { value: Number(point.value), ts });
+    allCountriesFetchedAt = ts;
+  })().finally(() => { allCountriesInFlight = undefined; });
+  allCountriesInFlight = request;
+  return request;
+}
+
 /**
- * Batch helper: returns a map of ISO2 -> latest GDP per capita when available.
+ * Batch helper: one paginated public dataset query instead of a request per
+ * country. If the provider is down, use previously cached observations;
+ * do not fan out hundreds of fallback requests during an outage.
  */
 export async function gdpPerCapitaMap(iso2s: string[]): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   const unique = Array.from(new Set(iso2s.map(normIso2))).filter(Boolean);
-  const results = await Promise.all(unique.map(async (c) => [c, await gdpPerCapitaUSD(c)] as const));
-  for (const [c, v] of results) if (typeof v === 'number' && Number.isFinite(v)) out[c] = v;
+  if (!unique.length) return out;
+  if (unique.length === 1) {
+    const value = await gdpPerCapitaUSD(unique[0]);
+    if (typeof value === 'number' && Number.isFinite(value)) out[unique[0]] = value;
+    return out;
+  }
+  const now = Date.now();
+  if (now >= allCountriesRetryAfter && now - allCountriesFetchedAt >= TTL_MS &&
+      unique.some(iso => !gdpCache.has(iso) || now - gdpCache.get(iso)!.ts >= TTL_MS)) {
+    try { await refreshAllCountries(); } catch {
+      // Avoid immediately retrying a failed provider for every visitor.
+      allCountriesRetryAfter = Date.now() + 30_000;
+    }
+  }
+  for (const iso of unique) {
+    const value = gdpCache.get(iso)?.value;
+    if (typeof value === 'number' && Number.isFinite(value)) out[iso] = value;
+  }
   return out;
 }
 

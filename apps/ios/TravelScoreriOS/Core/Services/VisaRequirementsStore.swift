@@ -2,7 +2,7 @@ import Foundation
 import Combine
 
 private enum VisaRequirementsDebugLog {
-    nonisolated static func message(_ text: String) {}
+    nonisolated static func message(_ text: @autoclosure () -> String) {}
 
     nonisolated static func durationText(since startTime: TimeInterval) -> String {
         String(format: "%.0fms", (Date().timeIntervalSinceReferenceDate - startTime) * 1000)

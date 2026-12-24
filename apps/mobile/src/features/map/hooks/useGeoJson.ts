@@ -1,19 +1,13 @@
 import { useMemo } from 'react';
 
-import worldFull from '../../../../assets/geo/travelaf.world.full.geo.json';
-import worldSimplified from '../../../../assets/geo/travelaf.world.simplified.geo.json';
-
-export function useGeoJson() {
-  const fullFeatures = useMemo(() => {
-    return (worldFull as any)?.features ?? [];
-  }, []);
-
-  const simplifiedFeatures = useMemo(() => {
-    return (worldSimplified as any)?.features ?? [];
-  }, []);
-
-  return {
-    fullFeatures,
-    simplifiedFeatures,
-  };
+// Metro evaluates the detailed 22 MiB JSON module only on a country selection.
+// The simplified dataset remains available immediately for the world view.
+export function useGeoJson(detailed: boolean) {
+  return useMemo(() => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const dataset = detailed
+      ? require('../../../../assets/geo/travelaf.world.full.geo.json')
+      : require('../../../../assets/geo/travelaf.world.simplified.geo.json');
+    return dataset.features ?? [];
+  }, [detailed]);
 }

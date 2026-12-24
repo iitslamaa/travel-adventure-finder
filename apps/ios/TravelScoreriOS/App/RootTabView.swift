@@ -154,6 +154,16 @@ extension EnvironmentValues {
     }
 }
 
+// Keep the observed profile model local to the route that needs it.
+private struct OwnSocialProfileDestination: View {
+    @EnvironmentObject private var profileVM: ProfileViewModel
+    let userId: UUID
+
+    var body: some View {
+        ProfileView(userId: userId, showsBackButton: true, profileViewModel: profileVM)
+    }
+}
+
 struct RootTabView: View {
     private enum Tab: Hashable {
         case discovery
@@ -164,8 +174,6 @@ struct RootTabView: View {
     }
 
     @EnvironmentObject private var sessionManager: SessionManager
-    @EnvironmentObject private var profileVM: ProfileViewModel
-    @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
     @Environment(\.scenePhase) private var scenePhase
 
@@ -184,7 +192,6 @@ struct RootTabView: View {
 
     @State private var selectedTab: Tab = .discovery
     @State private var floatingTabBarInset: CGFloat = 0
-    @State private var isProcessingTabInteraction = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -264,7 +271,7 @@ struct RootTabView: View {
             .ignoresSafeArea()
         }
         .onPreferenceChange(FloatingTabBarInsetPreferenceKey.self) { inset in
-            floatingTabBarInset = inset
+            if floatingTabBarInset != inset { floatingTabBarInset = inset }
         }
         .environment(\.floatingTabBarInset, floatingTabBarInset)
         .onChange(of: sessionManager.isAuthenticated) { _, isAuthenticated in
@@ -310,25 +317,12 @@ struct RootTabView: View {
     }
 
     private func selectTab(_ tab: Tab) {
-        guard !isProcessingTabInteraction else {
-            return
-        }
-
-        processTabInteraction(tab)
-    }
-
-    private func processTabInteraction(_ tab: Tab) {
-        isProcessingTabInteraction = true
-
+        // Button actions are serialized on the main actor. Avoid a second
+        // state update and a run-loop lockout for each tab tap.
         if selectedTab == tab {
             resetPathIfNeeded(for: tab)
         } else {
             selectedTab = tab
-        }
-
-        Task { @MainActor in
-            await Task.yield()
-            isProcessingTabInteraction = false
         }
     }
 
@@ -454,7 +448,7 @@ struct RootTabView: View {
                 let _ = SocialFeedDebug.log(
                     "navigation.destination.profile.own.construct user=\(userId.uuidString) injected_vm=true"
                 )
-                ProfileView(userId: userId, showsBackButton: true, profileViewModel: profileVM)
+                OwnSocialProfileDestination(userId: userId)
                     .environmentObject(navigator)
                     .onAppear {
                         SocialFeedDebug.log("navigation.destination.profile.own.appear user=\(userId.uuidString)")

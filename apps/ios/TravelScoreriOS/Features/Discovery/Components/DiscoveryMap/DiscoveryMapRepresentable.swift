@@ -55,9 +55,11 @@ struct DiscoveryMapRepresentable: UIViewRepresentable {
     }
     
     func updateUIView(_ uiView: MKMapView, context: Context) {
-        context.coordinator.updateCountries(countries)
-        context.coordinator.selectedCountryISO = selectedCountryISO
-        context.coordinator.updateHighlights(highlightedISOs)
+        context.coordinator.updateState(
+            countries: countries,
+            selection: selectedCountryISO,
+            highlights: highlightedISOs
+        )
 
         guard let iso = selectedCountryISO?
             .trimmingCharacters(in: .whitespacesAndNewlines)

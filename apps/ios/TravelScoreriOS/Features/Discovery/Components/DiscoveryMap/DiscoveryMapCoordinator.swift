@@ -62,9 +62,18 @@ final class DiscoveryMapCoordinator: NSObject, MKMapViewDelegate {
         return lookup
     }
 
-    func updateCountries(_ countries: [Country]) {
+    func updateState(countries: [Country], selection: String?, highlights: [String]) {
         let nextLookup = Self.buildCountryLookup(from: countries)
+        let nextSelection = normalizeISO(selection)
+        let nextHighlights = highlights.map { $0.uppercased() }
+        // The renderer reads only country IDs and scores, not the other metadata.
+        let colorsChanged = nextLookup.mapValues(\.score) != countryLookup.mapValues(\.score)
+        let selectionChanged = normalizeISO(selectedCountryISO) != nextSelection
+        let highlightsChanged = Set(highlightedISOs) != Set(nextHighlights)
         countryLookup = nextLookup
+        selectedCountryISO = nextSelection
+        highlightedISOs = nextHighlights
+        guard colorsChanged || selectionChanged || highlightsChanged else { return }
         rebuildOverlays()
     }
     
@@ -81,7 +90,7 @@ final class DiscoveryMapCoordinator: NSObject, MKMapViewDelegate {
             guard let polygon = overlay as? CountryPolygon else { continue }
             guard let renderer = mapView.renderer(for: overlay) as? MKMultiPolygonRenderer else { continue }
             
-            renderer.createPath()
+            if renderer.path == nil { renderer.createPath() }
             let point = renderer.point(for: mapPoint)
             
             if let path = renderer.path,
@@ -94,23 +103,17 @@ final class DiscoveryMapCoordinator: NSObject, MKMapViewDelegate {
                     return polygon.countryName
                 }()
 
-                if selectedCountryISO != identifier {
+                if normalizeISO(selectedCountryISO) != normalizeISO(identifier) {
                     selectedCountryISO = identifier
+                    rebuildOverlays()
                     onSelectionChange?(identifier)
                 }
-
-                rebuildOverlays()
                 break
             }
         }
     }
     
     // MARK: - Highlight Updates
-    
-    func updateHighlights(_ newISOs: [String]) {
-        self.highlightedISOs = newISOs.map { $0.uppercased() }
-        rebuildOverlays()
-    }
     
     // MARK: - Overlay Rebuild
     

@@ -8,9 +8,10 @@
 import SwiftUI
 
 private enum DiscoveryDebugLog {
-    static func message(_ text: String) {
+    static func message(_ text: @autoclosure () -> String) {
         #if DEBUG
-        print("[Discovery] \(text)")
+        guard ProcessInfo.processInfo.arguments.contains("-TravelAFVerbosePerformanceLogging") else { return }
+        print("[Discovery] \(text())")
         #endif
     }
 }
@@ -30,19 +31,13 @@ struct DiscoveryCountryListView: View {
     @State private var refreshTask: Task<Void, Never>?
 
     private var countries: [Country] {
-        let filteredCountries: [Country]
+        // Searching updates this parent; don't recalculate all country scores
+        // for each keypress. CountryListView rebuilds its weighted index only
+        // when the inputs actually change.
         if weightsStore.excludeVisitedCountries {
-            filteredCountries = baseCountries.filter { !traveledStore.ids.contains($0.id) }
-        } else {
-            filteredCountries = baseCountries
+            return baseCountries.filter { !traveledStore.ids.contains($0.id) }
         }
-
-        return filteredCountries.map {
-            $0.applyingOverallScore(
-                using: weightsStore.weights,
-                selectedMonth: weightsStore.selectedMonth
-            )
-        }
+        return baseCountries
     }
 
     @MainActor
@@ -124,7 +119,7 @@ struct DiscoveryCountryListView: View {
                 showsSearchBar: true,
                 searchText: $searchText,
                 countries: countries,
-                appliesWeighting: false,
+                appliesWeighting: true,
                 sort: $sort,
                 sortOrder: $sortOrder
             )

@@ -3,7 +3,7 @@ import NukeUI
 import Nuke
 
 private enum FriendsScreenDebugLog {
-    static func message(_ text: String) {}
+    static func message(_ text: @autoclosure () -> String) {}
 }
 
 struct FriendsView: View {

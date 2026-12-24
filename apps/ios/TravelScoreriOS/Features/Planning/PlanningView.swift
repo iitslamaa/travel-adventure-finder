@@ -12,13 +12,15 @@ import EventKit
 import EventKitUI
 import UIKit
 import NukeUI
+import Nuke
 import Supabase
 import PostgREST
 
 private enum TripPlannerDebugLog {
-    nonisolated static func message(_ text: String) {
+    nonisolated static func message(_ text: @autoclosure () -> String) {
         #if DEBUG
-        print("[TripPlanner] \(stamp()) \(text)")
+        guard ProcessInfo.processInfo.arguments.contains("-TravelAFVerbosePerformanceLogging") else { return }
+        print("[TripPlanner] \(stamp()) \(text())")
         #endif
     }
 
@@ -56,9 +58,11 @@ private enum TripPlannerDebugLog {
         String(format: "%.0fms", (Date().timeIntervalSinceReferenceDate - startTime) * 1000)
     }
 
-    nonisolated static func probe(_ name: String, _ detail: String = "") {
+    nonisolated static func probe(_ name: String, _ detail: @autoclosure () -> String = "") {
         #if DEBUG
-        let suffix = detail.isEmpty ? "" : " \(detail)"
+        guard ProcessInfo.processInfo.arguments.contains("-TravelAFVerbosePerformanceLogging") else { return }
+        let value = detail()
+        let suffix = value.isEmpty ? "" : " \(value)"
         print("[TripPlanner] \(stamp()) \(name)\(suffix)")
         #endif
     }
@@ -3590,7 +3594,7 @@ private extension String {
     }
 
     var detectedURLs: [URL] {
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+        guard let detector = TripPlannerLinkDetector.shared else {
             return []
         }
 
@@ -3609,6 +3613,10 @@ private extension String {
     }
 }
 
+private enum TripPlannerLinkDetector {
+    static let shared = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+}
+
 private struct TripPlannerDetectedLinkList: View {
     let text: String
 
@@ -3617,9 +3625,10 @@ private struct TripPlannerDetectedLinkList: View {
     }
 
     var body: some View {
-        if !urls.isEmpty {
+        let detectedURLs = urls
+        if !detectedURLs.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(urls, id: \.absoluteString) { url in
+                ForEach(detectedURLs, id: \.absoluteString) { url in
                     Link(destination: url) {
                         HStack(spacing: 8) {
                             Image(systemName: "link")
@@ -3735,79 +3744,53 @@ private enum TripPlannerFetchPolicy {
 }
 
 private actor TripPlannerFetchCache {
-    struct Entry {
+    private struct Entry {
         let trips: [TripPlannerTrip]
         let fetchedAt: Date
     }
 
+    private struct Flight {
+        let id: UUID
+        let task: Task<[TripPlannerTrip], Error>
+    }
+
     private var entries: [UUID: Entry] = [:]
-    private var inFlightTasks: [UUID: Task<[TripPlannerTrip], Error>] = [:]
+    private var flights: [UUID: Flight] = [:]
 
-    func cachedTrips(for userId: UUID, maxAge: TimeInterval) -> [TripPlannerTrip]? {
-        guard let entry = entries[userId] else {
-            TripPlannerDebugLog.probe(
-                "TripPlannerFetchCache.cachedTrips.miss",
-                "user=\(TripPlannerDebugLog.userLabel(userId))"
-            )
-            return nil
+    func fetch(
+        for userId: UUID,
+        useCache: Bool,
+        maxAge: TimeInterval,
+        loader: @escaping @MainActor @Sendable () async throws -> [TripPlannerTrip]
+    ) async throws -> [TripPlannerTrip] {
+        if useCache, let entry = entries[userId],
+           Date().timeIntervalSince(entry.fetchedAt) <= maxAge {
+            return entry.trips
         }
-        guard Date().timeIntervalSince(entry.fetchedAt) <= maxAge else {
-            TripPlannerDebugLog.probe(
-                "TripPlannerFetchCache.cachedTrips.expired",
-                "user=\(TripPlannerDebugLog.userLabel(userId)) age=\(TripPlannerDebugLog.durationText(since: entry.fetchedAt.timeIntervalSinceReferenceDate)) maxAge=\(Int(maxAge))s trips=\(entry.trips.count)"
-            )
-            entries[userId] = nil
-            return nil
+        if let flight = flights[userId] {
+            return try await flight.task.value
         }
-        TripPlannerDebugLog.probe(
-            "TripPlannerFetchCache.cachedTrips.hit",
-            "user=\(TripPlannerDebugLog.userLabel(userId)) age=\(TripPlannerDebugLog.durationText(since: entry.fetchedAt.timeIntervalSinceReferenceDate)) trips=\(entry.trips.count)"
-        )
-        return entry.trips
-    }
 
-    func inFlightTask(for userId: UUID) -> Task<[TripPlannerTrip], Error>? {
-        let task = inFlightTasks[userId]
-        TripPlannerDebugLog.probe(
-            task == nil ? "TripPlannerFetchCache.inFlightTask.miss" : "TripPlannerFetchCache.inFlightTask.hit",
-            "user=\(TripPlannerDebugLog.userLabel(userId))"
-        )
-        return task
-    }
-
-    func storeInFlightTask(_ task: Task<[TripPlannerTrip], Error>, for userId: UUID) {
-        inFlightTasks[userId] = task
-        TripPlannerDebugLog.probe(
-            "TripPlannerFetchCache.storeInFlightTask",
-            "user=\(TripPlannerDebugLog.userLabel(userId))"
-        )
-    }
-
-    func clearInFlightTask(for userId: UUID) {
-        inFlightTasks[userId] = nil
-        TripPlannerDebugLog.probe(
-            "TripPlannerFetchCache.clearInFlightTask",
-            "user=\(TripPlannerDebugLog.userLabel(userId))"
-        )
-    }
-
-    func storeTrips(_ trips: [TripPlannerTrip], for userId: UUID) {
-        entries[userId] = Entry(trips: trips, fetchedAt: Date())
-        TripPlannerDebugLog.probe(
-            "TripPlannerFetchCache.storeTrips",
-            "user=\(TripPlannerDebugLog.userLabel(userId)) trips=\(trips.count)"
-        )
+        let id = UUID()
+        let task = Task<[TripPlannerTrip], Error> {
+            defer {
+                if flights[userId]?.id == id { flights[userId] = nil }
+            }
+            let trips = try await loader()
+            try Task.checkCancellation()
+            // A write may have invalidated this request during the await.
+            guard flights[userId]?.id == id else { throw CancellationError() }
+            entries[userId] = Entry(trips: trips, fetchedAt: Date())
+            return trips
+        }
+        flights[userId] = Flight(id: id, task: task)
+        return try await task.value
     }
 
     func invalidate(userIds: [UUID]) {
         for userId in userIds {
             entries[userId] = nil
-            inFlightTasks[userId]?.cancel()
-            inFlightTasks[userId] = nil
-            TripPlannerDebugLog.probe(
-                "TripPlannerFetchCache.invalidate",
-                "user=\(TripPlannerDebugLog.userLabel(userId))"
-            )
+            flights.removeValue(forKey: userId)?.task.cancel()
         }
     }
 }
@@ -3823,38 +3806,16 @@ private struct TripPlannerSyncService {
     }
 
     func fetchTrips(userId: UUID, policy: TripPlannerFetchPolicy = .standard) async throws -> [TripPlannerTrip] {
-        let start = Date().timeIntervalSinceReferenceDate
         TripPlannerDebugLog.probe(
             "TripPlannerSyncService.fetchTrips.start",
             "user=\(TripPlannerDebugLog.userLabel(userId)) policy=\(policy)"
         )
 
-        if policy == .standard,
-           let cachedTrips = await Self.fetchCache.cachedTrips(for: userId, maxAge: Self.cacheMaxAge) {
-            TripPlannerDebugLog.message(
-                "Using cached trip rows for user \(TripPlannerDebugLog.userLabel(userId)) count=\(cachedTrips.count)"
-            )
-            TripPlannerDebugLog.probe(
-                "TripPlannerSyncService.fetchTrips.cache_hit",
-                "count=\(cachedTrips.count) duration=\(TripPlannerDebugLog.durationText(since: start))"
-            )
-            return cachedTrips
-        }
-
-        if let inFlightTask = await Self.fetchCache.inFlightTask(for: userId) {
-            TripPlannerDebugLog.message(
-                "Awaiting in-flight trip fetch for user \(TripPlannerDebugLog.userLabel(userId))"
-            )
-            let waitStart = Date().timeIntervalSinceReferenceDate
-            let trips = try await inFlightTask.value
-            TripPlannerDebugLog.probe(
-                "TripPlannerSyncService.fetchTrips.in_flight_resolved",
-                "count=\(trips.count) wait=\(TripPlannerDebugLog.durationText(since: waitStart)) total=\(TripPlannerDebugLog.durationText(since: start))"
-            )
-            return trips
-        }
-
-        let fetchTask = Task<[TripPlannerTrip], Error> {
+        return try await Self.fetchCache.fetch(
+            for: userId,
+            useCache: policy == .standard,
+            maxAge: Self.cacheMaxAge
+        ) {
             let networkStart = Date().timeIntervalSinceReferenceDate
             TripPlannerDebugLog.probe(
                 "TripPlannerSyncService.fetchTrips.network.start",
@@ -3864,16 +3825,15 @@ private struct TripPlannerSyncService {
                 "TripPlannerSyncService.fetchTrips.supabase.execute.before",
                 "table=user_trip_plans columns=user_id,trip_id,trip_data user=\(TripPlannerDebugLog.userLabel(userId))"
             )
-            let rows: [TripPlannerRemoteTripRow] = try await supabase.client
+            let rows: [TripPlannerRemoteTripRow] = try await self.supabase.client
                 .from("user_trip_plans")
                 .select("user_id,trip_id,trip_data")
                 .eq("user_id", value: userId.uuidString)
                 .execute()
                 .value
-            let rowBytes = (try? TripPlannerJSONCoding.encoder.encode(rows).count) ?? -1
             TripPlannerDebugLog.probe(
                 "TripPlannerSyncService.fetchTrips.network.rows",
-                "rows=\(rows.count) approxBytes=\(rowBytes) duration=\(TripPlannerDebugLog.durationText(since: networkStart))"
+                "rows=\(rows.count) duration=\(TripPlannerDebugLog.durationText(since: networkStart))"
             )
 
             TripPlannerDebugLog.message(
@@ -3895,26 +3855,6 @@ private struct TripPlannerSyncService {
             return trips
         }
 
-        TripPlannerDebugLog.probe("TripPlannerSyncService.fetchTrips.in_flight_store")
-        await Self.fetchCache.storeInFlightTask(fetchTask, for: userId)
-
-        do {
-            let trips = try await fetchTask.value
-            await Self.fetchCache.storeTrips(trips, for: userId)
-            await Self.fetchCache.clearInFlightTask(for: userId)
-            TripPlannerDebugLog.probe(
-                "TripPlannerSyncService.fetchTrips.end",
-                "count=\(trips.count) duration=\(TripPlannerDebugLog.durationText(since: start))"
-            )
-            return trips
-        } catch {
-            await Self.fetchCache.clearInFlightTask(for: userId)
-            TripPlannerDebugLog.probe(
-                "TripPlannerSyncService.fetchTrips.failed",
-                "duration=\(TripPlannerDebugLog.durationText(since: start)) error=\(String(describing: error))"
-            )
-            throw error
-        }
     }
 
     func upsertTrip(userId: UUID, trip: TripPlannerTrip) async throws {
@@ -11368,7 +11308,7 @@ private struct TripPlannerExpensesEditorView: View {
                                     systemImage: "creditcard"
                                 )
                             } else {
-                                VStack(spacing: 10) {
+                                LazyVStack(spacing: 10) {
                                     ForEach(expenses) { expense in
                                         TripPlannerExpenseRow(
                                             expense: expense,
@@ -16192,7 +16132,6 @@ private struct TripPlannerAvatarView: View {
     let username: String
     let avatarURL: String?
     let size: CGFloat
-    @State private var avatarLoadStart = Date().timeIntervalSinceReferenceDate
 
     private var initials: String {
         let source = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? username : name
@@ -16206,29 +16145,12 @@ private struct TripPlannerAvatarView: View {
             if let avatarURL, !avatarURL.isEmpty, let url = URL(string: avatarURL) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                            .onAppear {
-                                TripPlannerDebugLog.message(
-                                    "Avatar image.success username=@\(username) duration=\(TripPlannerDebugLog.durationText(since: avatarLoadStart)) url=\(avatarURL)"
-                                )
-                            }
+                        image.resizable().scaledToFill()
                     } else {
                         fallbackAvatar
-                            .onAppear {
-                                if let error = state.error {
-                                    TripPlannerDebugLog.message(
-                                        "Avatar image.failure username=@\(username) duration=\(TripPlannerDebugLog.durationText(since: avatarLoadStart)) url=\(avatarURL) error=\(String(describing: error))"
-                                    )
-                                } else {
-                                    TripPlannerDebugLog.message(
-                                        "Avatar image.loading_placeholder username=@\(username) duration=\(TripPlannerDebugLog.durationText(since: avatarLoadStart)) url=\(avatarURL)"
-                                    )
-                                }
-                        }
                     }
                 }
+                .processors([ImageProcessors.Resize(size: CGSize(width: 120, height: 120))])
                 .id(avatarURL)
             } else {
                 fallbackAvatar
@@ -16240,14 +16162,7 @@ private struct TripPlannerAvatarView: View {
             Circle()
                 .stroke(.white.opacity(0.5), lineWidth: 1)
         )
-        .onAppear {
-            avatarLoadStart = Date().timeIntervalSinceReferenceDate
-            if let avatarURL, !avatarURL.isEmpty {
-                TripPlannerDebugLog.message("Avatar view.appear username=@\(username) url=\(avatarURL)")
-            } else {
-                TripPlannerDebugLog.message("Avatar view.fallback username=@\(username) reason=missing_url")
-            }
-        }
+
     }
 
     private var fallbackAvatar: some View {

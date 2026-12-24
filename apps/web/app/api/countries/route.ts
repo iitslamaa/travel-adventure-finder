@@ -337,6 +337,44 @@ function jsonResponseWithEtag(payload: unknown, request: Request) {
   });
 }
 
+async function loadUserPreferences() {
+  let userWeights = DEFAULT_WEIGHTS;
+  let userProfileLanguages: ReturnType<typeof parseProfileLanguages> = [];
+  try {
+    const cookieStore = await cookies();
+    const supabase = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { cookies: { get: (name: string) => cookieStore.get(name)?.value } }
+    );
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const [weights, profile] = await Promise.allSettled([
+        supabase.from('user_score_preferences')
+          .select('advisory, seasonality, visa, affordability, language')
+          .eq('user_id', user.id).maybeSingle(),
+        supabase.from('profiles').select('languages').eq('id', user.id).maybeSingle(),
+      ]);
+      if (weights.status === 'fulfilled' && weights.value.data) {
+        const prefs = weights.value.data as UserScorePreferencesRow;
+        userWeights = {
+          travelGov: prefs.advisory ?? DEFAULT_WEIGHTS.travelGov,
+          seasonality: prefs.seasonality ?? DEFAULT_WEIGHTS.seasonality,
+          visa: prefs.visa ?? DEFAULT_WEIGHTS.visa,
+          affordability: prefs.affordability ?? DEFAULT_WEIGHTS.affordability,
+          language: prefs.language ?? DEFAULT_WEIGHTS.language,
+        };
+      }
+      if (profile.status === 'fulfilled') {
+        userProfileLanguages = parseProfileLanguages(profile.value.data?.languages);
+      }
+    }
+  } catch (err) {
+    console.warn('[countries] failed to load user preferences, using defaults', err);
+  }
+  return { userWeights, userProfileLanguages };
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const lite = searchParams.get('lite') === '1';
@@ -349,89 +387,13 @@ export async function GET(request: Request) {
   const base = envBase || (host ? `${proto}://${host}` : '');
 
 
-  // --- Fetch user-specific score weights from Supabase (if authenticated)
-  let userWeights = DEFAULT_WEIGHTS;
-  try {
-    const cookieStore = await cookies();
-
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          get(name: string) {
-            return cookieStore.get(name)?.value;
-          },
-        },
-      }
-    );
-
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (user) {
-      const { data } = await supabase
-        .from('user_score_preferences')
-        // DB columns are: affordability, visa, advisory, seasonality, language
-        .select('advisory, seasonality, visa, affordability, language')
-        .eq('user_id', user.id)
-        .maybeSingle();
-
-      if (data) {
-        const prefs = data as UserScorePreferencesRow;
-
-        userWeights = {
-          // Domain expects `travelGov`; DB stores this as `advisory`
-          travelGov: prefs.advisory ?? DEFAULT_WEIGHTS.travelGov,
-          seasonality: prefs.seasonality ?? DEFAULT_WEIGHTS.seasonality,
-          visa: prefs.visa ?? DEFAULT_WEIGHTS.visa,
-          affordability: prefs.affordability ?? DEFAULT_WEIGHTS.affordability,
-          language: prefs.language ?? DEFAULT_WEIGHTS.language,
-        };
-
-        console.log('[countries] loaded userWeights', {
-          userId: user.id,
-          userWeights,
-        });
-      }
-    }
-  } catch (err) {
-    console.warn('[countries] failed to load user weights, using defaults', err);
-  }
-
-  let userProfileLanguages: ReturnType<typeof parseProfileLanguages> = [];
-  try {
-    const cookieStore = await cookies();
-
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          get(name: string) {
-            return cookieStore.get(name)?.value;
-          },
-        },
-      }
-    );
-
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (user) {
-      const { data } = await supabase
-        .from('profiles')
-        .select('languages')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      userProfileLanguages = parseProfileLanguages(data?.languages);
-    }
-  } catch (err) {
-    console.warn('[countries] failed to load user profile languages', err);
-  }
+  // Public advisory work and authenticated preference reads are independent.
+  // Reuse one authenticated client and one identity lookup, and never read
+  // personalized preferences for the lightweight public response.
+  const preferencesTask = lite ? Promise.resolve({
+    userWeights: DEFAULT_WEIGHTS,
+    userProfileLanguages: [] as ReturnType<typeof parseProfileLanguages>,
+  }) : loadUserPreferences();
 
   let advisories: Advisory[] = [];
   try {
@@ -577,36 +539,36 @@ export async function GET(request: Request) {
   try {
     const iso2s = merged.map((r) => r.iso2.toUpperCase());
 
-    // Disable caching for downstream fetches (e.g. Wikipedia HTML) to avoid Next.js cache warnings
-    const factsByIso2 = await loadFacts(iso2s, advisories);
-    const visaIndex = await buildVisaIndex();
-
-    // --- Fetch live macroeconomic indicators ---
-    const [liveGdpMap, liveFxMap] = await Promise.all([
-      gdpPerCapitaUSDMap(iso2s),
-      fxLocalPerUSDMapByIso2(iso2s),
-    ]);
-    const costsByIso2: Map<string, NonNullable<CountryFacts['dailySpend']>> = await (async () => {
-      try {
-        const mod = await import('@/lib/providers/costs');
-        const fn = (mod as {
-          buildCostIndex?: () => Promise<Map<string, NonNullable<CountryFacts['dailySpend']>>>;
-        }).buildCostIndex;
-        return fn ? await fn() : new Map<string, NonNullable<CountryFacts['dailySpend']>>();
-      } catch {
-        return new Map<string, NonNullable<CountryFacts['dailySpend']>>();
-      }
-    })();
-
-    // Optionally enrich facts with macro signals for affordability + themes
-    // These files are optional; if missing we proceed without them.
-
+    // Run independent upstream reads in parallel instead of adding each
+    // provider's latency to the request's critical path.
     const [
+      { userWeights, userProfileLanguages },
+      factsByIso2,
+      visaIndex,
+      liveGdpMap,
+      liveFxMap,
+      costsByIso2,
       colJson,
       foodJson,
       housingJson,
       transportJson,
     ] = await Promise.all([
+      preferencesTask,
+      loadFacts(iso2s, advisories),
+      buildVisaIndex(),
+      gdpPerCapitaUSDMap(iso2s),
+      fxLocalPerUSDMapByIso2(iso2s),
+      (async (): Promise<Map<string, NonNullable<CountryFacts['dailySpend']>>> => {
+        try {
+          const mod = await import('@/lib/providers/costs');
+          const fn = (mod as {
+            buildCostIndex?: () => Promise<Map<string, NonNullable<CountryFacts['dailySpend']>>>;
+          }).buildCostIndex;
+          return fn ? await fn() : new Map();
+        } catch {
+          return new Map();
+        }
+      })(),
       safeJsonImport<Record<string, number>>("data/sources/cost_of_living.json"),
       safeJsonImport<Record<string, number>>("data/sources/food_index.json"),
       safeJsonImport<Record<string, number>>("data/sources/housing_index.json"),

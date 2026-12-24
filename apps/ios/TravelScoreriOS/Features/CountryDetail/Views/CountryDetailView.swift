@@ -17,9 +17,10 @@ import Translation
 #endif
 
 private enum CountryDetailDebugLog {
-    nonisolated static func message(_ text: String) {
+    nonisolated static func message(_ text: @autoclosure () -> String) {
         #if DEBUG
-        print("[CountryDetail \(timestamp())] \(text)")
+        guard ProcessInfo.processInfo.arguments.contains("-TravelAFVerbosePerformanceLogging") else { return }
+        print("[CountryDetail \(timestamp())] \(text())")
         #endif
     }
 

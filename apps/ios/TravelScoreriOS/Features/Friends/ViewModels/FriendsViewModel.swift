@@ -11,7 +11,7 @@ import SwiftUI
 import Supabase
 
 private enum FriendsDebugLog {
-    static func message(_ text: String) {}
+    static func message(_ text: @autoclosure () -> String) {}
 }
 
 @MainActor

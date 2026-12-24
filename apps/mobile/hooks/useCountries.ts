@@ -3,6 +3,7 @@ import { useScorePreferences } from '../context/ScorePreferencesContext';
 import { useAuth } from '../context/AuthContext';
 import { Country } from '../types/Country';
 import { applyScoreToCountry } from '../utils/scoring';
+import { createRequestCache } from '../utils/requestCache';
 
 type UseCountriesOptions = {
   excludeVisitedCountries?: boolean;
@@ -17,47 +18,52 @@ function iso2ToFlagEmoji(iso2?: string) {
     .join('');
 }
 
+const publicCountryCache = createRequestCache<Country[]>(async () => {
+  const res = await fetch('https://travel-scorer.vercel.app/api/countries', {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  const data = await res.json();
+  if (!Array.isArray(data)) throw new Error('Invalid countries response');
+  return data.map((c: Country) => ({
+    ...c,
+    iso2: c.iso2?.toUpperCase(),
+    flagEmoji: iso2ToFlagEmoji(c.iso2?.toUpperCase()),
+  }));
+}, 60_000);
+
+const EMPTY_COUNTRIES: Country[] = [];
+
 export function useCountries(options: UseCountriesOptions = {}) {
-  const [rawCountries, setRawCountries] = useState<Country[]>([]);
-  const [loading, setLoading] = useState(true);
   const { weights, selectedMonth, excludeVisitedCountries } = useScorePreferences();
-  const { visitedIsoCodes } = useAuth();
+  const { session, visitedIsoCodes } = useAuth();
+  const scope = session?.user?.id ?? 'guest';
+  const [state, setState] = useState(() => ({
+    scope, countries: publicCountryCache.peek(scope) ?? EMPTY_COUNTRIES,
+    loading: !publicCountryCache.peek(scope),
+  }));
+  const currentState = state.scope === scope ? state : undefined;
+  const rawCountries = currentState?.countries ?? publicCountryCache.peek(scope) ?? EMPTY_COUNTRIES;
+  const loading = currentState?.loading ?? rawCountries.length === 0;
 
   useEffect(() => {
-    const fetchCountries = async () => {
-      try {
-        const res = await fetch(
-          'https://travel-scorer.vercel.app/api/countries',
-          {
-            headers: {
-              Accept: 'application/json',
-            },
-          }
-        );
-
-        if (!res.ok) {
-          throw new Error(`API error: ${res.status}`);
-        }
-
-        const data = await res.json();
-
-        const mapped = Array.isArray(data)
-          ? data.map((c: any) => ({
-              ...c,
-              iso2: c.iso2?.toUpperCase(),
-              flagEmoji: iso2ToFlagEmoji(c.iso2?.toUpperCase()),
-            }))
-          : [];
-
-        setRawCountries(mapped);
-      } catch {
-      } finally {
-        setLoading(false);
+    let active = true;
+    const cached = publicCountryCache.peek(scope);
+    setState(previous => previous.scope === scope && previous.countries === cached
+      ? previous
+      : { scope, countries: cached ?? EMPTY_COUNTRIES, loading: !cached });
+    publicCountryCache.get(scope).then(
+      countries => {
+        if (active) setState(previous =>
+          previous.scope === scope && previous.countries === countries && !previous.loading
+            ? previous : { scope, countries, loading: false });
+      },
+      () => {
+        if (active) setState({ scope, countries: cached ?? EMPTY_COUNTRIES, loading: false });
       }
-    };
-
-    fetchCountries();
-  }, []);
+    );
+    return () => { active = false; };
+  }, [scope]);
 
   const countries = useMemo(
     () => {
