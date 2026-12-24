@@ -15645,7 +15645,9 @@ private struct TripPlannerNotificationCenterView: View {
     @EnvironmentObject private var inbox: SharedTripInboxStore
     @State private var openingTrip = false
     @State private var showsOpenError = false
-    let onOpen: (UUID) async -> Bool
+    // Explicit actor isolation avoids reflecting Swift 6.2 nonisolated async
+    // function metadata on older SwiftUI runtimes (e.g. iOS 17.5).
+    let onOpen: @MainActor (UUID) async -> Bool
 
     private var isEmpty: Bool { inbox.notifications.isEmpty && inbox.expenseNotifications.isEmpty }
 

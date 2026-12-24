@@ -85,3 +85,6 @@ print("PASS: all live-trip navigation destinations receive the same required Tri
 visa_formats = catalog["strings"]["trip_planner.checklist.visa_items_format"]["localizations"]
 assert all("%s" not in locale["stringUnit"]["value"] for locale in visa_formats.values())
 print("PASS: checklist visa count formats do not interpret Swift strings as C pointers.")
+
+assert "let onOpen: @MainActor (UUID) async -> Bool" in planner
+print("PASS: notification sheet async callback is explicitly actor-isolated for older SwiftUI runtimes.")
