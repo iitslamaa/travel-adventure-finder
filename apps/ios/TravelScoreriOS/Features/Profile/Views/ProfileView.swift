@@ -311,15 +311,6 @@ struct ProfileView: View {
                         "bucket=\(profileVM.viewedBucketListCountries.count) languages=\(profileVM.profile?.languages.count ?? 0)"
                     )
                 }
-                .refreshable {
-                    SocialFeedDebug.log(
-                        "profile.view.refresh.start user=\(userId.uuidString) \(renderGateDebugSummary)"
-                    )
-                    await profileVM.reloadProfile()
-                    SocialFeedDebug.log(
-                        "profile.view.refresh.end user=\(userId.uuidString) \(renderGateDebugSummary)"
-                    )
-                }
                 .background(Color.clear)
                 .sheet(isPresented: $showFriendsDrawer) {
                     FriendsSection(
@@ -472,36 +463,10 @@ struct ProfileView: View {
             )
             clearProfileNavigationLoadingIfReady(reason: "appear")
 
-            SocialFeedDebug.log(
-                "profile.view.load.task.schedule user=\(userId.uuidString) elapsed=\(SocialFeedDebug.duration(since: appearStart)) " +
-                "\(renderGateDebugSummary)"
-            )
-            Task {
-                let loadStartTime = Date()
-                SocialFeedDebug.log(
-                    "profile.view.load.task.enter user=\(userId.uuidString) " +
-                    "elapsed=\(SocialFeedDebug.duration(since: appearStart)) \(renderGateDebugSummary)"
-                )
-                await Task.yield()
-                SocialFeedDebug.log(
-                    "profile.view.load.task.after_yield user=\(userId.uuidString) " +
-                    "elapsed=\(SocialFeedDebug.duration(since: appearStart)) \(renderGateDebugSummary)"
-                )
-                SocialFeedDebug.log(
-                    "profile.view.load.task.start user=\(userId.uuidString) " +
-                    "vm_profile=\(logField(profileVM.profile?.id.uuidString)) " +
-                    "relationship_loading=\(profileVM.isRelationshipLoading) has_loaded_core=\(profileVM.hasLoadedCoreData) " +
-                    "elapsed=\(SocialFeedDebug.duration(since: appearStart))"
-                )
-                await profileVM.loadIfNeeded()
-                SocialFeedDebug.log(
-                    "profile.view.load.task.end user=\(userId.uuidString) vm_profile=\(logField(profileVM.profile?.id.uuidString)) " +
-                    "ready=\(isReadyToRenderProfile) is_loading=\(profileVM.isLoading) " +
-                    "relationship_loading=\(profileVM.isRelationshipLoading) " +
-                    "duration=\(SocialFeedDebug.duration(since: loadStartTime)) elapsed=\(SocialFeedDebug.duration(since: appearStart))"
-                )
-                clearProfileNavigationLoadingIfReady(reason: "load_task_end")
-            }
+        }
+        .pageRefresh(scope: userId.uuidString) {
+            await profileVM.reloadProfile()
+            clearProfileNavigationLoadingIfReady(reason: "refresh_complete")
         })
     }
 

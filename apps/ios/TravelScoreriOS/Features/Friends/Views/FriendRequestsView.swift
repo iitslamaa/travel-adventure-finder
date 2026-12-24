@@ -93,9 +93,10 @@ struct FriendRequestsView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .task {
+        .pageRefresh {
             let startedAt = Date()
-            await vm.loadData()
+            await vm.loadData(forceRefresh: true)
+            await vm.searchUsers()
             FriendRequestsScreenDebugLog.message(
                 "Initial task finished incoming=\(vm.incomingRequests.count) outgoing=\(vm.outgoingRequests.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
             )
@@ -153,10 +154,6 @@ struct FriendRequestsView: View {
                 .padding(.bottom, floatingTabBarInset + 76)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .refreshable {
-                await vm.loadData(forceRefresh: true)
-                await vm.searchUsers()
-            }
         }
         .padding(.top, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

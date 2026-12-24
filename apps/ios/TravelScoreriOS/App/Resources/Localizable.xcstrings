@@ -6374,6 +6374,208 @@
         }
       }
     },
+    "common.refresh" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحديث"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualitza"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obnovit"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opdater"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisieren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ανανέωση"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizar"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Päivitä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiser"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "רענון"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "रीफ़्रेश करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osvježi"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frissítés"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segarkan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새로 고침"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muat semula"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppdater"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vernieuwen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odśwież"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizar"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reîmprospătează"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновить"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obnoviť"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uppdatera"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รีเฟรช"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yenile"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оновити"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Làm mới"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新整理"
+          }
+        }
+      }
+    },
     "common.retry" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -170236,13 +170438,13 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d عنصر التأشيرة%s"
+            "value" : "%d عنصر التأشيرة%@"
           }
         },
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d element de visat%s"
+            "value" : "%d element de visat%@"
           }
         },
         "cs" : {
@@ -170254,13 +170456,13 @@
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d visumartikel%s"
+            "value" : "%d visumartikel%@"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d Visum-Eintrag%s"
+            "value" : "%d Visum-Eintrag%@"
           }
         },
         "el" : {
@@ -170272,37 +170474,37 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d visa item%s"
+            "value" : "%d visa item%@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d artículo de visa%s"
+            "value" : "%d artículo de visa%@"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d viisumikohde%s"
+            "value" : "%d viisumikohde%@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d élément de visa%s"
+            "value" : "%d élément de visa%@"
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "פריט ויזה %d%s"
+            "value" : "פריט ויזה %d%@"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d वीज़ा आइटम%s"
+            "value" : "%d वीज़ा आइटम%@"
           }
         },
         "hr" : {
@@ -170314,7 +170516,7 @@
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d vízumtétel%s"
+            "value" : "%d vízumtétel%@"
           }
         },
         "id" : {
@@ -170332,7 +170534,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d ビザ項目%s"
+            "value" : "%d ビザ項目%@"
           }
         },
         "ko" : {
@@ -170356,7 +170558,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d visumitem%s"
+            "value" : "%d visumitem%@"
           }
         },
         "pl" : {
@@ -170368,7 +170570,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d item%s de visto"
+            "value" : "%d item%@ de visto"
           }
         },
         "ro" : {
@@ -170392,7 +170594,7 @@
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d visa objekt%s"
+            "value" : "%d visa objekt%@"
           }
         },
         "th" : {

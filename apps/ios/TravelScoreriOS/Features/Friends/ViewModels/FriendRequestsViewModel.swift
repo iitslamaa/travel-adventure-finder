@@ -80,9 +80,9 @@ final class FriendRequestsViewModel: ObservableObject {
         defer { isLoading = false }
 
         do {
-            async let incomingTask = friendService.fetchIncomingRequests(for: myUserId)
+            async let incomingTask = friendService.fetchIncomingRequests(for: myUserId, forceRefresh: forceRefresh)
             async let outgoingTask = friendService.fetchOutgoingRequests(for: myUserId)
-            async let friendsTask = friendService.fetchFriends(for: myUserId)
+            async let friendsTask = friendService.fetchFriends(for: myUserId, forceRefresh: forceRefresh)
 
             incomingRequests = try await incomingTask
             outgoingRequests = try await outgoingTask
@@ -97,11 +97,7 @@ final class FriendRequestsViewModel: ObservableObject {
             }
 
             errorMessage = error.localizedDescription
-            if forceRefresh || incomingRequests.isEmpty {
-                incomingRequests = []
-                outgoingRequests = []
-                friends = []
-            }
+            // Preserve the last successful lists while offline.
         }
     }
 

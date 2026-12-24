@@ -199,7 +199,7 @@ final class SharedTripInboxStore: ObservableObject {
         )
 
         do {
-            let trips = try await syncService.fetchTrips(userId: userId)
+            let trips = try await syncService.fetchTrips(userId: userId, policy: .networkOnly)
             guard supabase.currentUserId == userId else { return }
             applyPrefetchedTrips(trips, for: userId)
             await refreshExpenseInbox()
@@ -208,7 +208,6 @@ final class SharedTripInboxStore: ObservableObject {
                 "duration=\(TripPlannerDebugLog.durationText(since: start)) fetched=\(trips.count) pending=\(notifications.count)"
             )
         } catch {
-            notifications = []
             TripPlannerDebugLog.probe(
                 "SharedTripInbox.refresh.failed",
                 "duration=\(TripPlannerDebugLog.durationText(since: start)) error=\(String(describing: error))"
@@ -2620,6 +2619,8 @@ final class TripPlannerStore: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var hasRequestedInitialRefresh = false
     private var hasLoadedLocalTrips = false
+    private var localMutationRevision = 0
+    private var pendingDeletes = Set<UUID>()
 
     init() {
         let initStart = Date().timeIntervalSinceReferenceDate
@@ -2633,6 +2634,7 @@ final class TripPlannerStore: ObservableObject {
     }
 
     func add(_ trip: TripPlannerTrip) {
+        localMutationRevision += 1
         let syncedTrip = trip.preparedForSync(currentUserId: supabase.currentUserId)
         trips.insert(syncedTrip, at: 0)
         persistLocal()
@@ -2643,6 +2645,7 @@ final class TripPlannerStore: ObservableObject {
     }
 
     func upsert(_ trip: TripPlannerTrip) {
+        localMutationRevision += 1
         let syncedTrip = trip.preparedForSync(currentUserId: supabase.currentUserId)
         let previousTrip = trips.first(where: { $0.id == syncedTrip.id })
 
@@ -2676,6 +2679,8 @@ final class TripPlannerStore: ObservableObject {
     }
 
     func delete(id: UUID, scope: DeleteScope) {
+        localMutationRevision += 1
+        pendingDeletes.insert(id)
         let removedTrip = trips.first(where: { $0.id == id })
         trips.removeAll { $0.id == id }
         persistLocal()
@@ -2716,6 +2721,8 @@ final class TripPlannerStore: ObservableObject {
     private func handleAuthStateChange() async {
         let start = Date().timeIntervalSinceReferenceDate
         TripPlannerDebugLog.probe("TripPlannerStore.auth_change.start")
+        localMutationRevision += 1
+        pendingDeletes.removeAll()
         loadLocalIfNeeded(force: true)
         hasRequestedInitialRefresh = false
         await refreshFromRemoteIfNeeded(migrateLocalTrips: true)
@@ -2827,16 +2834,20 @@ final class TripPlannerStore: ObservableObject {
         }
 
         let localTrips = trips
+        let revision = localMutationRevision
         TripPlannerDebugLog.message(
             "Refreshing remote trips for \(TripPlannerDebugLog.userLabel(userId)); local count=\(localTrips.count), migrateLocal=\(migrateLocalTrips)"
         )
 
         do {
-            let remoteTrips = try await syncService.fetchTrips(userId: userId)
+            let remoteTrips = try await syncService.fetchTrips(userId: userId, policy: .networkOnly)
+            // Never apply a response over a save/delete or account switch that
+            // happened during the network request; the write triggers a refresh.
+            guard supabase.currentUserId == userId, revision == localMutationRevision else { return }
             try await applyRemoteTrips(
                 remoteTrips,
                 for: userId,
-                localTrips: localTrips,
+                localTrips: trips,
                 migrateLocalTrips: migrateLocalTrips
             )
         } catch {
@@ -2862,7 +2873,10 @@ final class TripPlannerStore: ObservableObject {
             "TripPlannerStore.applyRemoteTrips.start",
             "local{\(TripPlannerDebugLog.tripsSummary(localTrips))} remote{\(TripPlannerDebugLog.tripsSummary(remoteTrips))} migrateLocal=\(migrateLocalTrips)"
         )
+        guard supabase.currentUserId == userId else { return }
+        let revision = localMutationRevision
         let mergedTrips = mergedTrips(local: localTrips, remote: remoteTrips)
+            .filter { !pendingDeletes.contains($0.id) }
         TripPlannerDebugLog.probe(
             "TripPlannerStore.applyRemoteTrips.merged",
             "\(TripPlannerDebugLog.tripsSummary(mergedTrips)) duration=\(TripPlannerDebugLog.durationText(since: applyStart))"
@@ -2888,7 +2902,8 @@ final class TripPlannerStore: ObservableObject {
             }
         }
 
-        trips = mergedTrips
+        guard supabase.currentUserId == userId, revision == localMutationRevision else { return }
+        if trips != mergedTrips { trips = mergedTrips }
         TripPlannerDebugLog.probe("TripPlannerStore.applyRemoteTrips.assign", TripPlannerDebugLog.tripsSummary(trips))
         persistLocal()
         TripPlannerDebugLog.message(
@@ -2928,7 +2943,8 @@ final class TripPlannerStore: ObservableObject {
             )
 
             let remoteTrips = try await syncService.fetchTrips(userId: userId)
-            trips = mergedTrips(local: trips, remote: remoteTrips)
+            guard supabase.currentUserId == userId else { return }
+            trips = mergedTrips(local: trips, remote: remoteTrips).filter { !pendingDeletes.contains($0.id) }
             persistLocal()
             NotificationCenter.default.post(name: .sharedTripsUpdated, object: nil)
             TripPlannerDebugLog.message(
@@ -2968,8 +2984,12 @@ final class TripPlannerStore: ObservableObject {
                     "Removed trip \(TripPlannerDebugLog.tripLabel(previousTrip)) for current user only"
                 )
             }
+            guard supabase.currentUserId == userId else { return }
+            pendingDeletes.remove(id)
             NotificationCenter.default.post(name: .sharedTripsUpdated, object: nil)
         } catch {
+            // Keep the locally deleted item hidden; a failed write must not
+            // resurrect it during a background read.
         }
     }
 }
@@ -3406,7 +3426,7 @@ private extension TripPlannerTrip {
         }
     }
 
-    private func plannerExpenseParticipants(preferredCurrentUser: TripPlannerFriendSnapshot?) -> [TripPlannerFriendSnapshot] {
+    func plannerExpenseParticipants(preferredCurrentUser: TripPlannerFriendSnapshot?) -> [TripPlannerFriendSnapshot] {
         var ordered: [TripPlannerFriendSnapshot] = []
         var seen = Set<UUID>()
 
@@ -3664,10 +3684,7 @@ extension TripPlannerStore {
     func loadInitialTripsIfNeeded() async {
         let start = Date().timeIntervalSinceReferenceDate
         guard !hasRequestedInitialRefresh else {
-            TripPlannerDebugLog.probe(
-                "TripPlannerStore.loadInitialTripsIfNeeded.skipped",
-                "duration=\(TripPlannerDebugLog.durationText(since: start))"
-            )
+            await refresh()
             return
         }
 
@@ -4130,36 +4147,7 @@ struct TripPlannerView: View {
                     .padding(.bottom, 32)
                 }
                 .scrollIndicators(.hidden)
-                .refreshable {
-                    let refreshStart = Date().timeIntervalSinceReferenceDate
-                    TripPlannerDebugLog.probe(
-                        "TripPlannerView.refreshable.start",
-                        "trips=\(store.trips.count) pendingInbox=\(sharedTripInbox.notifications.count)"
-                    )
-                    Task {
-                        await loadCurrentUserSnapshot()
-                    }
 
-                    if let userId = sessionManager.userId {
-                        do {
-                            let remoteTrips = try await syncService.fetchTrips(userId: userId, policy: .networkOnly)
-                            await store.refresh(using: remoteTrips, userId: userId)
-                            sharedTripInbox.refresh(using: remoteTrips, userId: userId)
-                        } catch {
-                            async let tripRefresh: Void = store.refresh()
-                            async let inboxRefresh: Void = sharedTripInbox.refresh()
-                            _ = await (tripRefresh, inboxRefresh)
-                        }
-                    } else {
-                        await store.refresh()
-                    }
-
-                    await preloadTripOwnerProfiles()
-                    TripPlannerDebugLog.probe(
-                        "TripPlannerView.refreshable.end",
-                        "duration=\(TripPlannerDebugLog.durationText(since: refreshStart)) trips=\(store.trips.count) pendingInbox=\(sharedTripInbox.notifications.count)"
-                    )
-                }
             }
         }
         .navigationTitle("")
@@ -4274,31 +4262,14 @@ struct TripPlannerView: View {
         } message: { choice in
             Text(choice.confirmationMessage)
         }
-        .task(id: sessionManager.userId) {
-            guard !hasPreparedUser || preparedUserId != sessionManager.userId else { return }
+        .pageRefresh(scope: sessionManager.userId?.uuidString ?? "guest") {
             hasPreparedUser = true
-            let loadStart = Date().timeIntervalSinceReferenceDate
             preparedUserId = sessionManager.userId
-            TripPlannerDebugLog.probe(
-                "TripPlannerView.task.enter",
-                "user=\(TripPlannerDebugLog.userLabel(sessionManager.userId))"
-            )
-            TripPlannerDebugLog.message(
-                "Planner screen task started trips=\(store.trips.count) pendingInbox=\(sharedTripInbox.notifications.count)"
-            )
-            TripPlannerDebugLog.probe(
-                "TripPlannerView.task.before_initial_load",
-                "duration=\(TripPlannerDebugLog.durationText(since: loadStart)) trips=\(store.trips.count)"
-            )
-            async let tripRefresh: Void = store.loadInitialTripsIfNeeded()
-            Task {
-                await loadCurrentUserSnapshot()
-            }
-            await tripRefresh
-
-            TripPlannerDebugLog.message(
-                "Planner screen task finished duration=\(TripPlannerDebugLog.durationText(since: loadStart)) trips=\(store.trips.count)"
-            )
+            async let trips: Void = store.loadInitialTripsIfNeeded()
+            async let snapshot: Void = loadCurrentUserSnapshot()
+            async let inbox: Void = sharedTripInbox.refresh()
+            _ = await (trips, snapshot, inbox)
+            await preloadTripOwnerProfiles()
         }
         .task(id: ownerPreloadKey) {
             guard preparedUserId == sessionManager.userId else { return }
@@ -4577,6 +4548,7 @@ struct TripPlannerView: View {
     @ViewBuilder
     private func tripDetailDestination(for trip: TripPlannerTrip) -> some View {
         TripPlannerDetailView(
+            tripStore: store,
             trip: trip,
             onSave: { updatedTrip in
                 store.upsert(updatedTrip)
@@ -5173,7 +5145,7 @@ private struct TripPlannerComposerView: View {
         } message: {
             Text(calendarError ?? "")
         }
-        .task {
+        .pageRefresh {
             await loadData()
         }
         .onChange(of: selectedFriendIds) { _, _ in
@@ -5212,14 +5184,14 @@ private struct TripPlannerComposerView: View {
         bucketCountryIds = bucketListStore.ids
 
         let userId = sessionManager.userId
-        async let freshCountriesTask = CountryAPI.refreshCountriesIfNeeded(minInterval: 60)
+        async let freshCountriesTask = CountryAPI.refreshCountriesIfNeeded(minInterval: 0)
         async let fetchedBucketIdsTask: Set<String>? = {
             guard let userId else { return nil }
             return try? await profileService.fetchBucketListCountries(userId: userId)
         }()
         async let fetchedFriendsTask: [Profile]? = {
             guard let userId else { return nil }
-            return try? await friendService.fetchFriends(for: userId)
+            return try? await friendService.fetchFriends(for: userId, forceRefresh: true)
         }()
 
         if userId != nil {
@@ -5457,6 +5429,7 @@ private final class TripPlannerPackingCommitAction {
 }
 
 private struct TripPlannerDetailView: View {
+    @ObservedObject var tripStore: TripPlannerStore
     @EnvironmentObject private var sessionManager: SessionManager
     @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
 
@@ -5486,11 +5459,13 @@ private struct TripPlannerDetailView: View {
     private let scoreWeightsStore = ScoreWeightsStore()
 
     init(
+        tripStore: TripPlannerStore,
         trip: TripPlannerTrip,
         onSave: @escaping (TripPlannerTrip) -> Void,
         onDelete: @escaping (TripPlannerDeleteChoice) -> Void,
         onAddToCalendar: @escaping (TripPlannerTrip) -> Void
     ) {
+        self.tripStore = tripStore
         let profileService = ProfileService(supabase: SupabaseManager.shared)
         let currentUserSnapshot = Self.seededCurrentUserSnapshot(profileService: profileService)
 
@@ -5802,6 +5777,7 @@ private struct TripPlannerDetailView: View {
 
         NavigationLink {
             TripPlannerExpensesEditorView(
+                tripStore: tripStore,
                 trip: displayedTrip,
                 participants: displayedTravelers,
                 currencyCode: effectivePlannerCurrencyCode,
@@ -5825,6 +5801,9 @@ private struct TripPlannerDetailView: View {
     private var statsSectionLink: some View {
         NavigationLink {
             TripPlannerTripScoreBreakdownView(
+                tripStore: tripStore,
+                tripID: trip.id,
+                passportPreferences: currentPassportPreferences,
                 countries: displayedCountries,
                 startDate: trip.startDate,
                 endDate: trip.endDate,
@@ -5980,15 +5959,19 @@ private struct TripPlannerDetailView: View {
         } message: { choice in
             Text(choice.confirmationMessage)
         }
-        .task(id: tripContentRefreshKey) {
+        .pageRefresh(scope: trip.id.uuidString) {
+            await tripStore.refresh()
+            adoptLatestTrip(from: tripStore.trips)
             await loadTravelerProfiles()
             await loadCountryStats()
             await loadGroupLanguageScores()
             loadPassportPreferencesInBackground()
         }
+        .onReceive(tripStore.$trips) { adoptLatestTrip(from: $0) }
         .navigationDestination(isPresented: $isShowingChecklistEditor) {
             if let presentation = checklistPresentation {
                 TripPlannerChecklistEditorView(
+                    tripStore: tripStore,
                     trip: presentation.trip,
                     actorId: presentation.actorId,
                     actorName: presentation.actorName,
@@ -6001,6 +5984,12 @@ private struct TripPlannerDetailView: View {
         .navigationDestination(item: $selectedCountryForDetail) { country in
             CountryDetailView(country: country)
         }
+    }
+
+    private func adoptLatestTrip(from trips: [TripPlannerTrip]) {
+        guard let latest = trips.first(where: { $0.id == trip.id }), latest != trip else { return }
+        trip = latest
+        ownerSnapshot = latest.effectiveOwnerSnapshot
     }
 
     private func openChecklistEditor() {
@@ -6243,7 +6232,7 @@ private struct TripPlannerDetailView: View {
     private func loadCountryStats() async {
         var countries = CountryAPI.loadCachedCountries() ?? []
 
-        if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 60), !fresh.isEmpty {
+        if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0), !fresh.isEmpty {
             countries = fresh
         }
 
@@ -6657,7 +6646,7 @@ private struct TripPlannerFriendsEditorView: View {
             .foregroundStyle(.black)
             .font(.system(size: 17, weight: .semibold))
         }
-        .task {
+        .pageRefresh {
             await loadFriends()
         }
         .onChange(of: usernameSearch.query) { _, _ in
@@ -6678,7 +6667,7 @@ private struct TripPlannerFriendsEditorView: View {
         }
 
         do {
-            async let fetchedFriendsTask = friendService.fetchFriends(for: userId)
+            async let fetchedFriendsTask = friendService.fetchFriends(for: userId, forceRefresh: true)
             async let existingParticipantsTask = fetchProfiles(for: trip.friendIds)
             let fetchedFriends = try await fetchedFriendsTask
             let existingParticipants = try await existingParticipantsTask
@@ -8230,7 +8219,7 @@ private struct TripPlannerCountriesEditorView: View {
             .foregroundStyle(.black)
             .font(.system(size: 17, weight: .semibold))
         }
-        .task {
+        .pageRefresh {
             await loadCountries()
         }
     }
@@ -8243,7 +8232,7 @@ private struct TripPlannerCountriesEditorView: View {
 
         await loadSharedBucketCountries()
 
-        if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 60), !fresh.isEmpty {
+        if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0), !fresh.isEmpty {
             countries = fresh
         }
 
@@ -8971,9 +8960,10 @@ private struct TripPlannerRideAppIcon: View {
 }
 
 private struct TripPlannerChecklistEditorView: View {
+    @ObservedObject var tripStore: TripPlannerStore
     @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
 
-    let trip: TripPlannerTrip
+    @State private var trip: TripPlannerTrip
     let actorId: UUID?
     let actorName: String
     let countries: [Country]
@@ -8998,6 +8988,7 @@ private struct TripPlannerChecklistEditorView: View {
     @State private var showSaveSuccess = false
 
     init(
+        tripStore: TripPlannerStore,
         trip: TripPlannerTrip,
         actorId: UUID?,
         actorName: String,
@@ -9005,7 +8996,8 @@ private struct TripPlannerChecklistEditorView: View {
         groupVisaNeeds: [TripPlannerTravelerVisaNeed],
         saveAction: TripPlannerTripSaveAction
     ) {
-        self.trip = trip
+        self.tripStore = tripStore
+        _trip = State(initialValue: trip)
         self.actorId = actorId
         self.actorName = actorName
         self.countries = countries
@@ -9465,6 +9457,11 @@ private struct TripPlannerChecklistEditorView: View {
             guard selectedDayPlanID == nil else { return }
             selectedDayPlanID = dayPlans.first?.id
         }
+        .pageRefresh(scope: trip.id.uuidString) {
+            await tripStore.refresh()
+            adoptLatestChecklist()
+        }
+        .onReceive(tripStore.$trips) { adoptLatestChecklist(from: $0) }
         .onChange(of: monthsToDisplay) { _, months in
             guard let firstMonth = months.first else { return }
             if !months.contains(selectedMonthPage) {
@@ -10030,8 +10027,25 @@ private struct TripPlannerChecklistEditorView: View {
         item.category != .visa
     }
 
+    private func adoptLatestChecklist(from trips: [TripPlannerTrip]? = nil) {
+        guard !hasUnsavedChanges, !isShowingPackingList,
+              let latest = (trips ?? tripStore.trips).first(where: { $0.id == trip.id }),
+              latest != trip else { return }
+        trip = latest
+        overallItems = TripPlannerChecklistBuilder.syncedOverallChecklistItems(
+            existingItems: latest.overallChecklistItems, countries: countries, groupVisaNeeds: groupVisaNeeds
+        )
+        dayPlans = Self.sanitizedChecklistItemIDs(in: TripPlannerDayPlanBuilder.syncedDayPlans(
+            existingPlans: latest.dayPlans, startDate: latest.startDate, endDate: latest.endDate,
+            countries: zip(latest.countryIds, latest.countryNames).map { ($0, $1) }
+        ))
+        packingProgressEntries = latest.packingProgressEntries
+        lastSavedSnapshot = currentDraftSnapshot
+    }
+
     private func persistChecklist() {
         let snapshot = currentDraftSnapshot
+        let trip = tripStore.trips.first(where: { $0.id == self.trip.id }) ?? self.trip
 
         saveAction.handler(
             TripPlannerTrip(
@@ -11095,10 +11109,11 @@ private struct TripPlannerExpensesSection: View {
 }
 
 private struct TripPlannerExpensesEditorView: View {
+    @ObservedObject var tripStore: TripPlannerStore
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
 
-    let trip: TripPlannerTrip
+    @State private var trip: TripPlannerTrip
     let participants: [TripPlannerFriendSnapshot]
     let initialCurrencyCode: String
     private var currencyCode: String {
@@ -11116,12 +11131,14 @@ private struct TripPlannerExpensesEditorView: View {
     @State private var showsExpenseExportError = false
 
     init(
+        tripStore: TripPlannerStore,
         trip: TripPlannerTrip,
         participants: [TripPlannerFriendSnapshot],
         currencyCode: String,
         onSave: @escaping (TripPlannerTrip) -> Void
     ) {
-        self.trip = trip
+        self.tripStore = tripStore
+        _trip = State(initialValue: trip)
         self.participants = participants
         self.initialCurrencyCode = currencyCode
         self.onSave = onSave
@@ -11132,7 +11149,12 @@ private struct TripPlannerExpensesEditorView: View {
     }
 
     private var expenseParticipants: [TripPlannerExpenseParticipant] {
-        participants.map(TripPlannerExpenseParticipant.init(friend:))
+        let live = trip.plannerExpenseParticipants(preferredCurrentUser: participants.first {
+            $0.id == SupabaseManager.shared.currentUserId
+        })
+        let resolved = Dictionary(participants.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return (live.isEmpty ? participants : live.map { resolved[$0.id] ?? $0 })
+            .map(TripPlannerExpenseParticipant.init(friend:))
     }
 
     private var balances: [TripPlannerExpenseBalance] {
@@ -11388,6 +11410,18 @@ private struct TripPlannerExpensesEditorView: View {
         .onAppear {
             logCurrencyContext("appear")
         }
+        .pageRefresh(scope: trip.id.uuidString) {
+            await tripStore.refresh()
+            adoptLatestExpenses()
+            await currencyPreferenceStore.refreshRatesIfNeeded()
+        }
+        .onReceive(tripStore.$trips) { adoptLatestExpenses(from: $0) }
+        .onChange(of: composerPresentation != nil) { _, editing in
+            if !editing { adoptLatestExpenses() }
+        }
+        .onChange(of: selectedBalance != nil) { _, editing in
+            if !editing { adoptLatestExpenses() }
+        }
         .tripPlannerNavigationChrome(showsBackButton: composerPresentation == nil) {
             if composerPresentation == nil {
                 Button {
@@ -11479,10 +11513,28 @@ private struct TripPlannerExpensesEditorView: View {
         )
     }
 
+    private func latestExpenseTrip(from trips: [TripPlannerTrip]? = nil) -> TripPlannerTrip {
+        ((trips ?? tripStore.trips).first(where: { $0.id == trip.id }) ?? trip)
+            .normalizedForPersistence(currentUser: nil)
+    }
+
+    private func adoptLatestExpenses(from trips: [TripPlannerTrip]? = nil) {
+        // Do not replace any live amount, settlement, or deletion draft.
+        guard composerPresentation == nil, selectedBalance == nil else { return }
+        let latest = latestExpenseTrip(from: trips)
+        guard latest != trip else { return }
+        trip = latest
+        expenses = Self.sortedExpenses(latest.expenses)
+    }
+
     private func persistExpenses() {
-        let sortedExpenses = Self.sortedExpenses(expenses)
-        let tripWithChecklistUpdates = trip.applyingExpenseEditsToLinkedChecklistItems(sortedExpenses)
+        let latest = latestExpenseTrip()
+        let merged = TripPlannerRefreshMerge.expenses(
+            baseline: trip.expenses, edited: expenses, latest: latest.expenses
+        )
+        let tripWithChecklistUpdates = latest.applyingExpenseEditsToLinkedChecklistItems(merged)
         let normalizedTrip = tripWithChecklistUpdates.normalizedForPersistence(currentUser: nil)
+        trip = normalizedTrip
         expenses = Self.sortedExpenses(normalizedTrip.expenses)
         onSave(normalizedTrip)
     }
@@ -11494,6 +11546,20 @@ private struct TripPlannerExpensesEditorView: View {
             }
             return lhs.date > rhs.date
         }
+    }
+}
+
+enum TripPlannerRefreshMerge {
+    /// Apply only edits made against the editor's baseline to the newest trip.
+    /// Unchanged rows retain server updates, including new expenses from others.
+    static func expenses<T: Identifiable & Equatable>(baseline: [T], edited: [T], latest: [T]) -> [T] {
+        let old = Dictionary(baseline.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let changed = Dictionary(edited.filter { old[$0.id] != $0 }.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let editedIDs = Set(edited.map(\.id))
+        let deleted = Set(old.keys).subtracting(editedIDs)
+        let latestIDs = Set(latest.map(\.id))
+        return latest.filter { !deleted.contains($0.id) }.map { changed[$0.id] ?? $0 }
+            + edited.filter { changed[$0.id] != nil && !latestIDs.contains($0.id) }
     }
 }
 
@@ -13727,7 +13793,12 @@ private struct TripPlannerStatsPreviewSection: View {
 }
 
 private struct TripPlannerTripScoreBreakdownView: View {
+    @ObservedObject var tripStore: TripPlannerStore
+    let tripID: UUID
+    let passportPreferences: PassportPreferences
     let countries: [Country]
+    @State private var freshCountries: [Country]?
+    private var liveTrip: TripPlannerTrip? { tripStore.trips.first { $0.id == tripID } }
     let startDate: Date?
     let endDate: Date?
     let tripDayPlans: [TripPlannerDayPlan]
@@ -13758,10 +13829,10 @@ private struct TripPlannerTripScoreBreakdownView: View {
                         }
 
                             TripPlannerStatsSection(
-                                countries: countries,
-                                startDate: startDate,
-                                endDate: endDate,
-                                tripDayPlans: tripDayPlans,
+                                countries: freshCountries ?? countries,
+                                startDate: liveTrip == nil ? startDate : liveTrip?.startDate,
+                                endDate: liveTrip == nil ? endDate : liveTrip?.endDate,
+                                tripDayPlans: liveTrip?.dayPlans ?? tripDayPlans,
                                 weights: weights,
                                 preferredMonth: preferredMonth,
                                 isGroupTrip: isGroupTrip,
@@ -13777,6 +13848,21 @@ private struct TripPlannerTripScoreBreakdownView: View {
                     .padding(.bottom, 32)
                 }
                 .scrollIndicators(.hidden)
+            }
+        }
+        .pageRefresh(scope: tripID.uuidString) {
+            await tripStore.refresh()
+            if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0) {
+                let ids = liveTrip?.countryIds ?? countries.map(\.id)
+                // Preserve passport-specific visa context already resolved in the detail.
+                let selected = ids.compactMap { id in
+                    fresh.first(where: { $0.id == id }) ?? countries.first(where: { $0.id == id })
+                }
+                freshCountries = await VisaRequirementsStore.shared.hydrate(
+                    countries: selected,
+                    passportCountryCodes: passportPreferences.nationalityCountryCodes,
+                    fallbackPassportCountryCode: passportPreferences.effectivePassportCountryCode
+                )
             }
         }
         .navigationTitle("")
@@ -15559,7 +15645,9 @@ private struct TripPlannerNotificationCenterView: View {
     @EnvironmentObject private var inbox: SharedTripInboxStore
     @State private var openingTrip = false
     @State private var showsOpenError = false
-    let onOpen: (UUID) async -> Bool
+    // Explicit actor isolation avoids reflecting Swift 6.2 nonisolated async
+    // function metadata on older SwiftUI runtimes (e.g. iOS 17.5).
+    let onOpen: @MainActor (UUID) async -> Bool
 
     private var isEmpty: Bool { inbox.notifications.isEmpty && inbox.expenseNotifications.isEmpty }
 
@@ -15657,8 +15745,7 @@ private struct TripPlannerNotificationCenterView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .task { await inbox.refreshExpenseInbox() }
-            .refreshable { await inbox.refresh() }
+            .pageRefresh { await inbox.refresh() }
             .alert("Couldn’t open trip", isPresented: $showsOpenError) {
                 Button("OK", role: .cancel) { }
             } message: {

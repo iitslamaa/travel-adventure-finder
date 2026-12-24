@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F82612240000000000000001 /* PageRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82612240000000000000002 /* PageRefresh.swift */; };
         F82612220000000000000003 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82612220000000000000001; };
         F82612220000000000000004 /* ExpenseNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = F82612220000000000000002; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1700C6822F5120D300906A35 /* DiscoveryControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1700C6812F5120D300906A35 /* DiscoveryControlsView.swift */; };
@@ -174,6 +175,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F82612240000000000000002 /* PageRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageRefresh.swift; sourceTree = "<group>"; };
         F82612220000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpenseNotificationService/NotificationService.swift; sourceTree = SOURCE_ROOT; };
         F82612220000000000000002 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ExpenseNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 
@@ -916,6 +918,7 @@
 			isa = PBXGroup;
 			children = (
 				17C1D3322F58F88800FD768B /* Theme.swift */,
+				F82612240000000000000002 /* PageRefresh.swift */,
 				1758A78B2F5811BD00F7AC02 /* ScrapbookThemeContainer.swift */,
 				1758A7852F58080A00F7AC02 /* Preview */,
 				1758A7832F5807F200F7AC02 /* Components */,
@@ -1216,6 +1219,7 @@
 				170C212D2F4790E00090BA78 /* CountryTextHelpers.swift in Sources */,
 				170C21302F4790E00090BA78 /* CountryVisaCard.swift in Sources */,
 				17C1D3332F58F88A00FD768B /* Theme.swift in Sources */,
+				F82612240000000000000001 /* PageRefresh.swift in Sources */,
 				171EC56F2F53590600FCB4AB /* GeoJsonLoader.swift in Sources */,
 				170C21312F4790E00090BA78 /* CountryVisaHelpers.swift in Sources */,
 				1776C9652F50FD6F00AFC488 /* AppLanguage.swift in Sources */,

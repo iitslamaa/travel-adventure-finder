@@ -28,7 +28,7 @@ extension ProfileViewModel {
             SocialFeedDebug.log(
                 "profile.vm.pending_requests.error user=\(userId.uuidString) duration=\(SocialFeedDebug.duration(since: startedAt)) error=\(SocialFeedDebug.describe(error))"
             )
-            pendingRequestCount = 0
+            // Keep the previous count on a failed revalidation.
         }
     }
 

@@ -8,6 +8,15 @@ import SwiftUI
 struct DiscoveryMapView: View {
     
     let countries: [Country]
+    @EnvironmentObject private var weightsStore: ScoreWeightsStore
+    @EnvironmentObject private var traveledStore: TraveledStore
+    @State private var freshCountries: [Country]?
+    private var displayedCountries: [Country] {
+        guard let freshCountries else { return countries }
+        return freshCountries
+            .filter { !weightsStore.excludeVisitedCountries || !traveledStore.ids.contains($0.id) }
+            .map { $0.applyingOverallScore(using: weightsStore.weights, selectedMonth: weightsStore.selectedMonth) }
+    }
 
     @State private var selectedCountryISO: String? = nil
     @State private var isLoadingMap: Bool = true
@@ -19,7 +28,7 @@ struct DiscoveryMapView: View {
             
             if shouldMountMap {
                 DiscoveryMapRepresentable(
-                    countries: countries,
+                    countries: displayedCountries,
                     highlightedISOs: [],
                     selectedCountryISO: $selectedCountryISO,
                     isLoading: $isLoadingMap
@@ -69,12 +78,17 @@ struct DiscoveryMapView: View {
             isLoadingMap = true
             shouldMountMap = false
         }
+        .pageRefresh(showsButton: true) {
+            if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0), !fresh.isEmpty {
+                freshCountries = fresh
+            }
+        }
         .preferredColorScheme(nil)
     }
     
     private func matchedCountry(for iso: String) -> Country? {
         let normalizedISO = iso.uppercased()
-        return countries.first { $0.iso2.uppercased() == normalizedISO }
-            ?? countries.first { $0.name == iso }
+        return displayedCountries.first { $0.iso2.uppercased() == normalizedISO }
+            ?? displayedCountries.first { $0.name == iso }
     }
 }

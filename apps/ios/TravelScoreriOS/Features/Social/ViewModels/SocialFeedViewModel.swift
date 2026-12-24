@@ -34,12 +34,13 @@ final class SocialFeedViewModel: ObservableObject {
         SocialFeedDebug.log("load.state id=\(loadId) source=\(source) isLoading=\(isLoading) hasAttemptedLoad=\(hasAttemptedLoad)")
 
         defer {
-            isLoading = false
+            if lastRequestedUserId == userId { isLoading = false }
             SocialFeedDebug.log("load.finish id=\(loadId) source=\(source) duration=\(SocialFeedDebug.duration(since: startTime)) events=\(events.count) isLoading=\(isLoading) cancelled=\(Task.isCancelled)")
         }
 
         do {
             let fetchedEvents = try await activityService.fetchRecentFriendActivity(for: userId, requestId: loadId)
+            guard lastRequestedUserId == userId, !Task.isCancelled else { return }
             let previousCount = events.count
             SocialFeedDebug.log("load.success id=\(loadId) source=\(source) fetched=\(fetchedEvents.count) previous_events=\(previousCount)")
             events = fetchedEvents
@@ -48,8 +49,8 @@ final class SocialFeedViewModel: ObservableObject {
             SocialFeedDebug.log("load.cancelled id=\(loadId) source=\(source) keeping_existing_events=\(events.count)")
         } catch {
             SocialFeedDebug.log("load.error id=\(loadId) source=\(source) error=\(SocialFeedDebug.describe(error))")
-            events = []
-            SocialFeedDebug.log("load.state_updated id=\(loadId) source=\(source) new_events=0 reason=error")
+            // A failed refresh must not erase the last successful feed.
+            SocialFeedDebug.log("load.error.kept_existing id=\(loadId)")
         }
     }
 }
