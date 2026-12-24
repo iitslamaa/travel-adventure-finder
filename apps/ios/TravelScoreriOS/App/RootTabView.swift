@@ -293,9 +293,10 @@ struct RootTabView: View {
         }
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.light, for: .navigationBar)
-        .task {
-            await Task.yield()
-            await currencyPreferenceStore.refreshRatesIfNeeded()
+        .task(id: scenePhase) {
+            if scenePhase == .active {
+                await currencyPreferenceStore.refreshDailyWhileActive()
+            }
         }
     }
     
