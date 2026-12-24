@@ -118,3 +118,22 @@ safe-area layouts. Short pages do not stretch cards to fill unused space.
   on Friends; no claim is made that the final row was reached manually.
   The source and viewport tests cover the common layout fix. No actual trip,
   membership, friend request or expense was edited in this validation.
+
+## Final visual QA follow-up
+
+- Trip Score now uses a six-cell eager grid with matched row heights and
+  descriptions that can wrap without an arbitrary three-line cutoff.
+- Visa checklist titles allow vertical wrapping for long traveler/country
+  strings. The native text field respects mixed-script reading direction;
+  no stored title or checklist completion state is changed.
+- Both final layouts were inspected on vish (iOS 17.5) and iPhone 17
+  (iOS 26.1). Score cards aligned in both rows and visa strings were fully
+  visible. The final iPhone build succeeded and ran; no app crash was
+  observed while navigating Trip Planner, New Zealand, Trip Score,
+  Planning Checklist and Visas. The language metric showed N/A on both
+  devices, independently of layout; source scoring logic was not changed.
+- Additional visual coverage included trip basics, country and traveler
+  editors, expense settlement/detail/editor, other profiles, packing,
+  app guides, settings, feedback and legal routes. This is a broad
+  representative review, not an exhaustive locale or state matrix.
+- All six Swift regression scripts rerun successfully after the final edits.

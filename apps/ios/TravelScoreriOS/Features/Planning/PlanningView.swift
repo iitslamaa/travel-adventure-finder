@@ -10725,10 +10725,14 @@ private struct TripPlannerChecklistItemEditorRow: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     if showsTitleField {
-                        TextField(titlePlaceholder, text: titleBinding)
-                        .textInputAutocapitalization(.sentences)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.black)
+                        // Visa titles contain both a traveler's name and a
+                        // country. Allow long and mixed-script titles to wrap
+                        // without losing their text or changing the stored value.
+                        TextField(titlePlaceholder, text: titleBinding, axis: item.category == .visa ? .vertical : .horizontal)
+                            .textInputAutocapitalization(.sentences)
+                            .font(.system(size: 15, weight: .bold))
+                            .multilineTextAlignment(.leading)
+                            .foregroundStyle(.black)
 
                         if let completedByName = item.completedByName,
                            item.isCompleted,
@@ -14130,17 +14134,19 @@ private struct TripPlannerStatsSection: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.black)
 
-                    LazyVGrid(
-                        columns: [
-                            GridItem(.flexible(), spacing: 10, alignment: .top),
-                            GridItem(.flexible(), spacing: 10, alignment: .top)
-                        ],
-                        spacing: 10
-                    ) {
-                        ForEach(categoryAverages) { metric in
-                            TripPlannerCategoryAverageCard(metric: metric)
+                    // The eager grid is intentionally small (six metrics).
+                    // Each row measures its tallest translated description
+                    // and gives both cards that same available height.
+                    Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 10) {
+                        ForEach(Array(stride(from: 0, to: categoryAverages.count, by: 2)), id: \.self) { index in
+                            GridRow(alignment: .top) {
+                                ForEach(Array(categoryAverages.dropFirst(index).prefix(2))) { metric in
+                                    TripPlannerCategoryAverageCard(metric: metric)
+                                }
+                            }
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(16)
                 .background(
@@ -14701,11 +14707,10 @@ private struct TripPlannerCategoryAverageCard: View {
             Text(metric.subtitle)
                 .font(.system(size: 12))
                 .foregroundStyle(.black.opacity(0.66))
-                .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 104, maxHeight: .infinity, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(Color.white.opacity(0.91))
