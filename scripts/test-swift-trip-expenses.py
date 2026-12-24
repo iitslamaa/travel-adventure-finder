@@ -45,6 +45,13 @@ let snapshot = ExchangeRateSnapshot(baseCurrencyCode: "USD", publishedAt: nil, f
 assert(close(CurrencyConversion.convert(105, from: "USD", to: "NZD", snapshot: snapshot)!, 178.5))
 assert(close(CurrencyConversion.convert(178.5, from: "NZD", to: "USD", snapshot: snapshot)!, 105))
 assert(CurrencyConversion.convert(105, from: "USD", to: "NZD", snapshot: nil) == nil)
+let unavailableDisplay = CurrencyConversion.displayFromUSD(105, to: "NZD", snapshot: nil)
+assert(unavailableDisplay.amount == 105 && unavailableDisplay.currencyCode == "USD")
+let availableDisplay = CurrencyConversion.displayFromUSD(105, to: "NZD", snapshot: snapshot)
+assert(close(availableDisplay.amount, 178.5) && availableDisplay.currencyCode == "NZD")
+let missingRate = CurrencyConversion.displayFromUSD(105, to: "JPY", snapshot: snapshot)
+assert(missingRate.amount == 105 && missingRate.currencyCode == "USD")
+
 assert(CurrencyConversion.convert(105, from: "USD", to: "USD", snapshot: nil) == 105)
 assert(CurrencyConversion.convert(105, from: "USD", to: "OMR", snapshot: snapshot) == nil)
 // Two receipts with different immutable rates remain independent after a new daily rate.

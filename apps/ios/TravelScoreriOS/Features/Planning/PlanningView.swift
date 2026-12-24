@@ -11053,12 +11053,9 @@ private struct TripPlannerExpensesPreviewSection: View {
     @ViewBuilder
     private func amountValue(_ amount: Double) -> some View {
         AppCurrencyAmountLabel(
-            amount: TripPlannerCurrencyDisplay.amountFromUSD(
-                amount,
-                currencyCode: currencyCode,
-                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
-            ),
-            currencyCode: currencyCode,
+            usdAmount: amount,
+            requestedCurrencyCode: currencyCode,
+            snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
             font: .system(size: 29, weight: .bold),
             fontSize: 29,
             color: .black,
@@ -11674,12 +11671,9 @@ private struct TripPlannerExpenseBalanceCard: View {
             Spacer()
 
             AppCurrencyAmountLabel(
-                amount: TripPlannerCurrencyDisplay.amountFromUSD(
-                    abs(balance.amount),
-                    currencyCode: currencyCode,
-                    snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
-                ),
-                currencyCode: currencyCode,
+                usdAmount: abs(balance.amount),
+                requestedCurrencyCode: currencyCode,
+                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
                 font: .system(size: 24, weight: .bold),
                 fontSize: 24,
                 color: balanceColor,
@@ -12866,12 +12860,9 @@ private struct TripPlannerExpenseCategoryBreakdownView: View {
                             .foregroundStyle(item.tintColor)
 
                         AppCurrencyAmountLabel(
-                            amount: TripPlannerCurrencyDisplay.amountFromUSD(
-                                item.amount,
-                                currencyCode: currencyCode,
-                                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
-                            ),
-                            currencyCode: currencyCode,
+                            usdAmount: item.amount,
+                            requestedCurrencyCode: currencyCode,
+                            snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
                             font: .system(size: 12, weight: .semibold),
                             fontSize: 12,
                             color: .black.opacity(0.58),
@@ -12884,12 +12875,9 @@ private struct TripPlannerExpenseCategoryBreakdownView: View {
             HStack(spacing: 4) {
                 Text("trip_planner.expenses.total_tracked")
                 AppCurrencyAmountLabel(
-                    amount: TripPlannerCurrencyDisplay.amountFromUSD(
-                        totalSpent,
-                        currencyCode: currencyCode,
-                        snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
-                    ),
-                    currencyCode: currencyCode,
+                    usdAmount: totalSpent,
+                    requestedCurrencyCode: currencyCode,
+                    snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
                     font: .system(size: 12, weight: .semibold),
                     fontSize: 12,
                     color: .black.opacity(0.56),
@@ -13588,10 +13576,10 @@ private enum TripPlannerCurrencyDisplay {
         maximumFractionDigits: Int = 2,
         minimumFractionDigits: Int = 0
     ) -> String {
-        let converted = amountFromUSD(amount, currencyCode: currencyCode, snapshot: snapshot)
+        let display = CurrencyConversion.displayFromUSD(amount, to: currencyCode, snapshot: snapshot)
         return AppCurrencyFormatter.string(
-            amount: converted,
-            currencyCode: currencyCode,
+            amount: display.amount,
+            currencyCode: display.currencyCode,
             maximumFractionDigits: maximumFractionDigits,
             minimumFractionDigits: minimumFractionDigits
         )
@@ -13749,12 +13737,9 @@ private struct TripPlannerStatsPreviewSection: View {
     private var costTextView: some View {
         if let estimatedTripCostPerPerson {
             AppCurrencyAmountLabel(
-                amount: TripPlannerCurrencyDisplay.amountFromUSD(
-                    Double(estimatedTripCostPerPerson),
-                    currencyCode: currencyCode,
-                    snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
-                ),
-                currencyCode: currencyCode,
+                usdAmount: Double(estimatedTripCostPerPerson),
+                requestedCurrencyCode: currencyCode,
+                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
                 font: .system(size: 18, weight: .bold),
                 fontSize: 18,
                 color: .black,
@@ -14168,12 +14153,9 @@ private struct TripPlannerStatsSection: View {
                 ) {
                     if let estimatedTripCostPerPerson {
                         AppCurrencyAmountLabel(
-                            amount: TripPlannerCurrencyDisplay.amountFromUSD(
-                                Double(estimatedTripCostPerPerson),
-                                currencyCode: currencyCode,
-                                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
-                            ),
-                            currencyCode: currencyCode,
+                            usdAmount: Double(estimatedTripCostPerPerson),
+                            requestedCurrencyCode: currencyCode,
+                            snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
                             font: .system(size: 21, weight: .bold),
                             fontSize: 21,
                             color: .black,
@@ -14193,12 +14175,9 @@ private struct TripPlannerStatsSection: View {
                 ) {
                     if let averageDailySpend {
                         AppCurrencyAmountLabel(
-                            amount: TripPlannerCurrencyDisplay.amountFromUSD(
-                                Double(averageDailySpend),
-                                currencyCode: currencyCode,
-                                snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
-                            ),
-                            currencyCode: currencyCode,
+                            usdAmount: Double(averageDailySpend),
+                            requestedCurrencyCode: currencyCode,
+                            snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
                             font: .system(size: 21, weight: .bold),
                             fontSize: 21,
                             color: .black,
@@ -14763,12 +14742,9 @@ private struct TripPlannerEstimatedCostBreakdownCard: View {
                     Spacer()
 
                     AppCurrencyAmountLabel(
-                        amount: TripPlannerCurrencyDisplay.amountFromUSD(
-                            line.amount,
-                            currencyCode: currencyCode,
-                            snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
-                        ),
-                        currencyCode: currencyCode,
+                        usdAmount: line.amount,
+                        requestedCurrencyCode: currencyCode,
+                        snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
                         font: .system(size: 13, weight: .bold),
                         fontSize: 13,
                         color: .black,
@@ -14787,12 +14763,9 @@ private struct TripPlannerEstimatedCostBreakdownCard: View {
                 Spacer()
 
                 AppCurrencyAmountLabel(
-                    amount: TripPlannerCurrencyDisplay.amountFromUSD(
-                        totalAmount,
-                        currencyCode: currencyCode,
-                        snapshot: currencyPreferenceStore.tripExchangeRateSnapshot
-                    ),
-                    currencyCode: currencyCode,
+                    usdAmount: totalAmount,
+                    requestedCurrencyCode: currencyCode,
+                    snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
                     font: .system(size: 14, weight: .black),
                     fontSize: 14,
                     color: .black,
@@ -16451,13 +16424,13 @@ private struct TripPlannerChipItem: Identifiable, Hashable {
 }
 
 private enum TripPlannerCountryLookup {
-    private static let cachedCountries: [Country] = CountryAPI.loadCachedCountries() ?? []
-    private static let cachedCountriesByID = Dictionary(uniqueKeysWithValues: cachedCountries.map { ($0.id.uppercased(), $0) })
-
     static func countries(for ids: [String]) -> [Country] {
-        ids.map { id in
+        // Resolve against the current catalog, not a once-initialized snapshot
+        // that can remain empty for the entire process after a cold launch.
+        let countriesByID = Dictionary((CountryAPI.loadCachedCountries() ?? []).map { ($0.id.uppercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.map { id in
             let normalizedID = id.uppercased()
-            if let country = cachedCountriesByID[normalizedID] {
+            if let country = countriesByID[normalizedID] {
                 return country
             }
 

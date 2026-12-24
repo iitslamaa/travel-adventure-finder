@@ -92,7 +92,16 @@ struct CountryListView: View {
             }
             sorted = sortOrder == .ascending ? ascending : Array(ascending.reversed())
         case .score:
-            sorted = matches.sorted { ($0.country.score ?? Int.min) > ($1.country.score ?? Int.min) }
+            sorted = matches.sorted { lhs, rhs in
+                switch (lhs.country.score, rhs.country.score) {
+                case let (a?, b?) where a != b:
+                    return sortOrder == .ascending ? a < b : a > b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default:
+                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                }
+            }
         }
         let result = sorted.map(\.country)
         if visibleCountries != result { visibleCountries = result }
@@ -104,6 +113,12 @@ struct CountryListView: View {
                 searchBar
             }
 
+            if countries.first?.isBootstrapPreview == true {
+                Text("country_data.preview")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+            }
             countryScroll
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

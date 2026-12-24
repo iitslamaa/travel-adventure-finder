@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B0C012342F90000100ABCDEF /* country_bootstrap.json in Resources */ = {isa = PBXBuildFile; fileRef = B0C012352F90000100ABCDEF /* country_bootstrap.json */; };
 		F82612240000000000000001 /* PageRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82612240000000000000002 /* PageRefresh.swift */; };
         F82612220000000000000003 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82612220000000000000001; };
         F82612220000000000000004 /* ExpenseNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = F82612220000000000000002; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -175,6 +176,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B0C012352F90000100ABCDEF /* country_bootstrap.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = country_bootstrap.json; sourceTree = "<group>"; };
 		F82612240000000000000002 /* PageRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageRefresh.swift; sourceTree = "<group>"; };
         F82612220000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpenseNotificationService/NotificationService.swift; sourceTree = SOURCE_ROOT; };
         F82612220000000000000002 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ExpenseNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -879,6 +881,7 @@
 				E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */,
 				1732C3C72F633D970096ABC1 /* intro-video.mp4 */,
 				1776C9622F50FCE300AFC488 /* global_languages.json */,
+				B0C012352F90000100ABCDEF /* country_bootstrap.json */,
 				170C21102F4790E00090BA78 /* intro.mp4 */,
 			);
 			path = Resources;
@@ -1182,6 +1185,7 @@
 				E1A111142F90000100ABCDEF /* TripExpenseExport.xcstrings in Resources */,
 				1732C3C82F633D970096ABC1 /* intro-video.mp4 in Resources */,
 				1776C9632F50FCE800AFC488 /* global_languages.json in Resources */,
+				B0C012342F90000100ABCDEF /* country_bootstrap.json in Resources */,
 				170C217D2F4790E00090BA78 /* auth_loop.mp4 in Resources */,
 				170C217E2F4790E00090BA78 /* countries.geojson in Resources */,
 				170C21812F4790E00090BA78 /* intro.mp4 in Resources */,
@@ -1355,8 +1359,6 @@
                 APPLICATION_EXTENSION_API_ONLY = YES;
                 CODE_SIGN_STYLE = Automatic;
                 DEVELOPMENT_TEAM = SVZL633CJV;
-                CURRENT_PROJECT_VERSION = 1;
-                MARKETING_VERSION = 3.2;
                 GENERATE_INFOPLIST_FILE = YES;
                 INFOPLIST_FILE = ExpenseNotificationService/Info.plist;
                 IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -1374,8 +1376,6 @@
                 APPLICATION_EXTENSION_API_ONLY = YES;
                 CODE_SIGN_STYLE = Automatic;
                 DEVELOPMENT_TEAM = SVZL633CJV;
-                CURRENT_PROJECT_VERSION = 1;
-                MARKETING_VERSION = 3.2;
                 GENERATE_INFOPLIST_FILE = YES;
                 INFOPLIST_FILE = ExpenseNotificationService/Info.plist;
                 IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -1391,6 +1391,8 @@
 		17AFEC932EC2C3D900B9585B /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CURRENT_PROJECT_VERSION = 4;
+				MARKETING_VERSION = 3.1;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -1454,6 +1456,8 @@
 		17AFEC942EC2C3D900B9585B /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CURRENT_PROJECT_VERSION = 4;
+				MARKETING_VERSION = 3.1;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -1515,7 +1519,6 @@
 				APS_ENVIRONMENT = development;
 				CODE_SIGN_ENTITLEMENTS = TravelScorerIOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = SVZL633CJV;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1531,7 +1534,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.iitslamaa.TravelScoreriOS;
 				PRODUCT_NAME = "Travel Adventure Finder";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1552,7 +1554,6 @@
 				APS_ENVIRONMENT = production;
 				CODE_SIGN_ENTITLEMENTS = TravelScorerIOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = SVZL633CJV;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1568,7 +1569,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.iitslamaa.TravelScoreriOS;
 				PRODUCT_NAME = "Travel Adventure Finder";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;

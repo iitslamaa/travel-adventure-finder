@@ -22,6 +22,11 @@ struct CountryHeaderCard: View {
                     .bold()
                     .fixedSize(horizontal: false, vertical: true)
 
+                if country.isBootstrapPreview {
+                    Text("country_data.preview")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if let regionLabel = country.localizedRegionLabel {
                     Text(regionLabel)
                         .font(.subheadline)

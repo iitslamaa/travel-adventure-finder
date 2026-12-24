@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Execute the actual native country decoder/validation/scoring against the bundled catalog."""
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+ios = root / "apps/ios/TravelScoreriOS"
+bundle = ios / "App/Resources/country_bootstrap.json"
+source = json.loads(bundle.read_text())
+seeds = json.loads((root / "apps/web/data/seeds/countries.json").read_text())
+assert {r["iso2"] for r in source} == {r["iso2"] for r in seeds}
+assert len(source) == len({r["iso2"] for r in source}) == 250
+assert all("advisory" not in r and not any(k.startswith(("visa", "advisory", "language")) for k in r["facts"]) for r in source)
+strings = json.loads((ios / "App/Resources/Localizable.xcstrings").read_text())["strings"]
+assert set(strings["country_data.preview"]["localizations"]) == set(strings["common.loading"]["localizations"])
+
+# Only UI/localization dependencies are stubbed; the decoding, validation,
+# score calculation, DTO, and API file are the production Swift source.
+stubs = """
+import Foundation
+enum AppDisplayLocale { static let current = Locale(identifier: "en_US_POSIX") }
+enum AppCurrencyCatalog { static func normalizedCode(_ code: String?) -> String? { code } }
+enum CountryOverviewDescriptionStore { static func description(for country: Country) -> String { country.name } }
+enum CountryTextHelpers { static let currentLanguageCode = "en" }
+struct ExchangeRateSnapshot {}
+enum CurrencyPreferenceStore {
+    static func persistedDefaultCurrencyCode() -> String { "USD" }
+    static func persistedExchangeRateSnapshot() -> ExchangeRateSnapshot? { nil }
+}
+enum CurrencyConversion {
+    static func displayFromUSD(_ amount: Double, to code: String, snapshot: ExchangeRateSnapshot?) -> (amount: Double, currencyCode: String) { (amount, "USD") }
+}
+enum AppCurrencyFormatter {
+    static func string(amount: Double, currencyCode: String, locale: Locale, maximumFractionDigits: Int, minimumFractionDigits: Int) -> String { "\\(currencyCode) \\(amount)" }
+}
+"""
+test = r'''
+import Foundation
+@main struct CatalogTests {
+    static func main() throws {
+        let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let countries = try CountryAPI.decodeCountries(from: data, bootstrap: true)
+        precondition(CountryAPI.isUsableCatalog(countries))
+        precondition(countries.count == 250)
+        for country in countries {
+            precondition(country.isBootstrapPreview)
+            precondition(country.advisoryScore == nil && country.visaEaseScore == nil && country.languageCompatibilityScore == nil)
+            precondition(country.affordabilityScore != nil && country.score != nil && country.seasonalityScore != nil)
+            for month in 1...12 {
+                precondition(country.resolvedSeasonalityScore(for: month) != nil)
+                precondition(country.recalculatedScore(using: .default, selectedMonth: month) != nil)
+            }
+        }
+        let nz = countries.first { $0.id == "NZ" }!
+        precondition(nz.currencyCode == "NZD" && nz.resolvedSeasonalityScore(for: 12) == 100)
+        precondition(!CountryAPI.isUsableCatalog([]))
+        precondition(!CountryAPI.isUsableCatalog(Array(countries.prefix(5))))
+        precondition(!CountryAPI.isUsableCatalog(countries + [nz]))
+        let namesOnly = countries.map { Country(iso2: $0.id, name: $0.name, score: nil) }
+        precondition(!CountryAPI.isUsableCatalog(namesOnly))
+        let malformed = Data(#"[{"iso2":"NZ","name":"New Zealand","score":"nan","facts":{"affordability":1e200,"seasonality":-5,"visaEase":10000000000000000000}}]"#.utf8)
+        let malformedCountries = try CountryAPI.decodeCountries(from: malformed, bootstrap: true)
+        precondition(malformedCountries[0].score == nil && malformedCountries[0].affordabilityScore == nil)
+        let top = Data(#"[{"iso2":"NZ","name":"New Zealand","scoreTotal":75,"region":123}]"#.utf8)
+        let topCountries = try CountryAPI.decodeCountries(from: top)
+        precondition(topCountries[0].score == 75)
+        print("PASS: 250 cold-start destinations; all 12 months; currency; partial snapshot; invalid/empty/duplicate catalogs rejected; hostile numeric scores cannot trap.")
+        if CommandLine.arguments.count > 2 {
+            let live = try CountryAPI.decodeCountries(from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
+            precondition(CountryAPI.isUsableCatalog(live))
+            precondition(live.allSatisfy { !$0.isBootstrapPreview })
+            print("PASS: actual anonymous production response decodes into a usable live catalog (\(live.count) countries).")
+        }
+    }
+}
+'''
+import sys
+with tempfile.TemporaryDirectory(prefix="travel-country-qa-") as tmp:
+    tmp = Path(tmp)
+    (tmp / "Stubs.swift").write_text(stubs)
+    (tmp / "Tests.swift").write_text(test)
+    # Resource copying makes Bundle.main lookup work beside the standalone executable.
+    (tmp / "country_bootstrap.json").write_bytes(bundle.read_bytes())
+    files = [ios / x for x in (
+        "Models/Country.swift", "Models/CountryDTO.swift", "Models/ScoreWeights.swift",
+        "Core/Config/APIConfig.swift", "Core/Networking/CountryAPI.swift"
+    )]
+    subprocess.run(["swiftc", "-module-cache-path", str(tmp / "module-cache"), "-D", "DEBUG", "-parse-as-library", *map(str, files),
+                    str(tmp / "Stubs.swift"), str(tmp / "Tests.swift"), "-o", str(tmp / "Tests")], check=True)
+    subprocess.run([str(tmp / "Tests"), str(bundle), *sys.argv[1:]], check=True)
+print("PASS: bootstrap has complete seed coverage, no time-sensitive visa/advisory or personal score data; all 33 preview translations.")

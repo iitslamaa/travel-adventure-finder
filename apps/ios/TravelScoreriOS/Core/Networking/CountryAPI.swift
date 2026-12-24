@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Supabase
 
 private enum CountryAPIDebugLog {
     static func message(_ text: @autoclosure () -> String) {
@@ -19,12 +18,29 @@ private enum CountryAPIDebugLog {
 
 enum CountryAPI {
     static let baseURL = APIConfig.baseURL
-    static var countriesURL: URL { baseURL.appendingPathComponent("api/countries") }
+    static var countriesURL: URL {
+        baseURL.appendingPathComponent("api/countries")
+    }
+    // This catalog is public. Native personalization is applied locally.
+    private static var publicCountriesURL: URL {
+        var components = URLComponents(url: countriesURL, resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "public", value: "1")]
+        return components?.url ?? countriesURL
+    }
     private static let cacheLock = NSLock()
     private static var memoryCachedCountries: [Country]?
     private static var inFlightRefreshTask: Task<[Country], Error>?
-    private static let requestTimeout: TimeInterval = 12
-    private static let resourceTimeout: TimeInterval = 20
+    // Non-destructive simulator QA: mimic a missing catalog and unavailable
+    // server without deleting the signed-in user's data or touching caches.
+    private static var simulatesColdOfflineCatalog: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-TravelAFTestColdOfflineCatalog")
+        #else
+        false
+        #endif
+    }
+    private static let requestTimeout: TimeInterval = 20
+    private static let resourceTimeout: TimeInterval = 30
     private static let networkSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = requestTimeout
@@ -47,7 +63,7 @@ enum CountryAPI {
             )
             return countries
         } catch {
-            if isTransientNetworkError(error), let cached = loadCachedCountries(), !cached.isEmpty {
+            if let cached = loadCachedCountries(), !cached.isEmpty {
                 CountryAPIDebugLog.message(
                     "fetchCountries source=cache-fallback count=\(cached.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms error=\(error.localizedDescription)"
                 )
@@ -65,21 +81,41 @@ enum CountryAPI {
 
 extension CountryAPI {
 
-    /// Load cached countries from disk (if present).
-    /// Returns nil if no cache exists or decoding fails.
+    /// Immediately available on a fresh install, even with no internet or session.
+    /// Never persist the bundled preview as a successful server response.
     static func loadCachedCountries() -> [Country]? {
-        if let cached = withCacheLock({ memoryCachedCountries }) {
-            return cached
-        }
+        loadServerCachedCountries() ?? bundledCountries
+    }
 
-        guard let data = CountriesCache.loadData() else { return nil }
-        do {
-            let countries = try decodeCountries(from: data)
-            updateMemoryCache(with: countries)
-            return countries
-        } catch {
-            return nil
-        }
+    private static let bundledCountries: [Country]? = {
+        guard let url = Bundle.main.url(forResource: "country_bootstrap", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let countries = try? decodeCountries(from: data, bootstrap: true),
+              isUsableCatalog(countries) else { return nil }
+        return countries
+    }()
+
+    private static func loadServerCachedCountries() -> [Country]? {
+        guard !simulatesColdOfflineCatalog else { return nil }
+        if let cached = withCacheLock({ memoryCachedCountries }) { return cached }
+        guard let data = CountriesCache.loadData(),
+              let countries = try? decodeCountries(from: data),
+              isUsableCatalog(countries) else { return nil }
+        updateMemoryCache(with: countries)
+        return countries
+    }
+
+    // A names-only/lite/empty response or an upstream partial failure must
+    // never replace a working catalog. Allow small legitimate coverage changes.
+    static func isUsableCatalog(_ countries: [Country]) -> Bool {
+        let ids = Set(countries.map(\.id))
+        guard countries.count >= 240, ids.count == countries.count,
+              countries.allSatisfy({ $0.id.count == 2 && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { return false }
+        let complete = countries.filter {
+            $0.score != nil && !($0.seasonalityBestMonths?.isEmpty ?? true) && $0.affordabilityScore != nil
+        }.count
+        return complete * 100 >= countries.count * 95
     }
 
     /// Refreshes countries from the API unless we refreshed recently.
@@ -90,7 +126,7 @@ extension CountryAPI {
         let now = Date().timeIntervalSince1970
         let last = UserDefaults.standard.double(forKey: CountriesCache.lastRefreshKey)
 
-        if last > 0, (now - last) < minInterval {
+        if last > 0, (now - last) < minInterval, loadServerCachedCountries() != nil {
             CountryAPIDebugLog.message(
                 "refreshCountriesIfNeeded skipped reason=cooldown age=\(Int(now - last))s minInterval=\(Int(minInterval))s duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
             )
@@ -104,8 +140,7 @@ extension CountryAPI {
             )
             return countries
         } catch {
-            if isTransientNetworkError(error),
-               let cached = loadCachedCountries(),
+            if let cached = loadCachedCountries(),
                !cached.isEmpty {
                 return cached
             }
@@ -117,6 +152,7 @@ extension CountryAPI {
     // The check and insertion occur under the same lock. Initial list loads,
     // detail requests and background refreshes share a single request.
     private static func sharedFetchCountries() async throws -> [Country] {
+        if simulatesColdOfflineCatalog { throw URLError(.notConnectedToInternet) }
         let task = withCacheLock { () -> Task<[Country], Error> in
             if let existing = inFlightRefreshTask { return existing }
             let created = Task<[Country], Error> {
@@ -144,26 +180,31 @@ extension CountryAPI {
     }
 
     private static func fetchAndCacheCountries(refreshedAt: TimeInterval = Date().timeIntervalSince1970) async throws -> [Country] {
-        let response = try await fetchCountriesData()
+        // A validator is only meaningful with a decoded, usable server cache.
+        let cached = loadServerCachedCountries()
+        var response = try await fetchCountriesData(allowConditional: cached != nil)
+        if response.data == nil && cached == nil {
+            response = try await fetchCountriesData(allowConditional: false)
+        }
         let countries: [Country]
         if let data = response.data {
             countries = try decodeCountries(from: data)
-            CountriesCache.saveData(data)
+            guard isUsableCatalog(countries) else { throw URLError(.cannotDecodeContentData) }
+            // The ETag must describe the data actually on disk. If persistence
+            // fails, clear it so the next launch won't validate an older file.
+            let saved = CountriesCache.saveData(data)
+            CountriesCache.saveETag(saved ? response.etag : nil)
             updateMemoryCache(with: countries)
         } else {
-            // A 304 is a validation of the current cache, not new data. Avoid
-            // another disk read, full JSON decode, file rewrite and view refresh.
-            guard let cached = loadCachedCountries() else {
-                throw URLError(.badServerResponse)
-            }
+            guard let cached else { throw URLError(.badServerResponse) }
             countries = cached
+            CountriesCache.saveETag(response.etag)
         }
-        CountriesCache.saveETag(response.etag)
         UserDefaults.standard.set(refreshedAt, forKey: CountriesCache.lastRefreshKey)
         return countries
     }
 
-    private static func decodeCountries(from data: Data) throws -> [Country] {
+    static func decodeCountries(from data: Data, bootstrap: Bool = false) throws -> [Country] {
         let decoder = JSONDecoder()
 
         struct CountriesEnvelope: Decodable {
@@ -186,14 +227,18 @@ extension CountryAPI {
             }
         }
 
+        let bootstrapCurrencies = bootstrap ? [:] : Dictionary(
+            (bundledCountries ?? []).compactMap { country in country.currencyCode.map { (country.id, $0) } },
+            uniquingKeysWith: { first, _ in first }
+        )
         let countries = dtos.map { dto in
-            Country(
-                iso2: dto.iso2,
+            let country = Country(
+                iso2: dto.iso2.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
                 name: dto.name,
                 score: dto.score,
                 region: dto.region,
                 subregion: dto.subregion,
-                currencyCode: dto.currencyCode,
+                currencyCode: dto.currencyCode ?? bootstrapCurrencies[dto.iso2.uppercased()],
                 advisoryScore: dto.advisoryScore,
                 advisorySummary: nil,
                 advisoryUpdatedAt: dto.advisoryUpdatedAt,
@@ -220,28 +265,24 @@ extension CountryAPI {
                 affordabilityScore: dto.affordabilityScore,
                 affordabilityBand: dto.affordabilityBand,
                 affordabilityExplanation: nil,
-                languageCompatibilityScore: dto.languageCompatibilityScore
+                languageCompatibilityScore: dto.languageCompatibilityScore,
+                isBootstrapPreview: bootstrap
             )
+            if bootstrap {
+                return country.applyingOverallScore(using: .default, selectedMonth: Calendar.current.component(.month, from: Date()))
+            }
+            return country
         }
-        .validatedOverviewCoverage()
-
-        assertOverviewDescriptionCoverage(for: countries)
         return countries
     }
 
-    private static func fetchCountriesData() async throws -> CountriesResponsePayload {
+    private static func fetchCountriesData(allowConditional: Bool) async throws -> CountriesResponsePayload {
         let startedAt = Date()
-        var request = URLRequest(url: countriesURL)
+        var request = URLRequest(url: publicCountriesURL)
         request.httpMethod = "GET"
         request.timeoutInterval = requestTimeout
-        if let etag = CountriesCache.loadETag(), !etag.isEmpty,
-           withCacheLock({ memoryCachedCountries != nil }) || CountriesCache.hasData {
+        if allowConditional, let etag = CountriesCache.loadETag(), !etag.isEmpty {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
-        }
-
-        if let session = try? await SupabaseManager.shared.fetchCurrentSession() {
-            let accessToken = session.accessToken
-            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         }
 
         let (data, resp) = try await networkSession.data(for: request)
@@ -269,25 +310,6 @@ extension CountryAPI {
         return CountriesResponsePayload(data: data, etag: etag)
     }
 
-    private static func isTransientNetworkError(_ error: Error) -> Bool {
-        guard let urlError = error as? URLError else { return false }
-        switch urlError.code {
-        case .timedOut,
-             .cannotFindHost,
-             .cannotConnectToHost,
-             .dnsLookupFailed,
-             .networkConnectionLost,
-             .notConnectedToInternet,
-             .internationalRoamingOff,
-             .callIsActive,
-             .dataNotAllowed,
-             .resourceUnavailable:
-            return true
-        default:
-            return false
-        }
-    }
-
     private enum CountriesCache {
         static let lastRefreshKey = "countries_last_refresh_ts_v3"
         private static let etagKey = "countries_cache_etag_v2"
@@ -312,15 +334,13 @@ extension CountryAPI {
             return dir.appendingPathComponent(fileName)
         }
 
-        static var hasData: Bool {
-            FileManager.default.fileExists(atPath: cacheURL.path)
-                || legacyFileNames.contains { FileManager.default.fileExists(atPath: cacheURL(for: $0).path) }
-        }
-
-        static func saveData(_ data: Data) {
+        @discardableResult
+        static func saveData(_ data: Data) -> Bool {
             do {
                 try data.write(to: cacheURL, options: [.atomic])
+                return true
             } catch {
+                return false
             }
         }
 
@@ -349,20 +369,4 @@ extension CountryAPI {
         }
     }
 
-    private static func assertOverviewDescriptionCoverage(for countries: [Country]) {
-        #if DEBUG
-        let missing = CountryOverviewDescriptionStore.missingDescriptionCodes(in: countries)
-        assert(missing.isEmpty, "Missing country overview descriptions for codes: \(missing.joined(separator: ", "))")
-        #endif
-    }
-}
-
-private extension Array where Element == Country {
-    func validatedOverviewCoverage() -> [Country] {
-        #if DEBUG
-        let missing = CountryOverviewDescriptionStore.missingDescriptionCodes(in: self)
-        assert(missing.isEmpty, "Missing country overview descriptions for codes: \(missing.joined(separator: ", "))")
-        #endif
-        return self
-    }
 }

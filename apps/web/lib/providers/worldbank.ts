@@ -24,7 +24,7 @@ function normIso2(iso2: string) {
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { cache: 'no-store' });
+  const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5_000) });
   if (!res.ok) throw new Error(`WB fetch failed ${res.status} for ${url}`);
   return (await res.json()) as T;
 }

@@ -6,7 +6,7 @@ export async function GET(req: Request) {
   const monthStr = searchParams.get("month");
   const month = Number(monthStr);
 
-  if (!Number.isFinite(month) || month < 1 || month > 12) {
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
     return NextResponse.json(
       { error: "Invalid month. Provide month=1..12", got: monthStr },
       { status: 400 }

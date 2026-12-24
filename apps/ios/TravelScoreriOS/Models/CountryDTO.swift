@@ -73,7 +73,7 @@ struct CountryDTO: Decodable {
         case currency
 
         // old/easy places to look for a score
-        case score, overallScore, rating, value
+        case score, scoreTotal, overallScore, rating, value
 
         // nested stuff
         case advisory
@@ -257,33 +257,38 @@ struct CountryDTO: Decodable {
 
     // MARK: - Init
 
+    nonisolated private static func roundedScore(_ value: Double) -> Int? {
+        guard value.isFinite, (0...100).contains(value) else { return nil }
+        return Int(value.rounded())
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
 
         self.iso2 = try c.decode(String.self, forKey: .iso2)
         self.name = try c.decode(String.self, forKey: .name)
-        self.region = try c.decodeIfPresent(String.self, forKey: .region)
-        self.subregion = try c.decodeIfPresent(String.self, forKey: .subregion)
-        self.currencyCode = AppCurrencyCatalog.normalizedCode(try c.decodeIfPresent(String.self, forKey: .currency))
+        self.region = try? c.decode(String.self, forKey: .region)
+        self.subregion = try? c.decode(String.self, forKey: .subregion)
+        self.currencyCode = AppCurrencyCatalog.normalizedCode(try? c.decode(String.self, forKey: .currency))
 
         // Try lots of shapes for scores: Int, Double, String
         func decodeIntLikeScore(for key: CodingKeys) -> Int? {
             // 1) Int
             if let i = try? c.decode(Int.self, forKey: key) {
-                return i
+                return Self.roundedScore(Double(i))
             }
             // 2) Double (e.g. 83.2)
             if let d = try? c.decode(Double.self, forKey: key) {
-                return Int(d.rounded())
+                return Self.roundedScore(d)
             }
             // 3) String -> Int / Double
             if let s = try? c.decode(String.self, forKey: key) {
                 let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let i = Int(trimmed) {
-                    return i
+                    return Self.roundedScore(Double(i))
                 }
                 if let d = Double(trimmed) {
-                    return Int(d.rounded())
+                    return Self.roundedScore(d)
                 }
             }
             return nil
@@ -292,6 +297,7 @@ struct CountryDTO: Decodable {
         // 1️⃣ First try old/top-level numeric keys (for backwards compatibility)
         var s: Int? =
             decodeIntLikeScore(for: .score) ??
+            decodeIntLikeScore(for: .scoreTotal) ??
             decodeIntLikeScore(for: .overallScore) ??
             decodeIntLikeScore(for: .rating) ??
             decodeIntLikeScore(for: .value)
@@ -299,7 +305,7 @@ struct CountryDTO: Decodable {
         // 2️⃣ Then fall back to facts.scoreTotal (your new canonical field)
         let facts = try? c.decode(Facts.self, forKey: .facts)
         if s == nil, let total = facts?.scoreTotal {
-            s = Int(total.rounded())
+            s = Self.roundedScore(total)
         }
         self.score = s
 
@@ -308,10 +314,10 @@ struct CountryDTO: Decodable {
 
         // Advisory score: prefer facts.advisoryScore, fallback to advisory.level
         if let score = facts?.advisoryScore {
-            self.advisoryScore = Int(score.rounded())
+            self.advisoryScore = Self.roundedScore(score)
         } else if let level = advisory?.level {
             let normalized = ((5.0 - Double(level)) / 4.0) * 100.0
-            self.advisoryScore = Int(normalized.rounded())
+            self.advisoryScore = Self.roundedScore(normalized)
         } else {
             self.advisoryScore = nil
         }
@@ -333,12 +339,18 @@ struct CountryDTO: Decodable {
             ?? (try? c.decode(String.self, forKey: .advisory_level))
 
         // --- Seasonality (from facts) ---
-        if let seasonalityToday = facts?.fmSeasonalityTodayScore ?? facts?.seasonality {
-            self.seasonalityScore = Int(seasonalityToday.rounded())
-        } else {
-            self.seasonalityScore = nil
-        }
-        self.seasonalityLabel = facts?.fmSeasonalityTodayLabel
+        let currentMonth = Calendar.current.component(.month, from: Date())
+        let derived: (Int, String)? = {
+            guard let facts, !(facts.fmSeasonalityBestMonths?.isEmpty ?? true) else { return nil }
+            if facts.fmSeasonalityBestMonths?.contains(currentMonth) == true { return (100, "best") }
+            if facts.fmSeasonalityShoulderMonths?.contains(currentMonth) == true { return (80, "shoulder") }
+            if facts.fmSeasonalityGoodMonths?.contains(currentMonth) == true { return (40, "good") }
+            if facts.fmSeasonalityAvoidMonths?.contains(currentMonth) == true { return (0, "poor") }
+            return (50, "shoulder")
+        }()
+        self.seasonalityScore = (facts?.fmSeasonalityTodayScore ?? facts?.seasonality)
+            .flatMap(Self.roundedScore) ?? derived?.0
+        self.seasonalityLabel = facts?.fmSeasonalityTodayLabel ?? derived?.1
         self.seasonalityBestMonths = facts?.fmSeasonalityBestMonths
         self.seasonalityShoulderMonths = facts?.fmSeasonalityShoulderMonths
         self.seasonalityGoodMonths = facts?.fmSeasonalityGoodMonths
@@ -347,7 +359,7 @@ struct CountryDTO: Decodable {
 
         // --- Visa (from facts) ---
         if let visaEase = facts?.visaEase {
-            self.visaEaseScore = Int(visaEase.rounded())
+            self.visaEaseScore = Self.roundedScore(visaEase)
         } else {
             self.visaEaseScore = nil
         }
@@ -384,12 +396,12 @@ struct CountryDTO: Decodable {
         }
 
         if let aff = facts?.affordability {
-            self.affordabilityScore = Int(aff.rounded())
+            self.affordabilityScore = Self.roundedScore(aff)
         } else {
             self.affordabilityScore = nil
         }
         self.affordabilityBand = facts?.affordabilityBand
         self.affordabilityExplanation = facts?.affordabilityExplanation.map { Self.decodeHTML($0) }
-        self.languageCompatibilityScore = facts?.languageCompatibilityScore.map { Int($0.rounded()) }
+        self.languageCompatibilityScore = facts?.languageCompatibilityScore.flatMap(Self.roundedScore)
     }
 }

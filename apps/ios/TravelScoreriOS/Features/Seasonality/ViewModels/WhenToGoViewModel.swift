@@ -40,12 +40,14 @@ final class WhenToGoViewModel: ObservableObject {
     @Published private(set) var seasonSections: [SeasonSection] = []
 
     private let weightsStore: ScoreWeightsStore
+    private let traveledStore: TraveledStore
     private var allCountries: [Country]
     private var cancellables = Set<AnyCancellable>()
 
-    init(countries: [Country], weightsStore: ScoreWeightsStore) {
+    init(countries: [Country], weightsStore: ScoreWeightsStore, traveledStore: TraveledStore) {
         self.allCountries = countries
         self.weightsStore = weightsStore
+        self.traveledStore = traveledStore
 
         self.selectedMonthIndex = weightsStore.selectedMonth
 
@@ -69,6 +71,19 @@ final class WhenToGoViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        weightsStore.$excludeVisitedCountries
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.recalculateForSelectedMonth() }
+            .store(in: &cancellables)
+        traveledStore.$ids
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.recalculateForSelectedMonth() }
+            .store(in: &cancellables)
+
         recalculateForSelectedMonth()
     }
 
@@ -88,6 +103,7 @@ final class WhenToGoViewModel: ObservableObject {
     func recalculateForSelectedMonth(using weights: ScoreWeights? = nil) {
         let effectiveWeights = weights ?? weightsStore.weights
         let items = allCountries.compactMap { country -> WhenToGoItem? in
+            guard !weightsStore.excludeVisitedCountries || !traveledStore.ids.contains(country.id) else { return nil }
             guard let seasonType = computeSeasonType(for: country),
                   let seasonalityScore = computeSeasonalityScore(for: country)
             else { return nil }
@@ -108,6 +124,9 @@ final class WhenToGoViewModel: ObservableObject {
         let sections = buildSections(from: items)
         if countriesForSelectedMonth != items { countriesForSelectedMonth = items }
         if seasonSections != sections { seasonSections = sections }
+        if let selectedCountry {
+            self.selectedCountry = items.first { $0.id == selectedCountry.id }
+        }
     }
 
     private func computeSeasonType(for country: Country) -> SeasonType? {
