@@ -13103,6 +13103,9 @@ private struct TripPlannerExpensesEditorView: View {
     @State private var expenses: [TripPlannerExpense]
     @State private var composerPresentation: TripPlannerExpenseComposerPresentation?
     @State private var selectedBalance: TripPlannerExpenseBalance?
+    @State private var expenseExportFile: TripPlannerExpenseExportFile?
+    @State private var expenseExportDirectory: URL?
+    @State private var showsExpenseExportError = false
 
     init(
         trip: TripPlannerTrip,
@@ -13179,17 +13182,66 @@ private struct TripPlannerExpensesEditorView: View {
 
     @ViewBuilder
     private var spendingBreakdownSection: some View {
-        if !categoryBreakdown.isEmpty {
-            TripPlannerSectionCard(
+        if !expenses.isEmpty {
+            TripPlannerEditableSectionCard(
                 title: String(localized: "trip_planner.expenses.spending_breakdown"),
                 subtitle: ""
             ) {
+                expenseExportMenu
+            } content: {
                 TripPlannerExpenseCategoryBreakdownView(
                     breakdown: categoryBreakdown,
                     totalSpent: expenses.reduce(0) { $0 + $1.totalAmount },
                     currencyCode: currencyCode
                 )
             }
+        }
+    }
+
+    private var expenseExportMenu: some View {
+        Menu {
+            Button {
+                exportExpenses(as: .pdf)
+            } label: {
+                Label("PDF report", systemImage: "doc.richtext")
+            }
+            Button {
+                exportExpenses(as: .csv)
+            } label: {
+                Label("CSV spreadsheet", systemImage: "tablecells")
+            }
+        } label: {
+            Label("Export", systemImage: "square.and.arrow.up")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(.white.opacity(0.85), in: Capsule())
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .accessibilityLabel("Export expenses")
+        .accessibilityHint("Share the full trip expense report as PDF or CSV")
+    }
+
+    private func exportExpenses(as format: TripPlannerExpenseExportFormat) {
+        // Snapshot the editor's current state, including settlement edits.
+        // Generating a report must never call persistExpenses or change the trip.
+        let names = Dictionary(expenseParticipants.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let report = TripPlannerExpenseExportReport(
+            tripTitle: trip.title,
+            expenses: expenses,
+            participantNames: names,
+            reportingCurrency: currencyCode,
+            snapshot: currencyPreferenceStore.tripExchangeRateSnapshot,
+            categoryName: { $0.categoryDisplayTitle },
+            payerShare: { $0.payerShare }
+        )
+        do {
+            let file = try TripPlannerExpenseExportFile.make(report: report, format: format)
+            expenseExportDirectory = file.directory
+            expenseExportFile = file
+        } catch {
+            showsExpenseExportError = true
         }
     }
 
@@ -13308,6 +13360,19 @@ private struct TripPlannerExpensesEditorView: View {
                 expenses: $expenses,
                 onSave: persistExpenses
             )
+        }
+        .sheet(item: $expenseExportFile, onDismiss: {
+            if let directory = expenseExportDirectory {
+                try? FileManager.default.removeItem(at: directory)
+            }
+            expenseExportDirectory = nil
+        }) { file in
+            TripPlannerExpenseShareSheet(file: file)
+        }
+        .alert("Couldn’t export expenses", isPresented: $showsExpenseExportError) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("Please try exporting again.")
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
