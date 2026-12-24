@@ -40,9 +40,9 @@ struct ThemePreviewView: View {
                     header
                     
                     HStack(spacing: 8) {
-                        Text("theme_preview.nav.explore")
-                        Text("theme_preview.nav.adventure")
-                        Text("theme_preview.nav.destinations")
+                        Text("Explore")
+                        Text("Adventure")
+                        Text("Destinations")
                     }
                     .font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 12)
@@ -84,11 +84,11 @@ struct ThemePreviewView: View {
                             .padding(16)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("theme_preview.destination.tokyo")
+                            Text("🇯🇵 Tokyo")
                                 .font(.system(size: 18, weight: .bold))
                                 .foregroundStyle(.white)
 
-                            Text("theme_preview.destination.score")
+                            Text("Travel score: 92")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.9))
                         }
@@ -109,23 +109,23 @@ struct ThemePreviewView: View {
 
                     surfaceCard {
                         VStack(alignment: .leading, spacing: 16) {
-                            Text("theme_preview.typography")
+                            Text("Typography")
                                 .font(TAFTypography.section())
                                 .foregroundStyle(isDark ? .white : TAFColor.textPrimary)
 
-                            Text("theme_preview.large_title_sample")
+                            Text("Large Title — Discover the world")
                                 .font(TAFTypography.largeTitle())
                                 .foregroundStyle(isDark ? .white : TAFColor.textPrimary)
 
-                            Text("theme_preview.title_sample")
+                            Text("Title — Your next destination")
                                 .font(TAFTypography.title())
                                 .foregroundStyle(isDark ? .white : TAFColor.textPrimary)
 
-                            Text("theme_preview.body_sample")
+                            Text("Body — Clean, modern, data-driven travel discovery.")
                                 .font(TAFTypography.body())
                                 .foregroundStyle(isDark ? Color.white.opacity(0.85) : TAFColor.textSecondary)
 
-                            Text("theme_preview.caption_sample")
+                            Text("Caption — Updated 2m ago")
                                 .font(TAFTypography.caption())
                                 .foregroundStyle(isDark ? Color.white.opacity(0.7) : TAFColor.textSecondary)
                         }
@@ -133,19 +133,19 @@ struct ThemePreviewView: View {
 
                     surfaceCard {
                         VStack(spacing: 12) {
-                            Text("theme_preview.buttons")
+                            Text("Buttons")
                                 .font(TAFTypography.section())
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .foregroundStyle(isDark ? .white : TAFColor.textPrimary)
 
-                            Button(String(localized: "theme_preview.button.explore_destinations")) {}
+                            Button("Explore Destinations ✈️") {}
                                 .font(.system(size: 16, weight: .bold))
                                 .buttonStyle(TAFButtonStyle(variant: .primary))
 
-                            Button(String(localized: "theme_preview.button.score_breakdown")) {}
+                            Button("See Score Breakdown") {}
                                 .buttonStyle(TAFButtonStyle(variant: .secondary))
 
-                            Button(String(localized: "theme_preview.button.skip")) {}
+                            Button("Skip for now") {}
                                 .buttonStyle(TAFButtonStyle(variant: .ghost))
                         }
                     }
@@ -164,15 +164,15 @@ struct ThemePreviewView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("theme_preview.header.title")
+                Text("TravelAF Journal")
                     .font(TAFTypography.title())
                     .foregroundStyle(isDark ? .white : TAFColor.textPrimary)
                 Spacer()
-                Toggle(String(localized: "theme_preview.dark_mode"), isOn: $isDark)
+                Toggle("Dark", isOn: $isDark)
                     .labelsHidden()
             }
 
-            Text("theme_preview.header.subtitle")
+            Text("This screen is the visual contract for the app’s look.")
                 .font(TAFTypography.body())
                 .foregroundStyle(isDark ? Color.white.opacity(0.75) : TAFColor.textSecondary)
         }
@@ -240,7 +240,7 @@ private struct PassportStampScoreCard: View {
             // Big stamp + sticker collage
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("theme_preview.passport_stamp")
+                    Text("PASSPORT STAMP")
                         .font(.system(size: 12, weight: .black, design: .rounded))
                         .tracking(1)
                         .foregroundStyle(Color.black.opacity(0.55))
@@ -250,7 +250,7 @@ private struct PassportStampScoreCard: View {
                     // Fake postage sticker
                     HStack(spacing: 6) {
                         Text("✉️")
-                        Text("theme_preview.air_mail")
+                        Text("AIR MAIL")
                     }
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .padding(.horizontal, 10)
@@ -269,17 +269,17 @@ private struct PassportStampScoreCard: View {
                         .rotationEffect(.degrees(-8))
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("theme_preview.destination.tokyo_all_caps")
+                        Text("🇯🇵 TOKYO")
                             .font(.system(size: 20, weight: .black, design: .rounded))
                             .foregroundStyle(TAFColor.textPrimary)
 
                         HStack(spacing: 6) {
-                            Chip(text: String(localized: "theme_preview.chip.food"))
-                            Chip(text: String(localized: "theme_preview.chip.walkable"))
-                            Chip(text: String(localized: "theme_preview.chip.spring"))
+                            Chip(text: "Food")
+                            Chip(text: "Walkable")
+                            Chip(text: "Spring")
                         }
 
-                        Text("theme_preview.journal_caption")
+                        Text("Stamped in your journal — bold, messy, unforgettable.")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Color.black.opacity(0.55))
                     }
@@ -289,7 +289,7 @@ private struct PassportStampScoreCard: View {
 
                 // Ticket-style ruler slider
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("theme_preview.trip_vibe")
+                    Text("Trip vibe")
                         .font(.system(size: 12, weight: .bold, design: .rounded))
                         .foregroundStyle(Color.black.opacity(0.55))
 
@@ -344,14 +344,14 @@ private struct StampBadge: View {
                 Text("\(Int(score))")
                     .font(.system(size: 28, weight: .black, design: .rounded))
                     .foregroundStyle(ink)
-                Text("theme_preview.score_label")
+                Text("SCORE")
                     .font(.system(size: 11, weight: .black, design: .rounded))
                     .tracking(2)
                     .foregroundStyle(ink.opacity(0.75))
             }
 
             // diagonal stamp text
-            Text("theme_preview.approved")
+            Text("APPROVED")
                 .font(.system(size: 12, weight: .black, design: .rounded))
                 .tracking(2)
                 .foregroundStyle(ink.opacity(0.85))

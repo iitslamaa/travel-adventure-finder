@@ -112219,6 +112219,446 @@
         }
       }
     },
+    "flight_paths.airports.all" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
+          }
+        }
+      }
+    },
+    "flight_paths.details.city_to_city_format" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ to %@"
+          }
+        }
+      }
+    },
+    "flight_paths.details.flights" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flights"
+          }
+        }
+      }
+    },
+    "flight_paths.details.night_count_plural" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d nights"
+          }
+        }
+      }
+    },
+    "flight_paths.details.night_count_singular" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d night"
+          }
+        }
+      }
+    },
+    "flight_paths.details.stays" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stays"
+          }
+        }
+      }
+    },
+    "flight_paths.error.invalid_response" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flight search returned an unexpected response."
+          }
+        }
+      }
+    },
+    "flight_paths.error.missing_config" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flight search is not configured for this build."
+          }
+        }
+      }
+    },
+    "flight_paths.error.missing_duffel_token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flight search needs a Duffel access token before live prices can load."
+          }
+        }
+      }
+    },
+    "flight_paths.error.not_deployed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flight search is not deployed yet. Deploy the flight-path-search Supabase function, then try again."
+          }
+        }
+      }
+    },
+    "flight_paths.field.airport_or_city_placeholder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Airport code or city"
+          }
+        }
+      }
+    },
+    "flight_paths.field.any_date" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Any date"
+          }
+        }
+      }
+    },
+    "flight_paths.field.city" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "City"
+          }
+        }
+      }
+    },
+    "flight_paths.field.date_flex" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Date +/-"
+          }
+        }
+      }
+    },
+    "flight_paths.field.date_placeholder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YYYY-MM-DD"
+          }
+        }
+      }
+    },
+    "flight_paths.field.days" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Days"
+          }
+        }
+      }
+    },
+    "flight_paths.field.max" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max"
+          }
+        }
+      }
+    },
+    "flight_paths.field.min" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Min"
+          }
+        }
+      }
+    },
+    "flight_paths.field.must_be_there" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Must be there"
+          }
+        }
+      }
+    },
+    "flight_paths.field.origin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Origin"
+          }
+        }
+      }
+    },
+    "flight_paths.field.start" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start"
+          }
+        }
+      }
+    },
+    "flight_paths.field.start_date" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start date"
+          }
+        }
+      }
+    },
+    "flight_paths.field.trip_flex" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trip +/-"
+          }
+        }
+      }
+    },
+    "flight_paths.find_cheapest_path" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find Cheapest Path"
+          }
+        }
+      }
+    },
+    "flight_paths.one_way" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-way"
+          }
+        }
+      }
+    },
+    "flight_paths.results.best" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Best"
+          }
+        }
+      }
+    },
+    "flight_paths.results.cheapest_paths" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cheapest paths"
+          }
+        }
+      }
+    },
+    "flight_paths.results.date_range_days_short_format" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ • %dd"
+          }
+        }
+      }
+    },
+    "flight_paths.results.full_date_range_days_format" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ to %@ - %d days"
+          }
+        }
+      }
+    },
+    "flight_paths.results.leg_date_format" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ to %@ - %@"
+          }
+        }
+      }
+    },
+    "flight_paths.results.no_fare" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No fare"
+          }
+        }
+      }
+    },
+    "flight_paths.results.option_format" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Option %d"
+          }
+        }
+      }
+    },
+    "flight_paths.results.stop_nights_plural_format" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ to %@ - %d nights"
+          }
+        }
+      }
+    },
+    "flight_paths.results.stop_nights_singular_format" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ to %@ - %d night"
+          }
+        }
+      }
+    },
+    "flight_paths.results.top_three" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Top 3"
+          }
+        }
+      }
+    },
+    "flight_paths.return" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return"
+          }
+        }
+      }
+    },
+    "flight_paths.routes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routes"
+          }
+        }
+      }
+    },
+    "flight_paths.search.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search"
+          }
+        }
+      }
+    },
+    "flight_paths.searching_live_prices" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searching live prices..."
+          }
+        }
+      }
+    },
+    "flight_paths.source" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source"
+          }
+        }
+      }
+    },
+    "flight_paths.stops.add_cities" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add cities"
+          }
+        }
+      }
+    },
+    "flight_paths.stops.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stops"
+          }
+        }
+      }
+    },
+    "flight_paths.subtitle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flexible multi-city route finder"
+          }
+        }
+      }
+    },
+    "flight_paths.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flight Paths"
+          }
+        }
+      }
+    },
     "planning.trip_planner.subtitle" : {
       "localizations" : {
         "ar" : {
@@ -221769,976 +222209,6 @@
     },
     "Typography" : {
 
-    },
-    "common.selected" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selected"
-          }
-        }
-      }
-    },
-    "common.suggested" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suggested"
-          }
-        }
-      }
-    },
-    "flight_paths.airports.all" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All"
-          }
-        }
-      }
-    },
-    "flight_paths.details.city_to_city_format" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ to %@"
-          }
-        }
-      }
-    },
-    "flight_paths.details.flights" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flights"
-          }
-        }
-      }
-    },
-    "flight_paths.details.night_count_plural" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d nights"
-          }
-        }
-      }
-    },
-    "flight_paths.details.night_count_singular" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d night"
-          }
-        }
-      }
-    },
-    "flight_paths.details.stays" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stays"
-          }
-        }
-      }
-    },
-    "flight_paths.error.invalid_response" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flight search returned an unexpected response."
-          }
-        }
-      }
-    },
-    "flight_paths.error.missing_config" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flight search is not configured for this build."
-          }
-        }
-      }
-    },
-    "flight_paths.error.missing_duffel_token" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flight search needs a Duffel access token before live prices can load."
-          }
-        }
-      }
-    },
-    "flight_paths.error.not_deployed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flight search is not deployed yet. Deploy the flight-path-search Supabase function, then try again."
-          }
-        }
-      }
-    },
-    "flight_paths.field.airport_or_city_placeholder" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Airport code or city"
-          }
-        }
-      }
-    },
-    "flight_paths.field.any_date" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Any date"
-          }
-        }
-      }
-    },
-    "flight_paths.field.city" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "City"
-          }
-        }
-      }
-    },
-    "flight_paths.field.date_flex" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Date +/-"
-          }
-        }
-      }
-    },
-    "flight_paths.field.date_placeholder" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "YYYY-MM-DD"
-          }
-        }
-      }
-    },
-    "flight_paths.field.days" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Days"
-          }
-        }
-      }
-    },
-    "flight_paths.field.max" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max"
-          }
-        }
-      }
-    },
-    "flight_paths.field.min" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Min"
-          }
-        }
-      }
-    },
-    "flight_paths.field.must_be_there" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Must be there"
-          }
-        }
-      }
-    },
-    "flight_paths.field.origin" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Origin"
-          }
-        }
-      }
-    },
-    "flight_paths.field.start" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start"
-          }
-        }
-      }
-    },
-    "flight_paths.field.start_date" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start date"
-          }
-        }
-      }
-    },
-    "flight_paths.field.trip_flex" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trip +/-"
-          }
-        }
-      }
-    },
-    "flight_paths.find_cheapest_path" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Find Cheapest Path"
-          }
-        }
-      }
-    },
-    "flight_paths.one_way" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One-way"
-          }
-        }
-      }
-    },
-    "flight_paths.results.best" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Best"
-          }
-        }
-      }
-    },
-    "flight_paths.results.cheapest_paths" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cheapest paths"
-          }
-        }
-      }
-    },
-    "flight_paths.results.date_range_days_short_format" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ • %dd"
-          }
-        }
-      }
-    },
-    "flight_paths.results.full_date_range_days_format" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ to %@ - %d days"
-          }
-        }
-      }
-    },
-    "flight_paths.results.leg_date_format" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ to %@ - %@"
-          }
-        }
-      }
-    },
-    "flight_paths.results.no_fare" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No fare"
-          }
-        }
-      }
-    },
-    "flight_paths.results.option_format" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Option %d"
-          }
-        }
-      }
-    },
-    "flight_paths.results.stop_nights_plural_format" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@: %@ to %@ - %d nights"
-          }
-        }
-      }
-    },
-    "flight_paths.results.stop_nights_singular_format" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@: %@ to %@ - %d night"
-          }
-        }
-      }
-    },
-    "flight_paths.results.top_three" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Top 3"
-          }
-        }
-      }
-    },
-    "flight_paths.return" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Return"
-          }
-        }
-      }
-    },
-    "flight_paths.routes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Routes"
-          }
-        }
-      }
-    },
-    "flight_paths.search.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Search"
-          }
-        }
-      }
-    },
-    "flight_paths.searching_live_prices" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Searching live prices..."
-          }
-        }
-      }
-    },
-    "flight_paths.source" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Source"
-          }
-        }
-      }
-    },
-    "flight_paths.stops.add_cities" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add cities"
-          }
-        }
-      }
-    },
-    "flight_paths.stops.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stops"
-          }
-        }
-      }
-    },
-    "flight_paths.subtitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flexible multi-city route finder"
-          }
-        }
-      }
-    },
-    "flight_paths.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flight Paths"
-          }
-        }
-      }
-    },
-    "theme_preview.air_mail" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AIR MAIL"
-          }
-        }
-      }
-    },
-    "theme_preview.approved" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "APPROVED"
-          }
-        }
-      }
-    },
-    "theme_preview.body_sample" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Body - Clean, modern, data-driven travel discovery."
-          }
-        }
-      }
-    },
-    "theme_preview.button.explore_destinations" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Explore Destinations"
-          }
-        }
-      }
-    },
-    "theme_preview.button.score_breakdown" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "See Score Breakdown"
-          }
-        }
-      }
-    },
-    "theme_preview.button.skip" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skip for now"
-          }
-        }
-      }
-    },
-    "theme_preview.buttons" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buttons"
-          }
-        }
-      }
-    },
-    "theme_preview.caption_sample" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Caption - Updated 2m ago"
-          }
-        }
-      }
-    },
-    "theme_preview.chip.food" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Food"
-          }
-        }
-      }
-    },
-    "theme_preview.chip.spring" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spring"
-          }
-        }
-      }
-    },
-    "theme_preview.chip.walkable" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Walkable"
-          }
-        }
-      }
-    },
-    "theme_preview.dark_mode" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dark"
-          }
-        }
-      }
-    },
-    "theme_preview.destination.score" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Travel score: 92"
-          }
-        }
-      }
-    },
-    "theme_preview.destination.tokyo" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tokyo"
-          }
-        }
-      }
-    },
-    "theme_preview.destination.tokyo_all_caps" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TOKYO"
-          }
-        }
-      }
-    },
-    "theme_preview.header.subtitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This screen is the visual contract for the app's look."
-          }
-        }
-      }
-    },
-    "theme_preview.header.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TravelAF Journal"
-          }
-        }
-      }
-    },
-    "theme_preview.journal_caption" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stamped in your journal - bold, messy, unforgettable."
-          }
-        }
-      }
-    },
-    "theme_preview.large_title_sample" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Large Title - Discover the world"
-          }
-        }
-      }
-    },
-    "theme_preview.nav.adventure" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adventure"
-          }
-        }
-      }
-    },
-    "theme_preview.nav.destinations" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Destinations"
-          }
-        }
-      }
-    },
-    "theme_preview.nav.explore" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Explore"
-          }
-        }
-      }
-    },
-    "theme_preview.passport_stamp" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PASSPORT STAMP"
-          }
-        }
-      }
-    },
-    "theme_preview.score_label" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SCORE"
-          }
-        }
-      }
-    },
-    "theme_preview.title_sample" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Title - Your next destination"
-          }
-        }
-      }
-    },
-    "theme_preview.trip_vibe" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trip vibe"
-          }
-        }
-      }
-    },
-    "theme_preview.typography" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Typography"
-          }
-        }
-      }
-    },
-    "%@ %@ • %@" : {
-      "comment" : "A checkmark icon next to a currency option.",
-      "isCommentAutoGenerated" : true,
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ %2$@ • %3$@"
-          }
-        }
-      }
-    },
-    "%@ • amount unknown" : {
-      "comment" : "A currency symbol followed by \"• amount unknown\".",
-      "isCommentAutoGenerated" : true
-    },
-    "%@%@%@" : {
-      "comment" : "A right-facing arrow. The argument is the string “ → ”.",
-      "isCommentAutoGenerated" : true,
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@%2$@%3$@"
-          }
-        }
-      }
-    },
-    "%lld new updates" : {
-      "comment" : "A label that indicates the number of new updates for the trip planner. The argument is the number of new updates.",
-      "isCommentAutoGenerated" : true
-    },
-    "Added to your planner" : {
-      "comment" : "A description of a trip that has been added to the user's trip planner.",
-      "isCommentAutoGenerated" : true
-    },
-    "All payments settled" : {
-      "comment" : "A label that indicates that all outstanding payments have been settled.",
-      "isCommentAutoGenerated" : true
-    },
-    "Amount in %@" : {
-      "comment" : "A text field that lets the user input an amount in a currency.",
-      "isCommentAutoGenerated" : true
-    },
-    "Cancel" : {
-      "comment" : "A button that cancels a confirmation dialog.",
-      "isCommentAutoGenerated" : true
-    },
-    "Change reporting currency or view exchange rate details" : {
-      "comment" : "A hint that appears when tapping the currency picker.",
-      "isCommentAutoGenerated" : true
-    },
-    "Changing the price replaces the previously recorded charge." : {
-      "comment" : "A warning displayed when changing the price of an expense.",
-      "isCommentAutoGenerated" : true
-    },
-    "Confirm settled" : {
-      "comment" : "A button that confirms that all open payments have been settled.",
-      "isCommentAutoGenerated" : true
-    },
-    "Couldn’t open trip" : {
-      "comment" : "A title for an alert that appears when a user can't open a trip.",
-      "isCommentAutoGenerated" : true
-    },
-    "Date" : {
-      "comment" : "A label for the date picker in the expense composer overlay.",
-      "isCommentAutoGenerated" : true
-    },
-    "Dismiss shared trip update" : {
-      "comment" : "A button that dismisses a notification about a shared trip.",
-      "isCommentAutoGenerated" : true
-    },
-    "Done" : {
-      "comment" : "A button that closes the alert.",
-      "isCommentAutoGenerated" : true
-    },
-    "Estimated amount • enter the exact price if known" : {
-      "comment" : "A description of how the price of a trip expense is estimated.",
-      "isCommentAutoGenerated" : true
-    },
-    "Estimated original amount" : {
-      "comment" : "A label that indicates that the original amount is estimated.",
-      "isCommentAutoGenerated" : true
-    },
-    "Exact historical amount unavailable • saved balance kept" : {
-      "comment" : "A description of the price of a trip expense.",
-      "isCommentAutoGenerated" : true
-    },
-    "Exact receipt not saved. Restore it in Expenses to keep the existing balance." : {},
-    "Exchange rate" : {
-      "comment" : "A title for an alert that displays exchange rate information.",
-      "isCommentAutoGenerated" : true
-    },
-    "Exchange rate details" : {},
-    "Exchange rate unavailable for %@. Try again when rates refresh." : {},
-    "Expense name" : {},
-    "Expense updates" : {
-      "comment" : "A label displayed above a list of expense updates.",
-      "isCommentAutoGenerated" : true
-    },
-    "Inferred rate: 1 USD = %@ %@" : {
-      "comment" : "A note that displays the exchange rate inferred from the saved conversion rate. The argument is the string “%.6f”.",
-      "isCommentAutoGenerated" : true,
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Inferred rate: 1 USD = %1$@ %2$@"
-          }
-        }
-      }
-    },
-    "Mark all payments settled" : {
-      "comment" : "A button that marks all outstanding payments as settled.",
-      "isCommentAutoGenerated" : true
-    },
-    "Mark all payments settled?" : {
-      "comment" : "A confirmation dialog that asks the user to confirm that all open payments have been settled.",
-      "isCommentAutoGenerated" : true
-    },
-    "Mark paid" : {
-      "comment" : "A button that marks a debt as paid or unpaid.",
-      "isCommentAutoGenerated" : true
-    },
-    "Mark payments individually or confirm all payments have been settled." : {
-      "comment" : "A description of how to confirm that all payments have been settled.",
-      "isCommentAutoGenerated" : true
-    },
-    "Mark unpaid" : {
-      "comment" : "A label for a button that marks a debt as unpaid.",
-      "isCommentAutoGenerated" : true
-    },
-    "Net amount owed" : {
-      "comment" : "A label displayed in a settlement sheet that indicates the amount of money owed to the user.",
-      "isCommentAutoGenerated" : true
-    },
-    "Net amount to receive" : {
-      "comment" : "A label for the net amount to receive.",
-      "isCommentAutoGenerated" : true
-    },
-    "Net balance" : {
-      "comment" : "A label for the net balance of a user.",
-      "isCommentAutoGenerated" : true
-    },
-    "No trip updates yet" : {
-      "comment" : "A label displayed when the user has no trip updates.",
-      "isCommentAutoGenerated" : true
-    },
-    "OK" : {
-      "comment" : "A button that dismisses an alert.",
-      "isCommentAutoGenerated" : true
-    },
-    "Only confirm if every open payment involving %@ has been paid or mutually settled with the listed travelers. No money will be transferred." : {
-      "comment" : "A confirmation dialog message that appears when the user confirms that they've settled all open payments with a traveler.",
-      "isCommentAutoGenerated" : true
-    },
-    "Original currency unknown" : {
-      "comment" : "A label that indicates the currency of a receipt is unknown.",
-      "isCommentAutoGenerated" : true
-    },
-    "Original currency unknown • saved balance in USD" : {
-      "comment" : "A description of a historical expense with an unknown original currency and a saved balance in USD.",
-      "isCommentAutoGenerated" : true
-    },
-    "Original price reconstructed from the saved conversion, not independently verified against a receipt." : {
-      "comment" : "A warning message displayed when the price of an expense is not verified.",
-      "isCommentAutoGenerated" : true
-    },
-    "Paid" : {
-      "comment" : "A label that indicates that a share has been paid.",
-      "isCommentAutoGenerated" : true
-    },
-    "Paid by %@" : {
-      "comment" : "A label indicating how much of an expense was paid by a user. The argument is the name of the user who paid the expense.",
-      "isCommentAutoGenerated" : true
-    },
-    "Paid • own share" : {
-      "comment" : "A label that indicates that a user has paid their share of a trip expense.",
-      "isCommentAutoGenerated" : true
-    },
-    "Refresh your connection and try again to view the latest expenses." : {
-      "comment" : "A message displayed when the user can't open a trip.",
-      "isCommentAutoGenerated" : true
-    },
-    "Selected currency: %@, %@" : {
-      "comment" : "A label that describes the selected currency. The argument is the name of the currency, the second argument is the currency code.",
-      "isCommentAutoGenerated" : true,
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Selected currency: %1$@, %2$@"
-          }
-        }
-      }
-    },
-    "Settled payments (%lld)" : {
-      "comment" : "A disclosure group that shows a list of payments that have been settled.",
-      "isCommentAutoGenerated" : true
-    },
-    "Shared trips" : {
-      "comment" : "A heading for a list of shared trips.",
-      "isCommentAutoGenerated" : true
-    },
-    "Shared with" : {
-      "comment" : "A label describing the list of people who are sharing an expense.",
-      "isCommentAutoGenerated" : true
-    },
-    "Trip notifications" : {
-      "comment" : "A label displayed above the number of new trip notifications.",
-      "isCommentAutoGenerated" : true
-    },
-    "Trip totals currency: %@, %@" : {
-      "comment" : "A label that describes the currency used for trip totals.",
-      "isCommentAutoGenerated" : true,
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Trip totals currency: %1$@, %2$@"
-          }
-        }
-      }
-    },
-    "View expenses and settle payments" : {
-      "comment" : "A hint that describes the purpose of this accessibility hint.",
-      "isCommentAutoGenerated" : true
-    },
-    "With" : {
-      "comment" : "A label displayed before the list of people who are sharing an expense.",
-      "isCommentAutoGenerated" : true
-    },
-    "You're caught up" : {
-      "comment" : "A message displayed when the user has no new notifications.",
-      "isCommentAutoGenerated" : true
-    },
-    "≈" : {
-      "comment" : "A symbol for an estimated price.",
-      "isCommentAutoGenerated" : true
     }
   },
   "version" : "1.1"

@@ -7,8 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-        F82612220000000000000003 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82612220000000000000001; };
-        F82612220000000000000004 /* ExpenseNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = F82612220000000000000002; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1700C6822F5120D300906A35 /* DiscoveryControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1700C6812F5120D300906A35 /* DiscoveryControlsView.swift */; };
 		170C21272F4790E00090BA78 /* CountryAdvisoryCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170C20C02F4790E00090BA78 /* CountryAdvisoryCard.swift */; };
 		170C21282F4790E00090BA78 /* CountryDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170C20C12F4790E00090BA78 /* CountryDetailView.swift */; };
@@ -93,7 +91,6 @@
 		170C21812F4790E00090BA78 /* intro.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 170C21102F4790E00090BA78 /* intro.mp4 */; };
 		170C21822F7100010090BA78 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 170C21832F7100010090BA78 /* InfoPlist.xcstrings */; };
 		170C21842F7100010090BA78 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 170C21852F7100010090BA78 /* Localizable.xcstrings */; };
-		E1A111142F90000100ABCDEF /* TripExpenseExport.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */; };
 		170C227F2F47A9880090BA78 /* ScorePill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170C227E2F47A9880090BA78 /* ScorePill.swift */; };
 		170F3EC02F218C6C0083E900 /* APIConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 170F3EBF2F218C6C0083E900 /* APIConfig.swift */; };
 		17104CD72F49697500864630 /* WhenToGoCountryDrawerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17104CD62F49697500864630 /* WhenToGoCountryDrawerView.swift */; };
@@ -155,7 +152,6 @@
 		17F2E1602F4C3C27009A7E6D /* CountryScoreSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F2E15F2F4C3C27009A7E6D /* CountryScoreSection.swift */; };
 		17F9A0012F60000100AA0001 /* VisaRequirementsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F9A0002F60000100AA0001 /* VisaRequirementsStore.swift */; };
 		17F9A0012F70000100000001 /* CountryOverviewDescriptionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17F9A0002F70000100000001 /* CountryOverviewDescriptionStore.swift */; };
-		E1A111122F90000100ABCDEF /* TripPlannerExpenseExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A111132F90000100ABCDEF /* TripPlannerExpenseExport.swift */; };
 		E1A111112F90000100ABCDEF /* TripPlannerUsernameSearchController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A111102F90000100ABCDEF /* TripPlannerUsernameSearchController.swift */; };
 		E1B200062FA0000100ABCDEF /* SocialActivityEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B200012FA0000100ABCDEF /* SocialActivityEvent.swift */; };
 		E1B200072FA0000100ABCDEF /* SocialActivityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B200022FA0000100ABCDEF /* SocialActivityService.swift */; };
@@ -163,25 +159,9 @@
 		E1B200092FA0000100ABCDEF /* SocialView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B200042FA0000100ABCDEF /* SocialView.swift */; };
 		E2A100022FB1000100A1B2C3 /* ProfileBadgeShowcaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A100012FB1000100A1B2C3 /* ProfileBadgeShowcaseView.swift */; };
 		E2A100042FB1000100A1B2C3 /* ProfileTravelSnapshotCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A100032FB1000100A1B2C3 /* ProfileTravelSnapshotCard.swift */; };
-		E3C000062FC0000100A1B2C3 /* MediaGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C000022FC0000100A1B2C3 /* MediaGuide.swift */; };
-		E3C000072FC0000100A1B2C3 /* MediaGuideService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C000032FC0000100A1B2C3 /* MediaGuideService.swift */; };
-		E3C000082FC0000100A1B2C3 /* MediaGuideListViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C000042FC0000100A1B2C3 /* MediaGuideListViewModel.swift */; };
-		E3C000092FC0000100A1B2C3 /* MediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C000052FC0000100A1B2C3 /* MediaView.swift */; };
-		E3C0000F2FC0000200A1B2C3 /* MediaPodcastEpisode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C0000E2FC0000200A1B2C3 /* MediaPodcastEpisode.swift */; };
 /* End PBXBuildFile section */
 
-/* Begin PBXContainerItemProxy section */
-        F82612220000000000000009 = {isa = PBXContainerItemProxy; containerPortal = 17AFEC822EC2C3D800B9585B; proxyType = 1; remoteGlobalIDString = F82612220000000000000007; remoteInfo = ExpenseNotificationService; };
-/* End PBXContainerItemProxy section */
-
-/* Begin PBXCopyFilesBuildPhase section */
-        F82612220000000000000006 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (F82612220000000000000004, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
-/* End PBXCopyFilesBuildPhase section */
-
 /* Begin PBXFileReference section */
-        F82612220000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpenseNotificationService/NotificationService.swift; sourceTree = SOURCE_ROOT; };
-        F82612220000000000000002 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ExpenseNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-
 		1700C6812F5120D300906A35 /* DiscoveryControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoveryControlsView.swift; sourceTree = "<group>"; };
 		170C20C02F4790E00090BA78 /* CountryAdvisoryCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryAdvisoryCard.swift; sourceTree = "<group>"; };
 		170C20C12F4790E00090BA78 /* CountryDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryDetailView.swift; sourceTree = "<group>"; };
@@ -268,7 +248,6 @@
 		170C21252F4790E00090BA78 /* WrapChips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrapChips.swift; sourceTree = "<group>"; };
 		170C21832F7100010090BA78 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		170C21852F7100010090BA78 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
-		E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = TripExpenseExport.xcstrings; sourceTree = "<group>"; };
 		170C227E2F47A9880090BA78 /* ScorePill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScorePill.swift; sourceTree = "<group>"; };
 		170F3EBF2F218C6C0083E900 /* APIConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIConfig.swift; sourceTree = "<group>"; };
 		17104CD62F49697500864630 /* WhenToGoCountryDrawerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhenToGoCountryDrawerView.swift; sourceTree = "<group>"; };
@@ -327,7 +306,6 @@
 		17F2E15F2F4C3C27009A7E6D /* CountryScoreSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryScoreSection.swift; sourceTree = "<group>"; };
 		17F9A0002F60000100AA0001 /* VisaRequirementsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisaRequirementsStore.swift; sourceTree = "<group>"; };
 		17F9A0002F70000100000001 /* CountryOverviewDescriptionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CountryOverviewDescriptionStore.swift; sourceTree = "<group>"; };
-		E1A111132F90000100ABCDEF /* TripPlannerExpenseExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripPlannerExpenseExport.swift; sourceTree = "<group>"; };
 		E1A111102F90000100ABCDEF /* TripPlannerUsernameSearchController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripPlannerUsernameSearchController.swift; sourceTree = "<group>"; };
 		E1B200012FA0000100ABCDEF /* SocialActivityEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialActivityEvent.swift; sourceTree = "<group>"; };
 		E1B200022FA0000100ABCDEF /* SocialActivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialActivityService.swift; sourceTree = "<group>"; };
@@ -335,11 +313,6 @@
 		E1B200042FA0000100ABCDEF /* SocialView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialView.swift; sourceTree = "<group>"; };
 		E2A100012FB1000100A1B2C3 /* ProfileBadgeShowcaseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileBadgeShowcaseView.swift; sourceTree = "<group>"; };
 		E2A100032FB1000100A1B2C3 /* ProfileTravelSnapshotCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTravelSnapshotCard.swift; sourceTree = "<group>"; };
-		E3C000022FC0000100A1B2C3 /* MediaGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaGuide.swift; sourceTree = "<group>"; };
-		E3C000032FC0000100A1B2C3 /* MediaGuideService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaGuideService.swift; sourceTree = "<group>"; };
-		E3C000042FC0000100A1B2C3 /* MediaGuideListViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaGuideListViewModel.swift; sourceTree = "<group>"; };
-		E3C000052FC0000100A1B2C3 /* MediaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaView.swift; sourceTree = "<group>"; };
-		E3C0000E2FC0000200A1B2C3 /* MediaPodcastEpisode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPodcastEpisode.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -386,7 +359,6 @@
 			isa = PBXGroup;
 			children = (
 				17C1D3342F594CD100FD768B /* Planning */,
-				E3C000012FC0000100A1B2C3 /* Media */,
 				179439C72F53FCB800993FB2 /* Feedback */,
 				170C22592F479B840090BA78 /* Legal */,
 				170C22582F479B7D0090BA78 /* MyTravels */,
@@ -885,7 +857,6 @@
 			children = (
 				170C21832F7100010090BA78 /* InfoPlist.xcstrings */,
 				170C21852F7100010090BA78 /* Localizable.xcstrings */,
-				E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */,
 				1732C3C72F633D970096ABC1 /* intro-video.mp4 */,
 				1776C9622F50FCE300AFC488 /* global_languages.json */,
 				170C21102F4790E00090BA78 /* intro.mp4 */,
@@ -983,7 +954,6 @@
 		17AFEC812EC2C3D800B9585B = {
 			isa = PBXGroup;
 			children = (
-                F82612220000000000000001,
 				1758A77F2F5807C100F7AC02 /* DesignSystem */,
 				171EC56E2F53590600FCB4AB /* GeoJsonLoader.swift */,
 				171EC56A2F5358A700FCB4AB /* travelaf.world.full.geo.json */,
@@ -1005,7 +975,6 @@
 		17AFEC8B2EC2C3D800B9585B /* Products */ = {
 			isa = PBXGroup;
 			children = (
-                F82612220000000000000002,
 				17AFEC8A2EC2C3D800B9585B /* Travel Adventure Finder.app */,
 			);
 			name = Products;
@@ -1026,7 +995,6 @@
 			isa = PBXGroup;
 			children = (
 				17C1D3352F594CD700FD768B /* PlanningView.swift */,
-				E1A111132F90000100ABCDEF /* TripPlannerExpenseExport.swift */,
 				E1A111102F90000100ABCDEF /* TripPlannerUsernameSearchController.swift */,
 			);
 			path = Planning;
@@ -1095,65 +1063,9 @@
 			path = Models;
 			sourceTree = "<group>";
 		};
-		E3C000012FC0000100A1B2C3 /* Media */ = {
-			isa = PBXGroup;
-			children = (
-				E3C0000A2FC0000100A1B2C3 /* Models */,
-				E3C0000B2FC0000100A1B2C3 /* Services */,
-				E3C0000C2FC0000100A1B2C3 /* ViewModels */,
-				E3C0000D2FC0000100A1B2C3 /* Views */,
-			);
-			path = Media;
-			sourceTree = "<group>";
-		};
-		E3C0000A2FC0000100A1B2C3 /* Models */ = {
-			isa = PBXGroup;
-			children = (
-				E3C000022FC0000100A1B2C3 /* MediaGuide.swift */,
-				E3C0000E2FC0000200A1B2C3 /* MediaPodcastEpisode.swift */,
-			);
-			path = Models;
-			sourceTree = "<group>";
-		};
-		E3C0000B2FC0000100A1B2C3 /* Services */ = {
-			isa = PBXGroup;
-			children = (
-				E3C000032FC0000100A1B2C3 /* MediaGuideService.swift */,
-			);
-			path = Services;
-			sourceTree = "<group>";
-		};
-		E3C0000C2FC0000100A1B2C3 /* ViewModels */ = {
-			isa = PBXGroup;
-			children = (
-				E3C000042FC0000100A1B2C3 /* MediaGuideListViewModel.swift */,
-			);
-			path = ViewModels;
-			sourceTree = "<group>";
-		};
-		E3C0000D2FC0000100A1B2C3 /* Views */ = {
-			isa = PBXGroup;
-			children = (
-				E3C000052FC0000100A1B2C3 /* MediaView.swift */,
-			);
-			path = Views;
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-        F82612220000000000000007 /* ExpenseNotificationService */ = {
-            isa = PBXNativeTarget;
-            buildConfigurationList = F82612220000000000000010;
-            buildPhases = (F82612220000000000000005, );
-            buildRules = ();
-            dependencies = ();
-            name = ExpenseNotificationService;
-            productName = ExpenseNotificationService;
-            productReference = F82612220000000000000002;
-            productType = "com.apple.product-type.app-extension";
-        };
-
 		17AFEC892EC2C3D800B9585B /* TravelScoreriOS */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 17AFEC952EC2C3D900B9585B /* Build configuration list for PBXNativeTarget "TravelScoreriOS" */;
@@ -1161,12 +1073,10 @@
 				17AFEC862EC2C3D800B9585B /* Sources */,
 				17AFEC872EC2C3D800B9585B /* Frameworks */,
 				17AFEC882EC2C3D800B9585B /* Resources */,
-                F82612220000000000000006,
 			);
 			buildRules = (
 			);
 			dependencies = (
-                F82612220000000000000008,
 			);
 			name = TravelScoreriOS;
 			packageProductDependencies = (
@@ -1218,7 +1128,6 @@
 			projectRoot = "";
 			targets = (
 				17AFEC892EC2C3D800B9585B /* TravelScoreriOS */,
-                F82612220000000000000007,
 			);
 		};
 /* End PBXProject section */
@@ -1231,7 +1140,6 @@
 				170C217C2F4790E00090BA78 /* Assets.xcassets in Resources */,
 				170C21822F7100010090BA78 /* InfoPlist.xcstrings in Resources */,
 				170C21842F7100010090BA78 /* Localizable.xcstrings in Resources */,
-				E1A111142F90000100ABCDEF /* TripExpenseExport.xcstrings in Resources */,
 				1732C3C82F633D970096ABC1 /* intro-video.mp4 in Resources */,
 				1776C9632F50FCE800AFC488 /* global_languages.json in Resources */,
 				170C217D2F4790E00090BA78 /* auth_loop.mp4 in Resources */,
@@ -1244,13 +1152,7 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
-/* Begin PBXTargetDependency section */
-        F82612220000000000000008 = {isa = PBXTargetDependency; target = F82612220000000000000007; targetProxy = F82612220000000000000009; };
-/* End PBXTargetDependency section */
-
 /* Begin PBXSourcesBuildPhase section */
-        F82612220000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (F82612220000000000000003, ); runOnlyForDeploymentPostprocessing = 0; };
-
 		17AFEC862EC2C3D800B9585B /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -1284,7 +1186,6 @@
 				E2A100042FB1000100A1B2C3 /* ProfileTravelSnapshotCard.swift in Sources */,
 				170C21372F4790E00090BA78 /* ProfileHeaderView.swift in Sources */,
 				17C1D3362F594CDA00FD768B /* PlanningView.swift in Sources */,
-				E1A111122F90000100ABCDEF /* TripPlannerExpenseExport.swift in Sources */,
 				E1A111112F90000100ABCDEF /* TripPlannerUsernameSearchController.swift in Sources */,
 				170C21382F4790E00090BA78 /* ProfileInfoSection.swift in Sources */,
 				170C21392F4790E00090BA78 /* ProfileView.swift in Sources */,
@@ -1361,11 +1262,6 @@
 				E1B200072FA0000100ABCDEF /* SocialActivityService.swift in Sources */,
 				E1B200082FA0000100ABCDEF /* SocialFeedViewModel.swift in Sources */,
 				E1B200092FA0000100ABCDEF /* SocialView.swift in Sources */,
-				E3C000062FC0000100A1B2C3 /* MediaGuide.swift in Sources */,
-				E3C0000F2FC0000200A1B2C3 /* MediaPodcastEpisode.swift in Sources */,
-				E3C000072FC0000100A1B2C3 /* MediaGuideService.swift in Sources */,
-				E3C000082FC0000100A1B2C3 /* MediaGuideListViewModel.swift in Sources */,
-				E3C000092FC0000100A1B2C3 /* MediaView.swift in Sources */,
 				1758A77E2F57F16800F7AC02 /* WeightPreset.swift in Sources */,
 				170C21692F4790E00090BA78 /* LegalView.swift in Sources */,
 				17AE40612F50EBC300495208 /* ProfileSettingsDeletionCoordinator.swift in Sources */,
@@ -1405,45 +1301,6 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-        F82612220000000000000011 = {
-            isa = XCBuildConfiguration;
-            buildSettings = {
-                APPLICATION_EXTENSION_API_ONLY = YES;
-                CODE_SIGN_STYLE = Automatic;
-                DEVELOPMENT_TEAM = SVZL633CJV;
-                CURRENT_PROJECT_VERSION = 1;
-                MARKETING_VERSION = 3.2;
-                GENERATE_INFOPLIST_FILE = YES;
-                INFOPLIST_FILE = ExpenseNotificationService/Info.plist;
-                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-                PRODUCT_BUNDLE_IDENTIFIER = com.iitslamaa.TravelScoreriOS.ExpenseNotificationService;
-                PRODUCT_NAME = "$(TARGET_NAME)";
-                SKIP_INSTALL = YES;
-                SWIFT_VERSION = 5.0;
-                TARGETED_DEVICE_FAMILY = "1,2";
-            };
-            name = Debug;
-        };
-        F82612220000000000000012 = {
-            isa = XCBuildConfiguration;
-            buildSettings = {
-                APPLICATION_EXTENSION_API_ONLY = YES;
-                CODE_SIGN_STYLE = Automatic;
-                DEVELOPMENT_TEAM = SVZL633CJV;
-                CURRENT_PROJECT_VERSION = 1;
-                MARKETING_VERSION = 3.2;
-                GENERATE_INFOPLIST_FILE = YES;
-                INFOPLIST_FILE = ExpenseNotificationService/Info.plist;
-                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-                PRODUCT_BUNDLE_IDENTIFIER = com.iitslamaa.TravelScoreriOS.ExpenseNotificationService;
-                PRODUCT_NAME = "$(TARGET_NAME)";
-                SKIP_INSTALL = YES;
-                SWIFT_VERSION = 5.0;
-                TARGETED_DEVICE_FAMILY = "1,2";
-            };
-            name = Release;
-        };
-
 		17AFEC932EC2C3D900B9585B /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1568,10 +1425,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				APS_ENVIRONMENT = development;
 				CODE_SIGN_ENTITLEMENTS = TravelScorerIOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = SVZL633CJV;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1587,7 +1443,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.2;
+				MARKETING_VERSION = 3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.iitslamaa.TravelScoreriOS;
 				PRODUCT_NAME = "Travel Adventure Finder";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1605,10 +1461,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				APS_ENVIRONMENT = production;
 				CODE_SIGN_ENTITLEMENTS = TravelScorerIOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = SVZL633CJV;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1624,7 +1479,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.2;
+				MARKETING_VERSION = 3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.iitslamaa.TravelScoreriOS;
 				PRODUCT_NAME = "Travel Adventure Finder";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1640,8 +1495,6 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-        F82612220000000000000010 = {isa = XCConfigurationList; buildConfigurations = (F82612220000000000000011, F82612220000000000000012, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-
 		17AFEC852EC2C3D800B9585B /* Build configuration list for PBXProject "TravelScoreriOS" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

@@ -89,7 +89,6 @@ final class SessionManager: ObservableObject {
     }
 
     func signOut() async {
-        await TripExpensePushDelegate.unregisterStoredToken()
         try? await supabase.signOut()
         if isAuthSuppressed != false { isAuthSuppressed = false }
         if didContinueAsGuest != false { didContinueAsGuest = false }

@@ -68,7 +68,7 @@ struct CountrySingleSelectView: View {
 
                 List {
                     if let selectedCountry {
-                        Section(String(localized: "common.selected")) {
+                        Section("Selected") {
                             Button {
                                 toggleSelection(selectedCountry.code)
                             } label: {

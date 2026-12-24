@@ -413,8 +413,3 @@ entrypoint = "./functions/send-feedback-email/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/send-feedback-email/*.html" ]
-
-[functions.trip-expense-push]
-enabled = true
-verify_jwt = false
-entrypoint = "./functions/trip-expense-push/index.ts"
