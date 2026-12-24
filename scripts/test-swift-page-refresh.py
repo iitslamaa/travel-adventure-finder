@@ -80,3 +80,8 @@ for name in ("TripPlannerDetailView", "TripPlannerChecklistEditorView",
     constructor = planner.split(f"{name}(\n", 1)[1].splitlines()[0].strip()
     assert constructor == ("tripStore: store," if name == "TripPlannerDetailView" else "tripStore: tripStore,"), name
 print("PASS: all live-trip navigation destinations receive the same required TripPlannerStore explicitly.")
+
+# A C-string %s expects a pointer, whereas the checklist passes a Swift String.
+visa_formats = catalog["strings"]["trip_planner.checklist.visa_items_format"]["localizations"]
+assert all("%s" not in locale["stringUnit"]["value"] for locale in visa_formats.values())
+print("PASS: checklist visa count formats do not interpret Swift strings as C pointers.")
