@@ -18,7 +18,6 @@ struct FriendRequestsView: View {
     @EnvironmentObject private var socialNav: SocialNavigationController
     @StateObject private var vm = FriendRequestsViewModel()
     @FocusState private var isSearchFocused: Bool
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
 
     private func socialHorizontalInset(for width: CGFloat) -> CGFloat {
         switch width {
@@ -37,10 +36,6 @@ struct FriendRequestsView: View {
         max(width - (socialHorizontalInset(for: width) * 2), 0)
     }
 
-    private var searchResultsMaxHeight: CGFloat {
-        280
-    }
-
     private var isSearching: Bool {
         !vm.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -49,7 +44,6 @@ struct FriendRequestsView: View {
         GeometryReader { geo in
             let horizontalInset = socialHorizontalInset(for: geo.size.width)
             let contentWidth = socialContentWidth(for: geo.size.width)
-            let tabOcclusionHeight = floatingTabBarInset + 20
 
             ZStack {
                 VStack(spacing: 0) {
@@ -58,8 +52,7 @@ struct FriendRequestsView: View {
                     contentView(contentWidth: contentWidth)
                         .padding(.top, -4)
                         .frame(maxHeight: .infinity)
-                        .padding(.bottom, tabOcclusionHeight)
-                        .clipped()
+                        .floatingDockViewport()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
@@ -120,11 +113,9 @@ struct FriendRequestsView: View {
     }
 
     private func contentView(contentWidth: CGFloat) -> some View {
-        VStack(spacing: 18) {
-            requestsCard(width: contentWidth)
-
-            ScrollView {
-                LazyVStack(spacing: 18) {
+        ScrollView {
+            LazyVStack(spacing: 18) {
+                requestsCard(width: contentWidth)
                     if vm.isLoading && vm.incomingRequests.isEmpty && vm.outgoingRequests.isEmpty && !isSearching {
                         ProgressView(localizedString("friend_requests.loading", defaultValue: "Loading requests..."))
                             .frame(maxWidth: .infinity)
@@ -149,13 +140,12 @@ struct FriendRequestsView: View {
                         !isSearching {
                         emptyStateCard(width: contentWidth)
                     }
-                }
-                .frame(width: contentWidth)
-                .padding(.bottom, 16)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: contentWidth)
+            .padding(.top, 16)
+            .padding(.bottom, 16)
         }
-        .padding(.top, 16)
+        .scrollDismissesKeyboard(.interactively)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -200,7 +190,7 @@ struct FriendRequestsView: View {
             Group {
                 if vm.isSearching {
                     ProgressView(localizedString("friend_requests.search.loading", defaultValue: "Searching..."))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                        .frame(maxWidth: .infinity, minHeight: 88, alignment: .center)
                 } else if vm.searchResults.isEmpty {
                     VStack(spacing: 8) {
                         Text(localizedString("friend_requests.search.empty.title", defaultValue: "No people found"))
@@ -212,21 +202,17 @@ struct FriendRequestsView: View {
                             .foregroundStyle(.black.opacity(0.7))
                             .multilineTextAlignment(.center)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .frame(maxWidth: .infinity, minHeight: 88, alignment: .center)
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(vm.searchResults) { profile in
-                                searchResultRow(for: profile)
-                            }
+                    VStack(spacing: 0) {
+                        ForEach(vm.searchResults) { profile in
+                            searchResultRow(for: profile)
                         }
                     }
-                    .scrollIndicators(.hidden)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .frame(maxWidth: .infinity, alignment: .top)
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: searchResultsMaxHeight)
         }
     }
 

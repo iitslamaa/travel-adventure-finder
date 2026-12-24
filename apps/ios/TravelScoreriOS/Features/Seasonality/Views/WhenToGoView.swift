@@ -11,7 +11,6 @@ import SwiftUI
 struct WhenToGoView: View {
     @StateObject private var viewModel: WhenToGoViewModel
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     
     init(countries: [Country], weightsStore: ScoreWeightsStore, traveledStore: TraveledStore) {
         _viewModel = StateObject(
@@ -34,11 +33,10 @@ struct WhenToGoView: View {
                     .foregroundStyle(.secondary)
             }
             content
-                .padding(.bottom, 10)
+                .floatingDockViewport()
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
-        .padding(.bottom, 12)
         .sheet(isPresented: $isDrawerOpen) {
             if let selected = viewModel.selectedCountry {
                 NavigationStack {
@@ -108,7 +106,7 @@ struct WhenToGoView: View {
                         )
                     }
                 }
-                .padding(.bottom, floatingTabBarInset + 8)
+                .padding(.bottom, 16)
             }
         }
         .scrollIndicators(.hidden)

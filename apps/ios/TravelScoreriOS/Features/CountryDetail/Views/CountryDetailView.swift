@@ -70,7 +70,6 @@ struct CountryDetailView: View {
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @EnvironmentObject private var sessionManager: SessionManager
     @EnvironmentObject private var profileVM: ProfileViewModel
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @StateObject private var visaStore = VisaRequirementsStore.shared
     @State private var scrollAnchor: String? = nil
     @State private var countryLanguageProfile: CountryLanguageProfile?
@@ -414,9 +413,10 @@ struct CountryDetailView: View {
                             .id("countryDetailTop")
                             .padding(.top, 24)
                             .padding(.horizontal)
-                            .padding(.bottom, floatingTabBarInset + 14)
+                            .padding(.bottom, 16)
                             .frame(width: geometry.size.width, alignment: .top)
                         }
+                        .floatingDockViewport()
                     }
                 }
             }

@@ -10,7 +10,6 @@ struct ScoreWorldMapView: View {
     let countries: [Country]
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @EnvironmentObject private var traveledStore: TraveledStore
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @State private var freshCountries: [Country]?
     private var displayedCountries: [Country] {
         guard let freshCountries else { return countries }
@@ -54,7 +53,7 @@ struct ScoreWorldMapView: View {
                     onDismiss: { selectedCountryISO = nil }
                 )
                 .padding(.horizontal, Theme.pageHorizontalInset)
-                .padding(.bottom, floatingTabBarInset + 10)
+                .floatingDockViewport(gap: 10, alignment: .bottom)
                 .transition(.move(edge: .bottom))
                 .animation(.easeInOut, value: selectedCountryISO)
             }

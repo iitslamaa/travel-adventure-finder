@@ -222,6 +222,7 @@ struct WhenToGoCountryDrawerView: View {
             NavigationStack {
                 CountryDetailView(country: country.country)
                     .environment(\.floatingTabBarInset, 0)
+                    .environment(\.floatingDockTop, nil)
             }
             .presentationBackground(.clear)
             .preferredColorScheme(.light)

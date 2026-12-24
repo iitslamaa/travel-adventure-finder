@@ -72,3 +72,49 @@ feed were visually inspected. Opening the visited picker no longer crashes:
 selecting a temporary draft enabled Save, deselecting it disabled Save, and
 closing the picker returned to the unchanged 52-country list. Xcode remained
 in the running state after this interaction. No live membership was edited.
+
+## Follow-up: app-wide page viewport and dock clearance
+
+Friends previously subtracted the entire tab-bar height from a viewport
+that iOS had already partially reserved. This left a large strip of unused
+background above the dock while the notebook clipped remaining friends.
+The new shared viewport measures the actual upper edge of the floating
+dock in global coordinates and reserves only the necessary overlap plus
+an 8-point gap (10 for map drawers). A dock-free modal uses its native
+layout. Paper clipping is confined to the notebook's rounded border.
+
+The source audit covers all tab roots and docked navigation routes:
+Discovery, country lists/details, score and discovery maps and map drawers,
+When To Go and its country detail sheet, Social, Friends, Requests, own and
+other profiles, visited and bucket lists, trip planner/list/composer/detail,
+basics/friends/availability/countries/itinerary editors, checklist, visas,
+packing, app guides, expenses, trip score breakdown, Media, More, Feedback,
+and Legal. Requests now has a single scrolling viewport for incoming,
+search and sent sections instead of nested, hard-limited scroll areas.
+Auth, full-screen settings, and dock-free sheets retain their independent
+safe-area layouts. Short pages do not stretch cards to fill unused space.
+
+### Simulator validation (this follow-up)
+
+- iPhone 17 (iOS 26.1): Friends, Requests, own profile and settings sheet,
+  Discovery country list and country detail, Plan, Trip Planner, New
+  Zealand trip detail, Expenses and Add Expense sheet, Media, More, Legal.
+- vish (iOS 17.5): Friends, another user's profile, Requests, When To Go
+  including country drawer and full details sheet, world map, Plan, Visited,
+  Bucket List, Add Countries sheet with a reversible draft selection and
+  unchanged 52-country count, Trip Planner, New Zealand detail, checklist,
+  Visas, Apps to download, What to pack, and Expenses. Xcode remained running.
+- The Friends notebook ends just above the dock in both screenshots; the
+  original background, paper texture, avatar rows, and navigation remain.
+  The New Zealand expense total and outstanding balance match both devices.
+- The new `scripts/test-swift-dock-layout.py` compiles the actual Swift
+  clearance calculation and checks dock overlap, safe area already reserved,
+  keyboard, nil modal geometry, invalid geometry, and route adoption.
+  All six Swift regression scripts passed (dock, country membership,
+  catalog, refresh, performance, expenses).
+- Unknown: not every leaf route, locale, dynamic type setting, long-list
+  scroll position, or keyboard/empty/loading combination was manually
+  inspected. Simulator automation did not reliably reproduce a long swipe
+  on Friends; no claim is made that the final row was reached manually.
+  The source and viewport tests cover the common layout fix. No actual trip,
+  membership, friend request or expense was edited in this validation.

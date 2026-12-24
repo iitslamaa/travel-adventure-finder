@@ -154,6 +154,67 @@ extension EnvironmentValues {
     }
 }
 
+// Use the dock's real top edge, not an estimated height. NavigationStack
+// and UIKit can already reserve some bottom space on different iOS releases.
+private struct FloatingDockTopPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat? = nil
+
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = nextValue() ?? value
+    }
+}
+
+private struct FloatingDockTopEnvironmentKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    var floatingDockTop: CGFloat? {
+        get { self[FloatingDockTopEnvironmentKey.self] }
+        set { self[FloatingDockTopEnvironmentKey.self] = newValue }
+    }
+}
+
+/// A page's actual visible bottom varies by route, device and keyboard.
+/// Reserve only the part of that viewport obscured by the painted dock.
+enum FloatingDockLayout {
+    static func clearance(viewportBottom: CGFloat, dockTop: CGFloat?, gap: CGFloat = 8) -> CGFloat {
+        guard let dockTop, dockTop.isFinite, viewportBottom.isFinite else { return 0 }
+        return max(0, viewportBottom - dockTop + gap)
+    }
+}
+
+private struct FloatingDockViewportModifier: ViewModifier {
+    @Environment(\.floatingDockTop) private var dockTop
+    let gap: CGFloat
+    let alignment: Alignment
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let dockTop {
+            GeometryReader { geometry in
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                    .padding(.bottom, FloatingDockLayout.clearance(
+                        viewportBottom: geometry.frame(in: .global).maxY,
+                        dockTop: dockTop,
+                        gap: gap
+                    ))
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// Apply once to a docked page's scroll viewport/paper panel, never to
+    /// both the viewport and its contents. Sheets without the dock opt out.
+    func floatingDockViewport(gap: CGFloat = 8, alignment: Alignment = .top) -> some View {
+        modifier(FloatingDockViewportModifier(gap: gap, alignment: alignment))
+    }
+}
+
 // Keep the observed profile model local to the route that needs it.
 private struct OwnSocialProfileDestination: View {
     @EnvironmentObject private var profileVM: ProfileViewModel
@@ -192,6 +253,7 @@ struct RootTabView: View {
 
     @State private var selectedTab: Tab = .discovery
     @State private var floatingTabBarInset: CGFloat = 0
+    @State private var floatingDockTop: CGFloat?
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -262,6 +324,7 @@ struct RootTabView: View {
                                     key: FloatingTabBarInsetPreferenceKey.self,
                                     value: tabGeo.size.height + geo.safeAreaInsets.bottom + 6
                                 )
+                                .preference(key: FloatingDockTopPreferenceKey.self, value: tabGeo.frame(in: .global).minY)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -274,6 +337,10 @@ struct RootTabView: View {
             if floatingTabBarInset != inset { floatingTabBarInset = inset }
         }
         .environment(\.floatingTabBarInset, floatingTabBarInset)
+        .onPreferenceChange(FloatingDockTopPreferenceKey.self) { top in
+            if floatingDockTop != top { floatingDockTop = top }
+        }
+        .environment(\.floatingDockTop, floatingDockTop)
         .onChange(of: sessionManager.isAuthenticated) { _, isAuthenticated in
             guard !isAuthenticated else { return }
             resetNavigationState()
@@ -631,8 +698,9 @@ struct MediaView: View {
                     }
                     .padding(.horizontal, Theme.pageHorizontalInset)
                     .padding(.top, 18)
-                    .padding(.bottom, 120)
+                    .padding(.bottom, 16)
                 }
+                .floatingDockViewport()
             }
         }
         .navigationTitle("")
@@ -729,8 +797,9 @@ struct MoreView: View {
                     }
                     .padding(.horizontal, Theme.pageHorizontalInset)
                     .padding(.top, 18)
-                    .padding(.bottom, 120)
+                    .padding(.bottom, 16)
                 }
+                .floatingDockViewport()
             }
         }
         .navigationTitle("")

@@ -492,7 +492,6 @@ struct PlanningView: View {
 // MARK: - Lists Root
 
 struct ListsView: View {
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @EnvironmentObject private var sharedTripInbox: SharedTripInboxStore
     @State private var scrollAnchor: String? = nil
 
@@ -555,11 +554,11 @@ struct ListsView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, Theme.pageHorizontalInset)
                     .padding(.top, 18)
-                    .padding(.bottom, floatingTabBarInset + 12)
+                    .padding(.bottom, 16)
                 }
+                .floatingDockViewport()
                 .scrollContentBackground(.hidden)
                 .background(Color.clear)
-                .safeAreaPadding(.bottom)
                 .navigationBarTitleDisplayMode(.inline)
             }
         }
@@ -788,6 +787,7 @@ struct PlanningCountryPickerView: View {
             )
             .frame(maxHeight: .infinity, alignment: .top)
             .environment(\.floatingTabBarInset, 0)
+            .environment(\.floatingDockTop, nil)
             .disabled(isSaving)
         }
         .onChange(of: selectedIds) { old, new in
@@ -4139,6 +4139,7 @@ struct TripPlannerView: View {
                     .padding(.top, 18)
                     .padding(.bottom, 32)
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
 
             }
@@ -5082,8 +5083,9 @@ private struct TripPlannerComposerView: View {
                         }
                         .padding(.horizontal, Theme.pageHorizontalInset)
                         .padding(.top, 18)
-                        .padding(.bottom, 100)
+                        .padding(.bottom, 24)
                     }
+                    .floatingDockViewport()
                     .scrollIndicators(.hidden)
                 }
             }
@@ -5908,6 +5910,7 @@ private struct TripPlannerDetailView: View {
                     .padding(.top, 18)
                     .padding(.bottom, 32)
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
         }
@@ -6427,6 +6430,7 @@ private struct TripPlannerBasicsEditorView: View {
                     .padding(.top, 18)
                     .padding(.bottom, 32)
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
         }
@@ -6599,6 +6603,7 @@ private struct TripPlannerFriendsEditorView: View {
                             .padding(.bottom, 32)
                         }
                     }
+                    .floatingDockViewport()
                     .scrollIndicators(.hidden)
                 }
             }
@@ -7289,6 +7294,7 @@ private struct TripPlannerAvailabilityEditorView: View {
                     .padding(.top, 18)
                     .padding(.bottom, 32)
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
         }
@@ -8169,6 +8175,7 @@ private struct TripPlannerCountriesEditorView: View {
                             .padding(.bottom, 32)
                         }
                     }
+                    .floatingDockViewport()
                     .scrollIndicators(.hidden)
                 }
             }
@@ -8391,6 +8398,7 @@ private struct TripPlannerItineraryEditorView: View {
                         .padding(.bottom, 32)
                     }
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
         }
@@ -8797,6 +8805,7 @@ private struct TripPlannerAppsToDownloadView: View {
                     .padding(.top, 18)
                     .padding(.bottom, 32)
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
         }
@@ -9406,6 +9415,7 @@ private struct TripPlannerChecklistEditorView: View {
                     .padding(.top, 18)
                     .padding(.bottom, 32)
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
         }
@@ -10231,6 +10241,7 @@ private struct TripPlannerVisaChecklistView: View {
                         .padding(.bottom, 32)
                     }
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
         }
@@ -10361,6 +10372,7 @@ private struct TripPlannerPackingListView: View {
                     .padding(.top, 18)
                     .padding(.bottom, 32)
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
         }
@@ -11338,6 +11350,7 @@ private struct TripPlannerExpensesEditorView: View {
                     .padding(.top, 18)
                     .padding(.bottom, 32)
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
 
@@ -13825,6 +13838,7 @@ private struct TripPlannerTripScoreBreakdownView: View {
                     .padding(.top, 18)
                     .padding(.bottom, 32)
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
         }

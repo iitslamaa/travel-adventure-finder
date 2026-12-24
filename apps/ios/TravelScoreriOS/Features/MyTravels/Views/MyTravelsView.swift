@@ -10,7 +10,6 @@ struct MyTravelsView: View {
     @EnvironmentObject private var traveledStore: TraveledStore
     @EnvironmentObject private var profileVM: ProfileViewModel
     @EnvironmentObject private var bucketListStore: BucketListStore
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @State private var countries: [Country] = []
     @State private var traveledCountryIds: Set<String> = []
     @State private var isLoading: Bool = true
@@ -48,6 +47,7 @@ struct MyTravelsView: View {
                         .background(Theme.listCardBackground())
                         .padding(.horizontal, Theme.pageHorizontalInset)
                     }
+                    .floatingDockViewport()
                 } else {
                     VStack(spacing: 10) {
                         if visitedCountries.count > 5 || !searchText.isEmpty {
@@ -73,8 +73,9 @@ struct MyTravelsView: View {
                                 }
                             }
                             .padding(.horizontal, Theme.pageHorizontalInset)
-                            .padding(.bottom, floatingTabBarInset + 12)
+                            .padding(.bottom, 16)
                         }
+                        .floatingDockViewport()
                         .scrollIndicators(.hidden)
                         .scrollDismissesKeyboard(.interactively)
                     }

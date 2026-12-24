@@ -4,7 +4,6 @@ import Nuke
 
 struct SocialView: View {
     @EnvironmentObject private var socialNav: SocialNavigationController
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
 
     let userId: UUID
 
@@ -27,8 +26,9 @@ struct SocialView: View {
                         activitySection
                             .frame(width: contentWidth)
                             .frame(maxWidth: .infinity)
-                            .padding(.bottom, max(floatingTabBarInset + 24, 112))
+                            .padding(.bottom, 16)
                     }
+                    .floatingDockViewport()
                 }
             }
         }

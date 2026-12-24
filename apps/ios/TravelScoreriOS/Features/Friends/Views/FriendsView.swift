@@ -13,7 +13,6 @@ struct FriendsView: View {
     private let showsBackButton: Bool
     @StateObject private var friendsVM = FriendsViewModel()
     @FocusState private var isSearchFocused: Bool
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
 
     private var isOwnFriendsPage: Bool {
         SupabaseManager.shared.currentUserId == userId
@@ -57,7 +56,6 @@ struct FriendsView: View {
         GeometryReader { geo in
             let horizontalInset = socialHorizontalInset(for: geo.size.width)
             let contentWidth = socialContentWidth(for: geo.size.width)
-            let tabOcclusionHeight = floatingTabBarInset + 20
 
             ZStack {
                 VStack(spacing: 0) {
@@ -66,8 +64,7 @@ struct FriendsView: View {
                     contentView(contentWidth: contentWidth)
                         .padding(.top, -4)
                         .frame(maxHeight: .infinity)
-                        .padding(.bottom, tabOcclusionHeight)
-                        .clipped()
+                        .floatingDockViewport()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
@@ -232,6 +229,7 @@ struct FriendsView: View {
                 }
             }
             .frame(width: contentWidth)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.top, 2)
         }

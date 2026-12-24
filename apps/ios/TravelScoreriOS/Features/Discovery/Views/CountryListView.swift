@@ -33,7 +33,6 @@ struct CountryListView: View {
     var mode: CountryListMode = .discovery
 
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @Environment(\.locale) private var locale
 
     private struct SearchEntry {
@@ -129,7 +128,7 @@ struct CountryListView: View {
         )
         .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
         .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        .floatingDockViewport()
         .frame(maxWidth: .infinity)
         .navigationDestination(item: $selectedCountry) { country in
             CountryDetailView(country: country)
@@ -171,14 +170,7 @@ struct CountryListView: View {
                     .listRowInsets(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10))
                     .listRowBackground(Color.clear)
             }
-            if floatingTabBarInset > 0 {
-                Color.clear
-                    .frame(height: floatingTabBarInset)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .accessibilityHidden(true)
-            }
+
         }
         .frame(maxHeight: .infinity)
         .listStyle(.plain)

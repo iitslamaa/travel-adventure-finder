@@ -102,7 +102,6 @@ struct DiscoveryView: View {
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @EnvironmentObject private var sessionManager: SessionManager
     @EnvironmentObject private var traveledStore: TraveledStore
-    @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     @State private var showingWeights = false
     @State private var baseCountries: [Country] = CountryAPI.loadCachedCountries() ?? []
 
@@ -188,8 +187,9 @@ struct DiscoveryView: View {
                     .frame(maxWidth: .infinity)
                     .background(.clear)
                     .padding(.horizontal, Theme.pageHorizontalInset)
-                    .padding(.bottom, floatingTabBarInset + 12)
+                    .padding(.bottom, 16)
                 }
+                .floatingDockViewport()
                 .scrollIndicators(.hidden)
             }
 
