@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// One in-flight revalidation per page and identity. Both automatic and manual
 /// requests await the same work, so the native refresh indicator stays truthful.
@@ -30,18 +31,19 @@ private struct PageRefreshModifier: ViewModifier {
     @StateObject private var coordinator = PageRefreshCoordinator()
     let scope: String
     let showsButton: Bool
+    let page: String
     let action: @MainActor () async -> Void
 
     func body(content: Content) -> some View {
         content
             .scrollBounceBehavior(.always, axes: .vertical)
             .refreshable {
-                await coordinator.run(scope: scope, action: action)
+                await revalidate(reason: "pull")
             }
             .overlay(alignment: .topTrailing) {
                 if showsButton {
                     Button {
-                        Task { await coordinator.run(scope: scope, action: action) }
+                        Task { await revalidate(reason: "button") }
                     } label: {
                         Group {
                             if coordinator.isRefreshing {
@@ -67,15 +69,25 @@ private struct PageRefreshModifier: ViewModifier {
                 // Allows the already-rendered cache to appear before network work.
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                await coordinator.run(scope: scope, action: action)
+                await revalidate(reason: "appearance/foreground")
             }
+    }
+
+    private func revalidate(reason: String) async {
+        await coordinator.run(scope: scope) {
+            #if DEBUG
+            print("[PageRefresh] start \(page) trigger=\(reason)")
+            defer { print("[PageRefresh] finish \(page) trigger=\(reason)") }
+            #endif
+            await action()
+        }
     }
 }
 
 extension View {
     /// Attach once to a server-backed page, not individual rows or nested forms.
     /// The action must revalidate the server and preserve cached content on error.
-    func pageRefresh(scope: String = "", showsButton: Bool = false, action: @escaping @MainActor () async -> Void) -> some View {
-        modifier(PageRefreshModifier(scope: scope, showsButton: showsButton, action: action))
+    func pageRefresh(scope: String = "", showsButton: Bool = false, file: String = #fileID, line: UInt = #line, action: @escaping @MainActor () async -> Void) -> some View {
+        modifier(PageRefreshModifier(scope: scope, showsButton: showsButton, page: "\(file):\(line)", action: action))
     }
 }

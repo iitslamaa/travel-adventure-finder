@@ -4548,6 +4548,7 @@ struct TripPlannerView: View {
     @ViewBuilder
     private func tripDetailDestination(for trip: TripPlannerTrip) -> some View {
         TripPlannerDetailView(
+            tripStore: store,
             trip: trip,
             onSave: { updatedTrip in
                 store.upsert(updatedTrip)
@@ -4561,7 +4562,6 @@ struct TripPlannerView: View {
                 }
             }
         )
-        .environmentObject(store)
         .task {
             sharedTripInbox.markSeen(tripId: trip.id)
         }
@@ -5429,7 +5429,7 @@ private final class TripPlannerPackingCommitAction {
 }
 
 private struct TripPlannerDetailView: View {
-    @EnvironmentObject private var tripStore: TripPlannerStore
+    @ObservedObject var tripStore: TripPlannerStore
     @EnvironmentObject private var sessionManager: SessionManager
     @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
 
@@ -5459,11 +5459,13 @@ private struct TripPlannerDetailView: View {
     private let scoreWeightsStore = ScoreWeightsStore()
 
     init(
+        tripStore: TripPlannerStore,
         trip: TripPlannerTrip,
         onSave: @escaping (TripPlannerTrip) -> Void,
         onDelete: @escaping (TripPlannerDeleteChoice) -> Void,
         onAddToCalendar: @escaping (TripPlannerTrip) -> Void
     ) {
+        self.tripStore = tripStore
         let profileService = ProfileService(supabase: SupabaseManager.shared)
         let currentUserSnapshot = Self.seededCurrentUserSnapshot(profileService: profileService)
 
@@ -5775,6 +5777,7 @@ private struct TripPlannerDetailView: View {
 
         NavigationLink {
             TripPlannerExpensesEditorView(
+                tripStore: tripStore,
                 trip: displayedTrip,
                 participants: displayedTravelers,
                 currencyCode: effectivePlannerCurrencyCode,
@@ -5798,6 +5801,7 @@ private struct TripPlannerDetailView: View {
     private var statsSectionLink: some View {
         NavigationLink {
             TripPlannerTripScoreBreakdownView(
+                tripStore: tripStore,
                 tripID: trip.id,
                 passportPreferences: currentPassportPreferences,
                 countries: displayedCountries,
@@ -5967,6 +5971,7 @@ private struct TripPlannerDetailView: View {
         .navigationDestination(isPresented: $isShowingChecklistEditor) {
             if let presentation = checklistPresentation {
                 TripPlannerChecklistEditorView(
+                    tripStore: tripStore,
                     trip: presentation.trip,
                     actorId: presentation.actorId,
                     actorName: presentation.actorName,
@@ -8955,7 +8960,7 @@ private struct TripPlannerRideAppIcon: View {
 }
 
 private struct TripPlannerChecklistEditorView: View {
-    @EnvironmentObject private var tripStore: TripPlannerStore
+    @ObservedObject var tripStore: TripPlannerStore
     @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
 
     @State private var trip: TripPlannerTrip
@@ -8983,6 +8988,7 @@ private struct TripPlannerChecklistEditorView: View {
     @State private var showSaveSuccess = false
 
     init(
+        tripStore: TripPlannerStore,
         trip: TripPlannerTrip,
         actorId: UUID?,
         actorName: String,
@@ -8990,6 +8996,7 @@ private struct TripPlannerChecklistEditorView: View {
         groupVisaNeeds: [TripPlannerTravelerVisaNeed],
         saveAction: TripPlannerTripSaveAction
     ) {
+        self.tripStore = tripStore
         _trip = State(initialValue: trip)
         self.actorId = actorId
         self.actorName = actorName
@@ -11102,7 +11109,7 @@ private struct TripPlannerExpensesSection: View {
 }
 
 private struct TripPlannerExpensesEditorView: View {
-    @EnvironmentObject private var tripStore: TripPlannerStore
+    @ObservedObject var tripStore: TripPlannerStore
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
 
@@ -11124,11 +11131,13 @@ private struct TripPlannerExpensesEditorView: View {
     @State private var showsExpenseExportError = false
 
     init(
+        tripStore: TripPlannerStore,
         trip: TripPlannerTrip,
         participants: [TripPlannerFriendSnapshot],
         currencyCode: String,
         onSave: @escaping (TripPlannerTrip) -> Void
     ) {
+        self.tripStore = tripStore
         _trip = State(initialValue: trip)
         self.participants = participants
         self.initialCurrencyCode = currencyCode
@@ -13784,7 +13793,7 @@ private struct TripPlannerStatsPreviewSection: View {
 }
 
 private struct TripPlannerTripScoreBreakdownView: View {
-    @EnvironmentObject private var tripStore: TripPlannerStore
+    @ObservedObject var tripStore: TripPlannerStore
     let tripID: UUID
     let passportPreferences: PassportPreferences
     let countries: [Country]

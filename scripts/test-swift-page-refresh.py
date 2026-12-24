@@ -69,3 +69,14 @@ catalog = json.loads((ios / "App/Resources/Localizable.xcstrings").read_text())
 locales = {key for value in catalog["strings"].values() for key in value.get("localizations", {})}
 assert set(catalog["strings"]["common.refresh"]["localizations"]) == locales
 print(f"PASS: accessible refresh label localized in all {len(locales)} app languages.")
+
+# Navigation destinations can be hosted outside the parent view's environment.
+# Make the same TripPlannerStore mandatory at every live-trip destination.
+for name in ("TripPlannerDetailView", "TripPlannerChecklistEditorView",
+             "TripPlannerExpensesEditorView", "TripPlannerTripScoreBreakdownView"):
+    declaration = f"private struct {name}: View {{\n    @ObservedObject var tripStore: TripPlannerStore"
+    assert declaration in planner, name
+    assert planner.count(f"{name}(\n") == 1, name
+    constructor = planner.split(f"{name}(\n", 1)[1].splitlines()[0].strip()
+    assert constructor == ("tripStore: store," if name == "TripPlannerDetailView" else "tripStore: tripStore,"), name
+print("PASS: all live-trip navigation destinations receive the same required TripPlannerStore explicitly.")
