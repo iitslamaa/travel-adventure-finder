@@ -41,7 +41,7 @@ struct ScoreCountryDrawerView: View {
                         Text(country.localizedDisplayName)
                             .font(.title3.weight(.semibold))
 
-                        Text("discovery.score_drawer.overall_score")
+                        Text(country.isBootstrapPreview ? LocalizedStringKey("country_data.preview") : LocalizedStringKey("discovery.score_drawer.overall_score"))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

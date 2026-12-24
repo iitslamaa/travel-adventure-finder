@@ -22,6 +22,9 @@ struct DiscoveryControlsView: View {
                     Text(s.localizedTitle).tag(s)
                 }
             }
+            .onChange(of: sort) { _, newSort in
+                sortOrder = newSort == .score ? .descending : .ascending
+            }
             .pickerStyle(.segmented)
             .frame(maxWidth: .infinity)
         }

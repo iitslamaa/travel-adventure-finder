@@ -121,6 +121,7 @@ function resolveIso2Targets(name: string): string[] {
 async function fetchVisaFromWikipedia(): Promise<Map<string, VisaRow>> {
   const res = await fetch(WP_URL, {
     cache: 'no-store',
+    signal: AbortSignal.timeout(5_000),
   });
   if (!res.ok) throw new Error(`Visa WP fetch failed: ${res.status}`);
   const html = await res.text();

@@ -1,5 +1,8 @@
-import path from 'path';
-import { promises as fs } from 'fs';
+import gdpData from '@/data/sources/gdp_ppp.json';
+import visaData from '@/data/sources/visa_us.json';
+import seasonalityData from '@/data/sources/seasonality.json';
+import directFlightData from '@/data/sources/direct_flight.json';
+import infrastructureData from '@/data/sources/infrastructure.json';
 import type { CountryFacts, VisaEase } from '@travel-af/shared';
 
 // Minimal shape used from advisories; duplicated locally to avoid cross-importing route code
@@ -14,12 +17,6 @@ export type Advisory = {
 // We keep the original categorical value only internally for mapping.
 
 type AdvisoryMap = Record<string, Advisory>;
-
-function readJson<T>(rel: string): Promise<T> {
-  // In Next.js App Router, process.cwd() resolves to the app root (apps/web)
-  const p = path.join(process.cwd(), 'data', 'sources', rel);
-  return fs.readFile(p, 'utf8').then((txt) => JSON.parse(txt) as T);
-}
 
 // --- helpers ---------------------------------------------------------------
 
@@ -40,7 +37,7 @@ function visaCategoryToScore(v: VisaEase | undefined): number {
 }
 
 function affordabilityFromGdpMap(gdp: Record<string, number>, iso2: string, range: { min: number; max: number } | undefined): { afford?: number, raw?: number } {
-  if (!range) return { afford: undefined };
+  if (!range || range.min === range.max) return { afford: undefined };
   const { min, max } = range;
   const raw = gdp[iso2];
   if (!Number.isFinite(raw)) return { afford: undefined };
@@ -69,22 +66,13 @@ export async function loadFacts(iso2List: string[], advisories: Advisory[]): Pro
     if (a.iso2) advByIso[a.iso2.toUpperCase()] = a;
   }
 
-  // Load all sources (gracefully fallback to empty objects if missing)
-  const [
-    gdp,
-    visaRaw,
-    seasonalityRaw,
-    directFlightRaw,
-    infrastructureRaw,
-  ] = await Promise.all([
-    readJson<Record<string, number>>('gdp_ppp.json').catch(() => ({} as Record<string, number>)),
-    readJson<Record<string, VisaEase>>('visa_us.json').catch(() => ({} as Record<string, VisaEase>)),
-    // seasonality can be either a 0..100 score OR an array of best months [1..12]
-    readJson<Record<string, number | number[]>>('seasonality.json').catch(() => ({} as Record<string, number | number[]>)),
-    // boolean/binary or 0..100 is okay; treat 1/true => 100, 0/false => 40 baseline
-    readJson<Record<string, number | boolean>>('direct_flight.json').catch(() => ({} as Record<string, number | boolean>)),
-    readJson<Record<string, number>>('infrastructure.json').catch(() => ({} as Record<string, number>)),
-  ]);
+  // Import local datasets statically so serverless deployments always include
+  // them. Previously a missing working-directory file silently returned {}.
+  const gdp = gdpData as Record<string, number>;
+  const visaRaw = visaData as Record<string, VisaEase>;
+  const seasonalityRaw = seasonalityData as Record<string, number | number[]>;
+  const directFlightRaw = directFlightData as Record<string, number | boolean>;
+  const infrastructureRaw = infrastructureData as Record<string, number>;
 
   const gdpValues = Object.values(gdp).filter(Number.isFinite);
   const gdpRange = gdpValues.length < 2 ? undefined : {

@@ -16,6 +16,7 @@ struct Country: Identifiable, Hashable {
     let region: String?
     let subregion: String?
     let currencyCode: String?
+    let isBootstrapPreview: Bool
     let advisoryScore: Int?
 
     // Extra details from API
@@ -135,7 +136,8 @@ struct Country: Identifiable, Hashable {
         affordabilityScore: Int? = nil,
         affordabilityBand: String? = nil,
         affordabilityExplanation: String? = nil,
-        languageCompatibilityScore: Int? = nil
+        languageCompatibilityScore: Int? = nil,
+        isBootstrapPreview: Bool = false
     ) {
         self.iso2 = iso2
         self.name = name
@@ -143,6 +145,7 @@ struct Country: Identifiable, Hashable {
         self.region = region
         self.subregion = subregion
         self.currencyCode = AppCurrencyCatalog.normalizedCode(currencyCode)
+        self.isBootstrapPreview = isBootstrapPreview
         self.advisoryScore = advisoryScore
         self.advisorySummary = advisorySummary
         self.advisoryUpdatedAt = advisoryUpdatedAt
@@ -1254,16 +1257,11 @@ struct Country: Identifiable, Hashable {
         guard let amount else { return nil }
         let currencyCode = CurrencyPreferenceStore.persistedDefaultCurrencyCode()
         let snapshot = CurrencyPreferenceStore.persistedExchangeRateSnapshot()
-        let converted = CurrencyConversion.convert(
-            amount,
-            from: "USD",
-            to: currencyCode,
-            snapshot: snapshot
-        ) ?? amount
+        let display = CurrencyConversion.displayFromUSD(amount, to: currencyCode, snapshot: snapshot)
 
         return AppCurrencyFormatter.string(
-            amount: converted,
-            currencyCode: currencyCode,
+            amount: display.amount,
+            currencyCode: display.currencyCode,
             locale: locale,
             maximumFractionDigits: 0,
             minimumFractionDigits: 0
@@ -2211,12 +2209,14 @@ extension Country {
         }
 
         let totalWeight = components.reduce(0) { $0 + $1.weight }
-        guard totalWeight > 0 else {
+        guard totalWeight.isFinite, totalWeight > 0 else {
             return nil
         }
 
         let weightedSum = components.reduce(0) { $0 + ($1.value * $1.weight) }
-        return Int((weightedSum / totalWeight).rounded())
+        let score = weightedSum / totalWeight
+        guard score.isFinite else { return nil }
+        return Int(min(100, max(0, score)).rounded())
     }
 
     func applyingOverallScore(using weights: ScoreWeights, selectedMonth: Int? = nil) -> Country {
@@ -2271,7 +2271,8 @@ extension Country {
             affordabilityScore: affordabilityScore,
             affordabilityBand: affordabilityBand,
             affordabilityExplanation: affordabilityExplanation,
-            languageCompatibilityScore: languageCompatibilityScore
+            languageCompatibilityScore: languageCompatibilityScore,
+            isBootstrapPreview: isBootstrapPreview
         )
     }
 }

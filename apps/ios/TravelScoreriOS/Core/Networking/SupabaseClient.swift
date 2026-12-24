@@ -112,14 +112,14 @@ final class SupabaseManager {
 
     /// Verifies the access token against Supabase Auth REST API.
     /// Returns true if the token maps to a real user on the server.
-    private func verifyUserOnServer(accessToken: String) async -> Bool {
+    private func verifyUserOnServer(accessToken: String) async throws -> Bool {
         let startedAt = Date()
         guard
             let urlString = Bundle.main.object(forInfoDictionaryKey: "SUPABASE_URL") as? String,
             let baseURL = URL(string: urlString)
         else {
             SocialFeedDebug.log("launch.supabase.verify.skip reason=missing_url duration=\(SocialFeedDebug.duration(since: startedAt))")
-            return false
+            throw URLError(.badURL)
         }
 
         let url = baseURL.appendingPathComponent("auth/v1/user")
@@ -136,10 +136,17 @@ final class SupabaseManager {
             let (_, response) = try await Self.authVerificationSession.data(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1
             SocialFeedDebug.log("launch.supabase.verify.end status=\(code) duration=\(SocialFeedDebug.duration(since: startedAt))")
-            return code == 200
+            // Only an explicit authentication rejection means logged out.
+            // Timeouts, offline, throttling and server failures are not evidence
+            // that a previously verified user has lost their session.
+            switch code {
+            case 200: return true
+            case 401, 403: return false
+            default: throw URLError(.badServerResponse)
+            }
         } catch {
             SocialFeedDebug.log("launch.supabase.verify.error duration=\(SocialFeedDebug.duration(since: startedAt)) error=\(SocialFeedDebug.describe(error))")
-            return false
+            throw error
         }
     }
 
@@ -151,10 +158,12 @@ final class SupabaseManager {
     func fetchCurrentSession() async throws -> Session? {
         let startedAt = Date()
         SocialFeedDebug.log("launch.supabase.session.start")
-        // Do not throw on missing session; treat as logged out.
-        let session = try? await client.auth.session
-
-        guard let session else {
+        // Only an absent session is logged out. Preserve the caller's last
+        // verified auth state if token refresh fails due to connectivity.
+        let session: Session
+        do {
+            session = try await client.auth.session
+        } catch AuthError.sessionMissing {
             SocialFeedDebug.log("launch.supabase.session.none duration=\(SocialFeedDebug.duration(since: startedAt))")
             return nil
         }
@@ -162,7 +171,7 @@ final class SupabaseManager {
         SocialFeedDebug.log("launch.supabase.session.local_hit expired=\(session.isExpired) duration=\(SocialFeedDebug.duration(since: startedAt))")
 
         // Server-verify the access token maps to a real user.
-        let isValidOnServer = await verifyUserOnServer(accessToken: session.accessToken)
+        let isValidOnServer = try await verifyUserOnServer(accessToken: session.accessToken)
         if !isValidOnServer {
             SocialFeedDebug.log("launch.supabase.session.rejected duration=\(SocialFeedDebug.duration(since: startedAt))")
             return nil

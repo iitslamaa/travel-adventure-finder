@@ -1,13 +1,16 @@
 import { NextResponse } from 'next/server';
-import { COUNTRY_SEEDS, byIso2 } from '@/lib/seed';
+import { COUNTRY_SEEDS } from '@/lib/seed';
 import { headers, cookies } from 'next/headers';
 import type { CountrySeed } from '@/lib/types';
 import { loadFacts } from '@/lib/facts';
 import type { CountryFacts } from '@travel-af/shared';
 
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { createHash } from 'node:crypto';
+import costOfLivingData from '@/data/sources/cost_of_living.json';
+import foodIndexData from '@/data/sources/food_index.json';
+import housingIndexData from '@/data/sources/housing_index.json';
+import transportIndexData from '@/data/sources/transport_index.json';
+import { optionalProvider } from '@/lib/optionalProvider';
 
 import { gdpPerCapitaUSDMap } from '@/lib/providers/worldbank';
 import { fxLocalPerUSDMapByIso2 } from '@/lib/providers/fx';
@@ -15,7 +18,7 @@ import {
   COUNTRY_SEASONALITY_DEFINITIONS,
   type CountrySeasonalityDefinition,
 } from '../../../../../packages/data/src/countrySeasonality';
-import { buildVisaIndex } from '@/lib/providers/visa';
+import { buildVisaIndex, type VisaRow } from '@/lib/providers/visa';
 import { estimateDailySpendHotel } from '@/lib/providers/costs';
 import {
   computeAffordabilityFromDailySpend,
@@ -90,11 +93,11 @@ function decodeHtmlEntitiesServer(input?: string): string | undefined {
   let s = input
     .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
       const cp = parseInt(hex, 16);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : _;
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : _;
     })
     .replace(/&#(\d+);/g, (_, num) => {
       const cp = parseInt(num, 10);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : _;
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : _;
     });
 
   s = s
@@ -141,7 +144,7 @@ function clusterConsecutiveMonths(months: number[]): number[][] {
   groups.push(group);
   // merge wrap (Dec->Jan)
   const first = groups[0], last = groups[groups.length-1];
-  if (first && last && first[0] === 1 && last[last.length-1] === 12) {
+  if (groups.length > 1 && first && last && first[0] === 1 && last[last.length-1] === 12) {
     groups[0] = [...last, ...first];
     groups.pop();
   }
@@ -185,19 +188,6 @@ function extractAverageDailyCostUsd(fx: FactsExtraServer): number | undefined {
   return parts.reduce((a, b) => a + b, 0);
 }
 
-// Best-effort optional JSON imports (files may not exist in all demos)
-// We read JSON directly from the filesystem so this works reliably in Node/Next.
-async function safeJsonImport<T = Record<string, unknown>>(relativePath: string): Promise<T | null> {
-  try {
-    const fullPath = path.join(process.cwd(), relativePath);
-    const raw = await fs.readFile(fullPath, 'utf8');
-    return JSON.parse(raw) as T;
-  } catch (err) {
-    console.warn('[countries] safeJsonImport failed for', relativePath, err);
-    return null;
-  }
-}
-
 type Advisory = {
   iso2: string; // REQUIRED: ISO-3166-1 alpha-2 (uppercased)
   country?: string;
@@ -219,6 +209,7 @@ type CountryPayload = {
   name: string;
   region?: string;
   subregion?: string;
+  currency?: string;
   aliases?: string[];
   advisory: CountryOut['advisory'];
   facts?: {
@@ -272,6 +263,7 @@ function buildCountriesPayload(rows: CountryOut[]): CountryPayload[] {
       name: row.name,
       region: row.region,
       subregion: row.subregion,
+      currency: row.currency,
       aliases: row.aliases,
       advisory: row.advisory,
       facts: facts
@@ -378,6 +370,7 @@ async function loadUserPreferences() {
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const lite = searchParams.get('lite') === '1';
+  const publicCatalog = searchParams.get('public') === '1';
   // Build absolute base to call our other route reliably in dev/prod
   const h = await headers();
   const vercel = h.get('x-vercel-deployment-url'); // e.g. myapp-abc123.vercel.app
@@ -390,15 +383,15 @@ export async function GET(request: Request) {
   // Public advisory work and authenticated preference reads are independent.
   // Reuse one authenticated client and one identity lookup, and never read
   // personalized preferences for the lightweight public response.
-  const preferencesTask = lite ? Promise.resolve({
+  const preferencesTask = (lite || publicCatalog) ? Promise.resolve({
     userWeights: DEFAULT_WEIGHTS,
     userProfileLanguages: [] as ReturnType<typeof parseProfileLanguages>,
-  }) : loadUserPreferences();
+  }) : optionalProvider('user preferences', loadUserPreferences(), { userWeights: DEFAULT_WEIGHTS, userProfileLanguages: [] });
 
   let advisories: Advisory[] = [];
   try {
     const advUrl = base ? `${base}/api/advisories` : '/api/advisories';
-    const advRes = await fetch(advUrl, { cache: 'no-store' });
+    const advRes = await fetch(advUrl, { cache: 'no-store', signal: AbortSignal.timeout(5_000) });
     const rawUnknown = advRes.ok ? ((await advRes.json()) as unknown) : null;
     if (!advRes.ok || !Array.isArray(rawUnknown)) {
       console.error('[countries] advisories upstream bad', { status: advRes.status, url: advUrl });
@@ -495,14 +488,16 @@ export async function GET(request: Request) {
   });
 
   // Include advisory-only places not in seed (rare if seed is full UN list)
+  const mergedCodes = new Set(merged.map(row => row.iso2.toUpperCase()));
   for (const a of advisories) {
     const key = a.iso2;
-    if (key && !byIso2.has(key)) {
+    if (key && !mergedCodes.has(key)) {
+      mergedCodes.add(key);
       const extra: CountryOut = {
         iso2: key,
         iso3: key, // placeholder until we have full mapping
         m49: 0,
-        name: a.country,
+        name: a.country?.trim() || key,
         aliases: [],
         region: undefined,
         subregion: undefined,
@@ -531,6 +526,7 @@ export async function GET(request: Request) {
         name: c.name,
         region: c.region,
         subregion: c.subregion,
+        currency: c.currency,
         advisory: c.advisory,
       })),
       request
@@ -555,9 +551,9 @@ export async function GET(request: Request) {
     ] = await Promise.all([
       preferencesTask,
       loadFacts(iso2s, advisories),
-      buildVisaIndex(),
-      gdpPerCapitaUSDMap(iso2s),
-      fxLocalPerUSDMapByIso2(iso2s),
+      optionalProvider('visa', buildVisaIndex(), new Map<string, VisaRow>()),
+      optionalProvider('GDP', gdpPerCapitaUSDMap(iso2s), {} as Record<string, number>),
+      optionalProvider('FX', fxLocalPerUSDMapByIso2(iso2s), {} as Record<string, number>),
       (async (): Promise<Map<string, NonNullable<CountryFacts['dailySpend']>>> => {
         try {
           const mod = await import('@/lib/providers/costs');
@@ -569,10 +565,10 @@ export async function GET(request: Request) {
           return new Map();
         }
       })(),
-      safeJsonImport<Record<string, number>>("data/sources/cost_of_living.json"),
-      safeJsonImport<Record<string, number>>("data/sources/food_index.json"),
-      safeJsonImport<Record<string, number>>("data/sources/housing_index.json"),
-      safeJsonImport<Record<string, number>>("data/sources/transport_index.json"),
+      Promise.resolve(costOfLivingData as Record<string, number>),
+      Promise.resolve(foodIndexData as Record<string, number>),
+      Promise.resolve(housingIndexData as Record<string, number>),
+      Promise.resolve(transportIndexData as Record<string, number>),
     ]);
 
     console.log('[countries] affordability JSON presence', {

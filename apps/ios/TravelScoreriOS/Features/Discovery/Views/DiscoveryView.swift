@@ -26,7 +26,7 @@ struct DiscoveryCountryListView: View {
     @FocusState private var isSearchFocused: Bool
     @State private var sort: CountrySort = .name
     @State private var sortOrder: SortOrder = .ascending
-    @State private var baseCountries: [Country] = []
+    @State private var baseCountries: [Country] = CountryAPI.loadCachedCountries() ?? []
 
     private var countries: [Country] {
         // Searching updates this parent; don't recalculate all country scores
@@ -103,7 +103,7 @@ struct DiscoveryView: View {
     @EnvironmentObject private var sessionManager: SessionManager
     @EnvironmentObject private var traveledStore: TraveledStore
     @State private var showingWeights = false
-    @State private var baseCountries: [Country] = []
+    @State private var baseCountries: [Country] = CountryAPI.loadCachedCountries() ?? []
 
     private var countries: [Country] {
         let filteredCountries: [Country]
@@ -148,8 +148,9 @@ struct DiscoveryView: View {
 
                             NavigationLink {
                                 WhenToGoView(
-                                    countries: countries,
-                                    weightsStore: weightsStore
+                                    countries: baseCountries,
+                                    weightsStore: weightsStore,
+                                    traveledStore: traveledStore
                                 )
                             } label: {
                                 Theme.featureCard(

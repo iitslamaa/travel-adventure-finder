@@ -551,6 +551,16 @@ enum TripPlannerExpenseMath {
 }
 
 enum CurrencyConversion {
+    /// Display-only conversion: never label an unconverted USD value as a
+    /// different currency. This does not change any stored ledger amount.
+    static func displayFromUSD(_ amount: Double, to currencyCode: String, snapshot: ExchangeRateSnapshot?) -> (amount: Double, currencyCode: String) {
+        if let converted = convert(amount, from: "USD", to: currencyCode, snapshot: snapshot),
+           converted.isFinite {
+            return (converted, currencyCode.uppercased())
+        }
+        return (amount, "USD")
+    }
+
     static func convert(
         _ amount: Double,
         from sourceCurrencyCode: String,
@@ -760,10 +770,10 @@ final class CurrencyPreferenceStore: ObservableObject {
         minimumFractionDigits: Int = 0
     ) -> String {
         let targetCode = AppCurrencyCatalog.normalizedCode(currencyCode) ?? defaultCurrencyCode
-        let converted = convertedAmountFromUSD(amount, to: targetCode)
+        let display = CurrencyConversion.displayFromUSD(amount, to: targetCode, snapshot: exchangeRateSnapshot)
         return AppCurrencyFormatter.string(
-            amount: converted,
-            currencyCode: targetCode,
+            amount: display.amount,
+            currencyCode: display.currencyCode,
             locale: locale,
             maximumFractionDigits: maximumFractionDigits,
             minimumFractionDigits: minimumFractionDigits
@@ -841,5 +851,12 @@ final class CurrencyPreferenceStore: ObservableObject {
     private func persistExchangeRateSnapshot(_ snapshot: ExchangeRateSnapshot, userDefaults: UserDefaults) {
         guard let encoded = try? JSONEncoder().encode(snapshot) else { return }
         userDefaults.set(encoded, forKey: CurrencyStorageKeys.exchangeRateSnapshot)
+    }
+}
+
+extension AppCurrencyAmountLabel {
+    init(usdAmount: Double, requestedCurrencyCode: String, snapshot: ExchangeRateSnapshot?, font: Font = .body, fontSize: CGFloat = 17, color: Color = .primary, maximumFractionDigits: Int = 2, minimumFractionDigits: Int = 0) {
+        let display = CurrencyConversion.displayFromUSD(usdAmount, to: requestedCurrencyCode, snapshot: snapshot)
+        self.init(amount: display.amount, currencyCode: display.currencyCode, font: font, fontSize: fontSize, color: color, maximumFractionDigits: maximumFractionDigits, minimumFractionDigits: minimumFractionDigits)
     }
 }

@@ -13,11 +13,12 @@ struct WhenToGoView: View {
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @Environment(\.floatingTabBarInset) private var floatingTabBarInset
     
-    init(countries: [Country], weightsStore: ScoreWeightsStore) {
+    init(countries: [Country], weightsStore: ScoreWeightsStore, traveledStore: TraveledStore) {
         _viewModel = StateObject(
             wrappedValue: WhenToGoViewModel(
                 countries: countries,
-                weightsStore: weightsStore
+                weightsStore: weightsStore,
+                traveledStore: traveledStore
             )
         )
     }
@@ -27,6 +28,11 @@ struct WhenToGoView: View {
     var body: some View {
         VStack(spacing: 8) {
             monthScroller
+            if viewModel.countriesForSelectedMonth.first?.country.isBootstrapPreview == true {
+                Text("country_data.preview")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             content
                 .padding(.bottom, 10)
         }

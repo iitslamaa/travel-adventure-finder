@@ -125,13 +125,13 @@ struct CountryAffordabilityCard: View {
     @ViewBuilder
     private func affordabilityLine(title: String, amountUSD: Double) -> some View {
         let targetCode = currencyPreferenceStore.defaultCurrencyCode
-        let converted = currencyPreferenceStore.convertedAmountFromUSD(amountUSD, to: targetCode)
 
         HStack(spacing: 4) {
             Text(title)
             AppCurrencyAmountLabel(
-                amount: converted,
-                currencyCode: targetCode,
+                usdAmount: amountUSD,
+                requestedCurrencyCode: targetCode,
+                snapshot: currencyPreferenceStore.exchangeRateSnapshot,
                 font: .footnote,
                 fontSize: 12,
                 color: .secondary,
