@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import csv
 import io
+import json
 import sys
 
 root = Path(__file__).resolve().parents[1]
@@ -179,6 +180,34 @@ assert(!TripPlannerExpenseExportReport.filenameStem(for: "../A/B").contains("/")
 assert(!TripPlannerExpenseExportReport.filenameStem(for: "../A/B").contains(".."))
 assert(TripPlannerExpenseExportReport.filenameStem(for: "") == "Trip - Expenses")
 try report.csvData().write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+if CommandLine.arguments.count > 3 {
+    let resources = CommandLine.arguments[2]
+    let codes = CommandLine.arguments[3].split(separator: ",").map(String.init)
+    for code in codes {
+        let bundle = Bundle(path: resources + "/" + code + ".lproj")!
+        let locale = Locale(identifier: code)
+        let localization = TripPlannerExportLocalization(bundle: bundle, locale: locale)
+        let translated = TripPlannerExpenseExportReport(tripTitle: "New Zealand / سفر",
+            expenses: [recovered, onlyFriend, expense, oldNZD, oldUnknown],
+            participantNames: [payerID: "Payer", friendID: "Friend", thirdID: "Third"],
+            reportingCurrency: "NZD", snapshot: refreshed, generatedAt: exportDate,
+            dateTimeZone: TimeZone(secondsFromGMT: 0)!, localization: localization,
+            categoryName: { _ in localization.app("category.other", "Other") }, payerShare: { $0.payerShare })
+        assert(translated.totalUSD == report.totalUSD && translated.reportingCurrency == report.reportingCurrency)
+        assert(translated.isoDate(exportDate) == "2025-01-06")
+        let restored = translated.entries.first(where: { $0.expense.id == recovered.id })!
+        assert(restored.receiptAmount == 124.37 && restored.receiptCurrency == "NZD")
+        if code == "es" {
+            assert(localization.text("PDF report") == "Informe PDF")
+            assert(translated.receiptStatus(restored) == "Reconstruido")
+            assert(translated.shareStatus(restored.shares.first!) == "Pagado (parte propia)")
+            assert(translated.date(exportDate) != report.date(exportDate))
+            assert(translated.rateDescription.contains("Tipo de cambio del informe"))
+            assert(TripPlannerExpenseExportReport.filenameStem(for: "Trip", localization: localization) == "Trip - Gastos")
+        }
+        try translated.csvData().write(to: URL(fileURLWithPath: resources + "/" + code + ".csv"))
+    }
+}
 print("PASS: export uses original currencies, independent reporting rate, legacy receipt status, exact ledger balances, payer inference, settlement and safe filename")
 """
 with tempfile.TemporaryDirectory() as directory:
@@ -190,7 +219,42 @@ with tempfile.TemporaryDirectory() as directory:
                         "-sdk", sdk, "-module-cache-path", directory, str(path)], check=True)
         print("PASS: export UIKit PDF and SwiftUI share-sheet helpers typecheck for iOS 17")
     csv_path = Path(directory) / "expense-report.csv"
-    subprocess.run(["swift", "-module-cache-path", directory, str(path), str(csv_path)], check=True)
+    resources = root / "apps/ios/TravelScoreriOS/App/Resources"
+    catalog = json.loads((resources / "TripExpenseExport.xcstrings").read_text())["strings"]
+    app_catalog = json.loads((resources / "Localizable.xcstrings").read_text())["strings"]
+    languages = sorted(app_catalog["trip_planner.expenses.title"]["localizations"])
+    assert len(languages) > 25
+    for key, item in catalog.items():
+        assert sorted(item["localizations"]) == languages, key
+        assert all(v["stringUnit"]["value"].strip() and v["stringUnit"]["state"] == "translated"
+                   for v in item["localizations"].values()), key
+    # Test the actual catalog via Foundation. Xcode's catalog compiler also
+    # validates structure; the .strings fixtures mirror its normal output.
+    bundle_dir = Path(directory) / "localizations.bundle"
+    bundle_dir.mkdir()
+    for language in languages:
+        lproj = bundle_dir / (language + ".lproj")
+        lproj.mkdir()
+        for table, strings in [("TripExpenseExport", catalog), ("Localizable", app_catalog)]:
+            values = {k: v["localizations"][language]["stringUnit"]["value"] for k, v in strings.items()
+                      if "stringUnit" in v.get("localizations", {}).get(language, {})}
+            import plistlib
+            (lproj / (table + ".strings")).write_bytes(plistlib.dumps(values, fmt=plistlib.FMT_BINARY))
+    subprocess.run(["swift", "-module-cache-path", directory, str(path), str(csv_path), str(bundle_dir), ",".join(languages)], check=True)
+    for language in languages:
+        content = (bundle_dir / (language + ".csv")).read_bytes().decode("utf-8-sig")
+        localized_rows = list(csv.reader(io.StringIO(content, newline="")))
+        assert len(localized_rows) == 6 and all(len(row) == 20 for row in localized_rows), language
+        header = localized_rows[0]
+        assert header[5] == catalog["Original amount"]["localizations"][language]["stringUnit"]["value"], language
+        restored = next(row for row in localized_rows[1:] if row[6] == "NZD" and row[5] == "124.37")
+        assert restored[7] == catalog["Reconstructed"]["localizations"][language]["stringUnit"]["value"], language
+        assert restored[19] == catalog["Recovered from recorded USD value"]["localizations"][language]["stringUnit"]["value"], language
+        assert restored[12] == catalog["Open"]["localizations"][language]["stringUnit"]["value"], language
+        assert float(restored[10]) == 66.60547196325747, language
+        assert restored[1] == "2025-01-06", language
+        assert "لمى 🐧" in restored[2], language
+    print(f"PASS: all {len(languages)} app languages have complete export translations and localized CSVs; exact amounts and ISO dates preserved")
     raw = csv_path.read_bytes()
     assert raw.startswith(b"\xef\xbb\xbf")
     rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline="")))
