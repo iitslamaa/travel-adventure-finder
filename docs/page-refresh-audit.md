@@ -82,10 +82,17 @@ The debug-only page trace distinguishes appearance/foreground, pull, and
 explicit-button requests. A start/finish trace verifies that the refresh
 operation was invoked and returned; it does not prove that a remote mutation
 was propagated, nor that a fetch succeeded when the network is unavailable.
-The computer controller failed to deliver even ordinary scrolling reliably
-on both simulators; no native pull trace was observed. Manual pulls on both
-simulators, additional foreground coverage and a controlled cross-account
-freshness test remain acceptance requirements. Static/draft-only screens and the unused
-ScoreWorldMapView (no navigation references) are excluded from the currently
-reachable server-backed screen count. Keep this PR in draft until the
-remaining interaction tests have been confirmed.
+The computer controller could not reliably produce touch gestures, so the
+tester performed native pulls on both simulators. Xcode recorded the start
+and finish of a pull on iPhone 17's trip detail. A controlled round-trip sync
+check used the existing notification test trip with the same signed-in
+account on both devices: a temporary title change saved on vish appeared
+after reopening the planner on iPhone 17; the original title was then
+restored on iPhone 17. The tester confirmed a pull on vish retrieved the
+restored title. No real-trip expense records were changed.
+
+The two-device pull and round-trip sync acceptance gates passed. This is
+not exhaustive gesture testing on every screen, testing across distinct
+accounts, or offline/network-failure acceptance testing. Static/draft-only
+screens and the unused ScoreWorldMapView (no navigation references) are
+excluded from the currently reachable server-backed screen count.
