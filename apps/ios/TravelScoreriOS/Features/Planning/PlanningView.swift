@@ -14532,7 +14532,7 @@ private struct TripPlannerExpenseRow: View {
             payerAndSharersRow
 
             if let charged = expense.chargedAmount, let code = expense.chargedCurrencyCode {
-                Text("Charged: " + AppCurrencyFormatter.string(amount: charged, currencyCode: code, minimumFractionDigits: 2))
+                Text(String(localized: "Actual charge", table: "TripExpenseExport") + ": " + AppCurrencyFormatter.string(amount: charged, currencyCode: code, minimumFractionDigits: 2))
                     .font(.caption.bold())
             }
             if expense.linkedChecklistItemId != nil {
@@ -14578,12 +14578,12 @@ private struct TripPlannerExpenseRow: View {
         HStack(spacing: 3) {
             if receipt.kind == .estimated {
                 Text("≈").font(.caption.bold())
-                    .accessibilityLabel("Estimated original amount")
+                    .accessibilityLabel(String(localized: "Estimated", table: "TripExpenseExport"))
             } else if receipt.kind == .currencyUnknown {
                 Image(systemName: "questionmark.circle")
                     .font(.caption)
                     .foregroundStyle(.black.opacity(0.56))
-                    .accessibilityLabel("Original currency unknown")
+                    .accessibilityLabel(String(localized: "Original currency unknown", table: "TripExpenseExport"))
             }
             if let amount = receipt.amount {
                 AppCurrencyAmountLabel(
@@ -14595,7 +14595,7 @@ private struct TripPlannerExpenseRow: View {
                     minimumFractionDigits: 2
                 )
             } else {
-                Text("\(receipt.currencyCode) • amount unknown")
+                Text(receipt.currencyCode + " • " + String(localized: "Original amount unavailable", table: "TripExpenseExport"))
                     .font(.caption.weight(.bold))
             }
         }
@@ -14632,7 +14632,7 @@ private struct TripPlannerExpenseRow: View {
             )
             .accessibilityHidden(true)
 
-            Text("Paid by \(payer?.firstName ?? expense.paidByName)")
+            Text(String(localized: "trip_planner.expenses.paid_by") + " " + (payer?.firstName ?? expense.paidByName))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.black.opacity(0.74))
                 .lineLimit(1)
@@ -14657,7 +14657,7 @@ private struct TripPlannerExpenseSharedAvatars: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Text("With")
+            Text(String(localized: "With", table: "TripExpenseExport"))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.black.opacity(0.56))
                 .lineLimit(1)
@@ -14677,7 +14677,7 @@ private struct TripPlannerExpenseSharedAvatars: View {
         }
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Shared with"))
+        .accessibilityLabel(Text(String(localized: "trip_planner.expenses.shared_by")))
         .accessibilityValue(shares.map { share in
             let name = participants.first { $0.id == share.participantId }?.name ?? share.participantName
             let status = share.isPaid ? String(localized: "trip_planner.expenses.settled_up") : String(localized: "trip_planner.expenses.stats.unpaid_balances")
