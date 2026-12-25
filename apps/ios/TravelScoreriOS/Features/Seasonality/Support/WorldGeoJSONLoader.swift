@@ -13,6 +13,71 @@ class CountryPolygon: MKMultiPolygon {
 
 struct WorldGeoJSONLoader {
 
+    // Country cards need more coastline detail than the world overview.
+    // This separately bundled, bounded dataset is decoded once, not fetched
+    // or regenerated when opening a country. The existing world map caches
+    // and selection behavior remain unchanged.
+    struct DetailBoundary {
+        let polygons: [MKPolygon]
+        let source: String
+        let previewRect: MKMapRect?
+
+        var usesGeoBoundaries: Bool { source == "geoBoundaries" }
+    }
+
+    private struct DetailProperties: Decodable {
+        let ISO_A2: String
+        let source: String
+        let preview_focus: [Double]?
+    }
+
+    private static let cachedDetailBoundaries: [String: DetailBoundary] = {
+        guard let url = Bundle.main.url(forResource: "country_detail_boundaries", withExtension: "geo.json"),
+              let data = try? Data(contentsOf: url),
+              let objects = try? MKGeoJSONDecoder().decode(data) else {
+            return [:]
+        }
+
+        var boundaries: [String: DetailBoundary] = [:]
+        for case let feature as MKGeoJSONFeature in objects {
+            guard let data = feature.properties,
+                  let properties = try? JSONDecoder().decode(DetailProperties.self, from: data),
+                  let iso = normalizeIso(properties.ISO_A2) else { continue }
+
+            let polygons: [MKPolygon] = feature.geometry.flatMap { geometry in
+                if let polygon = geometry as? MKPolygon {
+                    return [polygon]
+                }
+                if let multiPolygon = geometry as? MKMultiPolygon {
+                    return multiPolygon.polygons
+                }
+                return []
+            }
+            // Keep interior rings intact and use the old map if the detail
+            // resource is absent, corrupt, or cannot supply this country.
+            guard !polygons.isEmpty,
+                  polygons.allSatisfy({ $0.pointCount >= 3 && !$0.boundingMapRect.isNull && !$0.boundingMapRect.isEmpty })
+            else { continue }
+
+            var previewRect: MKMapRect?
+            if let bounds = properties.preview_focus, bounds.count == 4,
+               bounds.allSatisfy({ $0.isFinite }), bounds[0] < bounds[2], bounds[1] < bounds[3] {
+                let topLeft = MKMapPoint(CLLocationCoordinate2D(latitude: bounds[3], longitude: bounds[0]))
+                let bottomRight = MKMapPoint(CLLocationCoordinate2D(latitude: bounds[1], longitude: bounds[2]))
+                previewRect = MKMapRect(x: topLeft.x, y: topLeft.y,
+                                        width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
+            }
+
+            boundaries[iso] = DetailBoundary(polygons: polygons, source: properties.source, previewRect: previewRect)
+        }
+        return boundaries
+    }()
+
+    static func detailBoundary(for iso: String) -> DetailBoundary? {
+        guard let normalized = normalizeIso(iso) else { return nil }
+        return cachedDetailBoundaries[normalized]
+    }
+
     private static let cachedSimplifiedPolygons = decodePolygons(fileName: "travelaf.world.simplified")
     private static let cachedFullPolygons = decodePolygons(fileName: "travelaf.world.full")
 
@@ -36,7 +101,7 @@ struct WorldGeoJSONLoader {
         else { return nil }
 
         if raw == "UK" { return "GB" }
-        if raw.count == 2 { return raw }
+        if raw.count == 2, raw.unicodeScalars.allSatisfy({ (65...90).contains(Int($0.value)) }) { return raw }
         return nil
     }
 
@@ -97,9 +162,24 @@ struct WorldGeoJSONLoader {
                 ]
 
                 let featureName = name?.uppercased()
+                let adminCode = jsonObject["ADM0_A3"] as? String
+                // Natural Earth uses USA/US as its fallback ISO for the
+                // individually named Minor Outlying Islands. Their ADM0
+                // code UMI identifies the separate UM catalog territory.
+                if adminCode == "UMI" {
+                    iso = "UM"
+                    name = "United States Minor Outlying Islands"
+                }
                 let isoA2 = jsonObject["ISO_A2"] as? String
                 let isoA2EH = jsonObject["ISO_A2_EH"] as? String
-                let postal = jsonObject["POSTAL"] as? String
+                // These non-ISO geographic postal aliases otherwise put
+                // Korean DMZ polygons in Algeria, Siachen in Singapore,
+                // Serranilla in Solomon Islands, Scarborough in Suriname,
+                // or Guantanamo Bay in the United Kingdom. Keep such
+                // features unassigned rather than inventing sovereignty.
+                let ambiguousPostalAdmins: Set<String> = ["KNX", "KNZ", "KAS", "SER", "SCR", "USG"]
+                let geounitCode = jsonObject["GU_A3"] as? String ?? ""
+                let postal = ambiguousPostalAdmins.contains(geounitCode) ? nil : jsonObject["POSTAL"] as? String
                 let isoA3EH = jsonObject["ISO_A3_EH"] as? String
                 let isoA3 = jsonObject["ISO_A3"] as? String
                 let shapeGroup = jsonObject["shapeGroup"] as? String

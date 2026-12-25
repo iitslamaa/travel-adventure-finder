@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D37AFA112F90000100ABCDEF /* country_detail_boundaries.geo.json in Resources */ = {isa = PBXBuildFile; fileRef = D37AFA122F90000100ABCDEF /* country_detail_boundaries.geo.json */; };
 		B0C012342F90000100ABCDEF /* country_bootstrap.json in Resources */ = {isa = PBXBuildFile; fileRef = B0C012352F90000100ABCDEF /* country_bootstrap.json */; };
 		F82612240000000000000001 /* PageRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82612240000000000000002 /* PageRefresh.swift */; };
         F82612220000000000000003 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82612220000000000000001; };
@@ -176,6 +177,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		D37AFA122F90000100ABCDEF /* country_detail_boundaries.geo.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = country_detail_boundaries.geo.json; sourceTree = "<group>"; };
 		B0C012352F90000100ABCDEF /* country_bootstrap.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = country_bootstrap.json; sourceTree = "<group>"; };
 		F82612240000000000000002 /* PageRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageRefresh.swift; sourceTree = "<group>"; };
         F82612220000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpenseNotificationService/NotificationService.swift; sourceTree = SOURCE_ROOT; };
@@ -271,8 +273,8 @@
 		170C227E2F47A9880090BA78 /* ScorePill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScorePill.swift; sourceTree = "<group>"; };
 		170F3EBF2F218C6C0083E900 /* APIConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIConfig.swift; sourceTree = "<group>"; };
 		17104CD62F49697500864630 /* WhenToGoCountryDrawerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhenToGoCountryDrawerView.swift; sourceTree = "<group>"; };
-		171EC56A2F5358A700FCB4AB /* travelaf.world.full.geo.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = travelaf.world.full.geo.json; path = "/Users/lamayassine/travel-af/apps/mobile/assets/geo/travelaf.world.full.geo.json"; sourceTree = "<absolute>"; };
-		171EC56B2F5358A700FCB4AB /* travelaf.world.simplified.geo.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = travelaf.world.simplified.geo.json; path = "/Users/lamayassine/travel-af/apps/mobile/assets/geo/travelaf.world.simplified.geo.json"; sourceTree = "<absolute>"; };
+		171EC56A2F5358A700FCB4AB /* travelaf.world.full.geo.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = travelaf.world.full.geo.json; path = "../../mobile/assets/geo/travelaf.world.full.geo.json"; sourceTree = "<group>"; };
+		171EC56B2F5358A700FCB4AB /* travelaf.world.simplified.geo.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = travelaf.world.simplified.geo.json; path = "../../mobile/assets/geo/travelaf.world.simplified.geo.json"; sourceTree = "<group>"; };
 		171EC56E2F53590600FCB4AB /* GeoJsonLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeoJsonLoader.swift; sourceTree = "<group>"; };
 		172A74C82F357340003EF4DF /* SessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionManager.swift; sourceTree = "<group>"; };
 		1732C3C72F633D970096ABC1 /* intro-video.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "intro-video.mp4"; sourceTree = "<group>"; };
@@ -881,6 +883,7 @@
 				E1A111152F90000100ABCDEF /* TripExpenseExport.xcstrings */,
 				1732C3C72F633D970096ABC1 /* intro-video.mp4 */,
 				1776C9622F50FCE300AFC488 /* global_languages.json */,
+				D37AFA122F90000100ABCDEF /* country_detail_boundaries.geo.json */,
 				B0C012352F90000100ABCDEF /* country_bootstrap.json */,
 				170C21102F4790E00090BA78 /* intro.mp4 */,
 			);
@@ -1185,6 +1188,7 @@
 				E1A111142F90000100ABCDEF /* TripExpenseExport.xcstrings in Resources */,
 				1732C3C82F633D970096ABC1 /* intro-video.mp4 in Resources */,
 				1776C9632F50FCE800AFC488 /* global_languages.json in Resources */,
+				D37AFA112F90000100ABCDEF /* country_detail_boundaries.geo.json in Resources */,
 				B0C012342F90000100ABCDEF /* country_bootstrap.json in Resources */,
 				170C217D2F4790E00090BA78 /* auth_loop.mp4 in Resources */,
 				170C217E2F4790E00090BA78 /* countries.geojson in Resources */,

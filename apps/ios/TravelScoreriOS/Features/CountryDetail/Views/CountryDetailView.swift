@@ -2110,13 +2110,25 @@ private struct CountryOverviewCard: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            CountryStaticMapView(country: country)
-                .frame(height: 220)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.black.opacity(0.08), lineWidth: 1)
-                )
+            VStack(alignment: .trailing, spacing: 3) {
+                CountryStaticMapView(country: country)
+                    .frame(height: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.black.opacity(0.08), lineWidth: 1)
+                    )
+
+                if WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.usesGeoBoundaries == true,
+                   let creditsURL = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
+                    Link(destination: creditsURL) {
+                        Text(verbatim: "geoBoundaries")
+                            .font(.caption2)
+                            .underline()
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2342,37 +2354,105 @@ private struct CountryStaticMapView: UIViewRepresentable {
 
         if let override = CountryMapRegionResolver.regionOverride(for: iso) {
             mapView.setRegion(override, animated: false)
+            context.coordinator.updateIslandLocators(on: mapView)
             CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=override")
             return
         }
 
         let overlays = mapView.overlays
-        guard let firstOverlay = overlays.first else {
+        guard let previewRect = CountryMapRegionResolver.fittedRect(for: iso, overlays: overlays) else {
             CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=missing_overlays")
             return
         }
 
-        let combinedRect = overlays.dropFirst().reduce(firstOverlay.boundingMapRect) { partial, overlay in
-            partial.union(overlay.boundingMapRect)
-        }
-
         mapView.setVisibleMapRect(
-            combinedRect,
+            previewRect,
             edgePadding: UIEdgeInsets(top: 28, left: 28, bottom: 28, right: 28),
             animated: false
         )
+        context.coordinator.updateIslandLocators(on: mapView)
         CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=visible_rect overlays=\(overlays.count)")
     }
 
+    private final class IslandLocator: MKPointAnnotation {}
+
     final class Coordinator: NSObject, MKMapViewDelegate {
         var currentISO: String?
+        private var locatorCoordinates: [CLLocationCoordinate2D] = []
+
+        // These two territories are so widely scattered that some genuine
+        // island polygons are smaller than a screen point in the overview.
+        // Show a tiny locator dot, not a larger (and misleading) land fill.
+        func updateIslandLocators(on mapView: MKMapView) {
+            var coordinates: [CLLocationCoordinate2D] = []
+            let viewport = mapView.visibleMapRect
+            if ["UM", "KI"].contains(currentISO ?? ""),
+               mapView.bounds.width > 0, mapView.bounds.height > 0,
+               viewport.width > 0, viewport.height > 0 {
+                var placed: [CGPoint] = []
+                for case let polygon as MKPolygon in mapView.overlays {
+                    let rect = polygon.boundingMapRect
+                    let width = rect.width / viewport.width * mapView.bounds.width
+                    let height = rect.height / viewport.height * mapView.bounds.height
+                    guard max(width, height) < 5 else { continue }
+                    let coordinate = polygon.coordinate
+                    let point = mapView.convert(coordinate, toPointTo: mapView)
+                    guard mapView.bounds.insetBy(dx: 5, dy: 5).contains(point),
+                          !placed.contains(where: { hypot($0.x - point.x, $0.y - point.y) < 10 })
+                    else { continue }
+                    coordinates.append(coordinate)
+                    placed.append(point)
+                }
+            }
+            guard coordinates.count != locatorCoordinates.count ||
+                !zip(coordinates, locatorCoordinates).allSatisfy({
+                    $0.0.latitude == $0.1.latitude && $0.0.longitude == $0.1.longitude
+                }) else { return }
+            locatorCoordinates = coordinates
+            mapView.removeAnnotations(mapView.annotations.compactMap { $0 as? IslandLocator })
+            let annotations = coordinates.map { coordinate in
+                let locator = IslandLocator()
+                locator.coordinate = coordinate
+                return locator
+            }
+            mapView.addAnnotations(annotations)
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            updateIslandLocators(on: mapView)
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            guard annotation is IslandLocator else { return nil }
+            let id = "detail-island-locator"
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: id)
+                ?? MKAnnotationView(annotation: annotation, reuseIdentifier: id)
+            view.annotation = annotation
+            view.frame.size = CGSize(width: 8, height: 8)
+            view.backgroundColor = UIColor(red: 1.0, green: 0.45, blue: 0.0, alpha: 0.95)
+            view.layer.cornerRadius = 4
+            view.layer.borderColor = UIColor.white.cgColor
+            view.layer.borderWidth = 1
+            view.canShowCallout = false
+            view.collisionMode = .circle
+            view.displayPriority = .required
+            return view
+        }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            guard let polygon = overlay as? CountryPolygon else {
+            let renderer: MKOverlayPathRenderer
+            if let polygon = overlay as? MKPolygon {
+                // Draw each detail island/landmass separately, keeping its
+                // interior rings. Avoid a dense multi-polygon fill path at
+                // the high zoom of a small country preview.
+                renderer = MKPolygonRenderer(polygon: polygon)
+            } else if let polygon = overlay as? CountryPolygon {
+                // Unchanged legacy renderer for countries using the
+                // existing generalized outline.
+                renderer = MKMultiPolygonRenderer(overlay: polygon)
+            } else {
                 return MKOverlayRenderer(overlay: overlay)
             }
-
-            let renderer = MKMultiPolygonRenderer(overlay: polygon)
             renderer.fillColor = UIColor(red: 1.0, green: 0.82, blue: 0.0, alpha: 0.32)
             renderer.strokeColor = UIColor(red: 1.0, green: 0.45, blue: 0.0, alpha: 0.92)
             renderer.lineWidth = 1.6
@@ -2386,10 +2466,17 @@ private struct CountryStaticMapView: UIViewRepresentable {
 private enum CountryMapRegionResolver {
     private static let fullDetailOverlayISOs: Set<String> = ["AD"]
 
-    static func overlays(for iso: String) -> [CountryPolygon] {
-        // The full-resolution dataset produces a broken partial fill for a few small countries
-        // in the static detail card map (notably Albania). The simplified geometry is more stable
-        // for this non-interactive preview while still preserving the country silhouette well.
+    static func overlays(for iso: String) -> [MKOverlay] {
+        // Prefer the precision appropriate for this compact preview. When
+        // there is no safe detail override, preserve the exact old behavior,
+        // including the existing Andorra and Albania rendering workarounds.
+        if let detail = WorldGeoJSONLoader.detailBoundary(for: iso) {
+            return detail.polygons
+        }
+
+        // The full-resolution world dataset produced a broken partial fill
+        // in a few detail cards (notably Albania); do not switch every
+        // remaining country to that expensive world-wide geometry.
         let polygons = fullDetailOverlayISOs.contains(iso)
             ? WorldGeoJSONLoader.loadPolygons(selectedIso: iso)
             : WorldGeoJSONLoader.loadPolygons()
@@ -2398,7 +2485,63 @@ private enum CountryMapRegionResolver {
             .filter { $0.isoCode?.uppercased() == iso }
     }
 
+    static func fittedRect(for iso: String, overlays: [MKOverlay]) -> MKMapRect? {
+        if let focus = WorldGeoJSONLoader.detailBoundary(for: iso)?.previewRect {
+            return focus
+        }
+        let polygons: [MKPolygon] = overlays.flatMap { overlay in
+            if let polygon = overlay as? MKPolygon { return [polygon] }
+            if let multi = overlay as? MKMultiPolygon { return multi.polygons }
+            return []
+        }
+        // For these two countries preserve the familiar mainland/metropolitan
+        // preview instead of zooming out across distant possessions. Fit the
+        // real land extent with padding (no hard-coded, clipping span).
+        let focused: [MKPolygon]
+        switch iso {
+        case "FR":
+            focused = polygons.filter {
+                (-10.0...15.0).contains($0.coordinate.longitude) &&
+                (35.0...55.0).contains($0.coordinate.latitude)
+            }
+        case "US":
+            focused = polygons.filter {
+                (-135.0 ... -60.0).contains($0.coordinate.longitude) &&
+                (23.0...51.0).contains($0.coordinate.latitude)
+            }
+        default:
+            focused = polygons
+        }
+        guard !focused.isEmpty else { return nil }
+        // Some territories straddle the international date line. Unwrap
+        // individual landmasses around the country's natural central
+        // meridian before taking the union; never fit an almost-global rect
+        // for two islands that are actually close together.
+        let meridian: Double?
+        switch iso {
+        case "NZ": meridian = 175
+        case "FJ": meridian = 180
+        case "RU": meridian = 100
+        default: meridian = nil
+        }
+        let rects = focused.map { polygon -> MKMapRect in
+            let rect = polygon.boundingMapRect
+            guard let meridian else { return rect }
+            let center = MKMapPoint(CLLocationCoordinate2D(latitude: 0, longitude: meridian)).x
+            let worldWidth = MKMapRect.world.width
+            var x = rect.origin.x
+            let midpoint = rect.midX
+            if midpoint - center > worldWidth / 2 { x -= worldWidth }
+            if center - midpoint > worldWidth / 2 { x += worldWidth }
+            return MKMapRect(x: x, y: rect.origin.y, width: rect.width, height: rect.height)
+        }
+        return rects.dropFirst().reduce(rects[0]) { $0.union($1) }
+    }
+
     static func regionOverride(for iso: String) -> MKCoordinateRegion? {
+        // Retain intentional geographic focus only for widely separated
+        // island groups. All other countries fit the actual geometry with
+        // edge padding, so their coastline cannot be cut by a fixed span.
         switch iso {
         case "BQ":
             return MKCoordinateRegion(
@@ -2410,85 +2553,25 @@ private enum CountryMapRegionResolver {
                 center: CLLocationCoordinate2D(latitude: -14.27, longitude: -170.70),
                 span: MKCoordinateSpan(latitudeDelta: 3.0, longitudeDelta: 3.0)
             )
-        case "AI":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 18.22, longitude: -63.06),
-                span: MKCoordinateSpan(latitudeDelta: 0.55, longitudeDelta: 0.75)
-            )
-        case "CN":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 35.0, longitude: 103.0),
-                span: MKCoordinateSpan(latitudeDelta: 28.0, longitudeDelta: 28.0)
-            )
-        case "DZ":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 28.0, longitude: 2.6),
-                span: MKCoordinateSpan(latitudeDelta: 20.0, longitudeDelta: 20.0)
-            )
-        case "FJ":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: -17.8, longitude: 178.0),
-                span: MKCoordinateSpan(latitudeDelta: 8.0, longitudeDelta: 8.0)
-            )
-        case "FR":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 46.5, longitude: 2.5),
-                span: MKCoordinateSpan(latitudeDelta: 11.0, longitudeDelta: 11.0)
-            )
-        case "GB":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 54.5, longitude: -3.0),
-                span: MKCoordinateSpan(latitudeDelta: 10.0, longitudeDelta: 10.0)
-            )
         case "KI":
             return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 1.9, longitude: -157.4),
-                span: MKCoordinateSpan(latitudeDelta: 30.0, longitudeDelta: 30.0)
-            )
-        case "NZ":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: -41.0, longitude: 173.0),
-                span: MKCoordinateSpan(latitudeDelta: 12.0, longitudeDelta: 12.0)
-            )
-        case "RU":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 60.0, longitude: 100.0),
-                span: MKCoordinateSpan(latitudeDelta: 50.0, longitudeDelta: 100.0)
-            )
-        case "SB":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: -9.6, longitude: 160.2),
-                span: MKCoordinateSpan(latitudeDelta: 10.0, longitudeDelta: 10.0)
-            )
-        case "SG":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 1.35, longitude: 103.82),
-                span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.3)
+                center: CLLocationCoordinate2D(latitude: -3.5, longitude: -168.0),
+                span: MKCoordinateSpan(latitudeDelta: 22.0, longitudeDelta: 46.0)
             )
         case "SH":
             return MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: -15.96, longitude: -5.72),
                 span: MKCoordinateSpan(latitudeDelta: 2.5, longitudeDelta: 2.5)
             )
-        case "SL":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 8.6, longitude: -11.8),
-                span: MKCoordinateSpan(latitudeDelta: 4.0, longitudeDelta: 4.0)
-            )
-        case "SR":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 4.0, longitude: -56.0),
-                span: MKCoordinateSpan(latitudeDelta: 7.0, longitudeDelta: 7.0)
-            )
         case "TF":
             return MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: -49.3, longitude: 69.2),
                 span: MKCoordinateSpan(latitudeDelta: 8.0, longitudeDelta: 8.0)
             )
-        case "US":
+        case "UM":
             return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 39.8, longitude: -98.6),
-                span: MKCoordinateSpan(latitudeDelta: 40.0, longitudeDelta: 70.0)
+                center: CLLocationCoordinate2D(latitude: 13.0, longitude: -170.0),
+                span: MKCoordinateSpan(latitudeDelta: 35.0, longitudeDelta: 55.0)
             )
         default:
             return nil
