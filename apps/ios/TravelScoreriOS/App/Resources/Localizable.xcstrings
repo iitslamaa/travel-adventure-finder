@@ -108770,6 +108770,818 @@
         }
       }
     },
+    "more.remote_territories.explanation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الوصول العام إلى هذه الأقاليم محدود جداً أو يتطلب بعثات استثنائية. نعرضها هنا للمعرفة الجغرافية، خارج تقييمات السفر وتخطيط الرحلات وقوائم السفر العادية."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquests territoris tenen un accés públic molt limitat o requereixen expedicions excepcionals. Es conserven com a referència geogràfica, fora de les puntuacions, la planificació i les llistes de viatge habituals."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tato území mají velmi omezený přístup veřejnosti nebo vyžadují mimořádné expedice. Jsou zde pro geografickou orientaci, mimo hodnocení, plánování cest a běžné cestovní seznamy."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disse territorier har meget begrænset offentlig adgang eller kræver særlige ekspeditioner. De er med som geografisk reference, uden for rejsevurderinger, rejseplanlægning og almindelige rejselister."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Gebiete sind öffentlich nur sehr eingeschränkt zugänglich oder erfordern besondere Expeditionen. Sie dienen hier als geografische Referenz, außerhalb von Reisebewertungen, Reiseplanung und regulären Reiselisten."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Η πρόσβαση του κοινού σε αυτές τις περιοχές είναι πολύ περιορισμένη ή απαιτεί ειδικές αποστολές. Παρουσιάζονται για γεωγραφική ενημέρωση, εκτός αξιολογήσεων, προγραμματισμού και συνήθων ταξιδιωτικών λιστών."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These territories have very limited public access or require exceptional expeditions. They are kept here for geographic reference, outside travel scores, trip planning and regular travel lists."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estos territorios tienen un acceso público muy limitado o requieren expediciones excepcionales. Se incluyen como referencia geográfica, fuera de las puntuaciones, la planificación y las listas de viaje habituales."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Näille alueille on hyvin rajoitettu pääsy tai ne edellyttävät erityisiä tutkimusmatkoja. Ne ovat täällä maantieteellisenä tietona, matkapisteytysten, matkasuunnittelun ja tavallisten matkalistojen ulkopuolella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accès public à ces territoires est très limité ou nécessite des expéditions exceptionnelles. Ils sont présentés à titre géographique, hors des scores, de la planification et des listes de voyage habituelles."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "הגישה לציבור לטריטוריות האלה מוגבלת מאוד או דורשת משלחות מיוחדות. הן מוצגות כאן כמידע גאוגרפי, מחוץ לדירוגי הנסיעות, לתכנון נסיעות ולרשימות הנסיעה הרגילות."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इन क्षेत्रों में आम लोगों की पहुँच बहुत सीमित है या विशेष अभियानों की आवश्यकता होती है। इन्हें भौगोलिक संदर्भ के लिए रखा गया है, यात्रा स्कोर, योजना और सामान्य यात्रा सूचियों से अलग।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ova područja imaju vrlo ograničen javni pristup ili zahtijevaju posebne ekspedicije. Prikazana su kao geografska referenca, izvan ocjena, planiranja i uobičajenih popisa putovanja."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ezek a területek csak nagyon korlátozottan látogathatók, vagy különleges expedíciókat igényelnek. Földrajzi tájékoztatásként szerepelnek itt, az utazási pontszámokon, tervezésen és szokásos listákon kívül."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wilayah-wilayah ini memiliki akses publik yang sangat terbatas atau memerlukan ekspedisi khusus. Wilayah ini ditampilkan sebagai referensi geografis, di luar skor, perencanaan, dan daftar perjalanan biasa."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questi territori hanno un accesso pubblico molto limitato o richiedono spedizioni eccezionali. Sono qui come riferimento geografico, al di fuori dei punteggi, della pianificazione e delle normali liste di viaggio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらの地域は一般の立ち入りが非常に限られているか、特別な探検を必要とします。地理的な参考情報として掲載し、旅行スコア、旅行計画、通常の旅行リストには含めません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 지역들은 일반인의 접근이 매우 제한되거나 특별한 탐험이 필요합니다. 지리적 참고용으로 제공되며 여행 점수, 여행 계획 및 일반 여행 목록에는 포함하지 않습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wilayah ini mempunyai akses awam yang amat terhad atau memerlukan ekspedisi khas. Wilayah ini dipaparkan sebagai rujukan geografi, di luar skor, perancangan dan senarai perjalanan biasa."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disse territoriene har svært begrenset offentlig tilgang eller krever spesielle ekspedisjoner. De vises som geografisk referanse, utenfor reisevurderinger, reiseplanlegging og vanlige reiselister."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze gebieden zijn zeer beperkt toegankelijk voor het publiek of vereisen bijzondere expedities. Ze worden als geografische referentie getoond, buiten reisscores, reisplanning en gewone reislijsten."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terytoria te mają bardzo ograniczony dostęp publiczny lub wymagają specjalnych wypraw. Są tu jako informacja geograficzna, poza ocenami, planowaniem i zwykłymi listami podróży."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esses territórios têm acesso público muito limitado ou exigem expedições excepcionais. São apresentados como referência geográfica, fora das pontuações, do planejamento e das listas de viagens comuns."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aceste teritorii au acces public foarte limitat sau necesită expediții speciale. Sunt prezentate ca referință geografică, în afara scorurilor, planificării și listelor obișnuite de călătorie."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ к этим территориям для широкой публики сильно ограничен или требует особых экспедиций. Они представлены для географической справки, отдельно от оценок, планирования и обычных списков поездок."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tieto územia majú veľmi obmedzený prístup verejnosti alebo vyžadujú výnimočné expedície. Sú tu ako geografická referencia, mimo hodnotení, plánovania a bežných cestovných zoznamov."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dessa territorier har mycket begränsad offentlig tillgång eller kräver särskilda expeditioner. De visas som geografisk referens, utanför resebetyg, reseplanering och vanliga reselistor."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ดินแดนเหล่านี้เปิดให้บุคคลทั่วไปเข้าถึงอย่างจำกัดมากหรือต้องเดินทางแบบสำรวจพิเศษ จึงแสดงไว้เพื่ออ้างอิงทางภูมิศาสตร์ โดยไม่รวมในคะแนน การวางแผน และรายการเดินทางทั่วไป"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bölgelere halkın erişimi çok sınırlıdır veya özel keşif gezileri gerekir. Seyahat puanları, planlama ve olağan seyahat listelerinin dışında coğrafi bilgi amacıyla gösterilir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ громадськості до цих територій дуже обмежений або потребує особливих експедицій. Їх показано для географічної довідки, поза оцінками, плануванням і звичайними списками подорожей."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những vùng lãnh thổ này rất hạn chế người dân tiếp cận hoặc cần các chuyến thám hiểm đặc biệt. Chúng được giới thiệu để tham khảo địa lý, ngoài điểm số, kế hoạch và danh sách du lịch thông thường."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些领地对公众的开放程度极低，或需要特殊探险才能抵达。这里仅作地理参考，不纳入旅行评分、行程规划和常规旅行清单。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些領地對公眾的開放程度極低，或需要特殊探險才能抵達。這裡僅作地理參考，不納入旅行評分、行程規劃和常規旅行清單。"
+          }
+        }
+      }
+    },
+    "more.remote_territories.saved_note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم الحفظ سابقاً. يمكنك إزالة هذا الإدخال هنا؛ فهو غير مدرج في قوائم السفر العادية."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desat anteriorment. Pots eliminar aquesta entrada aquí; no forma part de les llistes de viatge habituals."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dříve uloženo. Zde můžete položku odstranit; není součástí běžných cestovních seznamů."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidligere gemt. Du kan fjerne posten her; den er ikke med på almindelige rejselister."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuvor gespeichert. Du kannst den Eintrag hier entfernen; er ist nicht in regulären Reiselisten enthalten."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Είχε αποθηκευτεί. Μπορείς να το αφαιρέσεις εδώ· δεν περιλαμβάνεται στις συνήθεις ταξιδιωτικές λίστες."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previously saved. You can remove this entry here; it is not included in regular travel lists."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardado anteriormente. Puedes eliminar esta entrada aquí; no se incluye en las listas de viaje habituales."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tallennettu aiemmin. Voit poistaa merkinnän täällä; se ei sisälly tavallisiin matkalistoihin."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistré précédemment. Tu peux supprimer cette entrée ici ; elle ne figure pas dans les listes de voyage habituelles."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "נשמר בעבר. ניתן להסיר את הרשומה כאן; היא אינה נכללת ברשימות הנסיעה הרגילות."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पहले सहेजा गया। आप इस प्रविष्टि को यहाँ हटा सकते हैं; यह सामान्य यात्रा सूचियों में शामिल नहीं है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prethodno spremljeno. Ovdje možeš ukloniti stavku; nije uključena u uobičajene popise putovanja."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Korábban mentve. Itt eltávolíthatod a bejegyzést; nem része a szokásos utazási listáknak."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disimpan sebelumnya. Kamu dapat menghapus entri ini di sini; entri ini tidak termasuk dalam daftar perjalanan biasa."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvato in precedenza. Puoi rimuovere questa voce qui; non fa parte delle normali liste di viaggio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前に保存済みです。ここで削除できます。通常の旅行リストには含まれません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전에 저장했습니다. 여기서 삭제할 수 있으며 일반 여행 목록에는 포함되지 않습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disimpan sebelum ini. Anda boleh membuang catatan ini di sini; ia tidak termasuk dalam senarai perjalanan biasa."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidligere lagret. Du kan fjerne oppføringen her; den er ikke med i vanlige reiselister."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eerder opgeslagen. Je kunt dit item hier verwijderen; het staat niet in gewone reislijsten."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisano wcześniej. Możesz usunąć ten wpis tutaj; nie jest uwzględniany na zwykłych listach podróży."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvo anteriormente. Você pode remover esta entrada aqui; ela não está nas listas de viagens comuns."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvat anterior. Poți elimina această intrare aici; nu este inclusă în listele obișnuite de călătorie."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранено ранее. Запись можно удалить здесь; она не входит в обычные списки поездок."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predtým uložené. Položku môžete odstrániť tu; nie je súčasťou bežných cestovných zoznamov."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidigare sparat. Du kan ta bort posten här; den ingår inte i vanliga reselistor."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เคยบันทึกไว้ คุณสามารถลบรายการนี้ได้ที่นี่ โดยไม่รวมอยู่ในรายการเดินทางทั่วไป"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha önce kaydedildi. Bu kaydı buradan kaldırabilirsin; olağan seyahat listelerine dahil değildir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Збережено раніше. Можна видалити запис тут; він не належить до звичайних списків подорожей."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã lưu trước đây. Bạn có thể xóa mục này tại đây; mục này không nằm trong danh sách du lịch thông thường."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此前已保存。你可以在此移除此记录；它不计入常规旅行清单。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先前已儲存。你可以在此移除此紀錄；它不計入常規旅行清單。"
+          }
+        }
+      }
+    },
+    "more.remote_territories.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خمسة أماكن يصعب الوصول إليها بشكل استثنائي."
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cinc llocs amb accés excepcionalment limitat."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pět míst s mimořádně omezeným přístupem."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fem steder med usædvanligt begrænset adgang."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fünf Orte mit außergewöhnlich eingeschränktem Zugang."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Πέντε μέρη με εξαιρετικά περιορισμένη πρόσβαση."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Five places with exceptionally limited access."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cinco lugares con acceso excepcionalmente limitado."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viisi kohdetta, joihin pääsy on poikkeuksellisen rajoitettua."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cinq lieux dont l’accès est exceptionnellement limité."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "חמישה מקומות שהגישה אליהם מוגבלת במיוחד."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पाँच स्थान जहाँ पहुँचना असाधारण रूप से सीमित है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pet mjesta s iznimno ograničenim pristupom."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öt rendkívül korlátozottan megközelíthető hely."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lima tempat dengan akses yang sangat terbatas."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cinque luoghi con accesso eccezionalmente limitato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクセスが極めて限られる5つの地域。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접근이 극히 제한된 다섯 곳."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lima tempat dengan akses yang amat terhad."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fem steder med svært begrenset tilgang."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vijf plaatsen met uitzonderlijk beperkte toegang."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pięć miejsc o wyjątkowo ograniczonym dostępie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cinco lugares com acesso excepcionalmente limitado."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cinci locuri cu acces excepțional de limitat."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пять мест с исключительно ограниченным доступом."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Päť miest s mimoriadne obmedzeným prístupom."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fem platser med ovanligt begränsad tillgång."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ห้าสถานที่ที่เข้าถึงได้อย่างจำกัดเป็นพิเศษ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erişimi olağanüstü derecede sınırlı beş yer."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "П’ять місць із винятково обмеженим доступом."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Năm nơi đặc biệt khó tiếp cận."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "五个访问受到极大限制的地方。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "五個造訪受到極大限制的地方。"
+          }
+        }
+      }
+    },
+    "more.remote_territories.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أقاليم نائية"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Territoris remots"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odlehlá území"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fjerntliggende territorier"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abgelegene Gebiete"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Απομακρυσμένες περιοχές"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote territories"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Territorios remotos"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syrjäiset alueet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Territoires isolés"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "טריטוריות מרוחקות"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "दूरस्थ क्षेत्र"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Udaljena područja"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Távoli területek"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wilayah terpencil"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Territori remoti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遠隔地"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "외딴 영토"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wilayah terpencil"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avsidesliggende territorier"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afgelegen gebieden"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odległe terytoria"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Territórios remotos"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teritorii izolate"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалённые территории"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odľahlé územia"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avlägsna territorier"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ดินแดนห่างไกล"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uzak bölgeler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Віддалені території"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vùng lãnh thổ xa xôi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偏远领地"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偏遠領地"
+          }
+        }
+      }
+    },
     "more.title" : {
       "localizations" : {
         "ar" : {

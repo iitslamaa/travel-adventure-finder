@@ -49,7 +49,7 @@ struct CountryListView: View {
     private func rebuildSearchIndex() {
         let weights = weightsStore.weights
         let month = weightsStore.selectedMonth
-        searchEntries = countries.map { rawCountry in
+        searchEntries = RestrictedTerritoryCatalog.regularCountries(countries).map { rawCountry in
             let country = appliesWeighting
                 ? weightsStore.scoredCountry(rawCountry, weights: weights, selectedMonth: month)
                 : rawCountry

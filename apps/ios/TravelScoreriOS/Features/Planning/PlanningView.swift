@@ -4717,7 +4717,7 @@ private struct TripPlannerComposerView: View {
             guard let friendBuckets = friendBucketLists[friendId] else { return [] }
             intersection.formIntersection(friendBuckets)
         }
-        return intersection
+        return RestrictedTerritoryCatalog.regularIDs(intersection)
     }
 
     private var sharedCountries: [Country] {
@@ -5228,7 +5228,7 @@ private struct TripPlannerComposerView: View {
     }
 
     private func mutualBucketCount(for friendId: UUID) -> Int {
-        bucketCountryIds.intersection(friendBucketLists[friendId] ?? []).count
+        RestrictedTerritoryCatalog.regularIDs(bucketCountryIds.intersection(friendBucketLists[friendId] ?? [])).count
     }
 
     @MainActor
@@ -6064,9 +6064,9 @@ private struct TripPlannerDetailView: View {
 
     @MainActor
     private func loadCountryStats() async {
-        var countries = CountryAPI.loadCachedCountries() ?? []
+        var countries = CountryAPI.loadCachedCountries(includingRestrictedTerritories: true) ?? []
 
-        if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0), !fresh.isEmpty {
+        if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0, includingRestrictedTerritories: true), !fresh.isEmpty {
             countries = fresh
         }
 
@@ -7807,6 +7807,7 @@ private struct TripPlannerCountriesEditorView: View {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedSearch = trimmed.normalizedSearchKey
         let filtered = allKnownCountries.filter { country in
+            guard !RestrictedTerritoryCatalog.contains(country.id) || selectedCountryIds.contains(country.id) else { return false }
             guard !trimmed.isEmpty else { return true }
             return country.localizedSearchableNames.contains {
                 $0.normalizedSearchKey.contains(normalizedSearch)
@@ -7833,7 +7834,7 @@ private struct TripPlannerCountriesEditorView: View {
         let selectedIDs = Set(selectedCountries.map(\.id))
 
         return allKnownCountries
-            .filter { !selectedIDs.contains($0.id) }
+            .filter { !selectedIDs.contains($0.id) && !RestrictedTerritoryCatalog.contains($0.id) }
             .filter { country in
                 if selectedRegions.isEmpty && selectedSubregions.isEmpty {
                     return true
@@ -8084,13 +8085,13 @@ private struct TripPlannerCountriesEditorView: View {
             intersection.formIntersection(friendBucketIds)
         }
 
-        sharedBucketCountryIds = intersection
+        sharedBucketCountryIds = RestrictedTerritoryCatalog.regularIDs(intersection)
     }
 
     private func toggle(_ id: String) {
         if selectedCountryIds.contains(id) {
             selectedCountryIds.remove(id)
-        } else {
+        } else if !RestrictedTerritoryCatalog.contains(id) {
             selectedCountryIds.insert(id)
         }
     }
@@ -13669,7 +13670,7 @@ private struct TripPlannerTripScoreBreakdownView: View {
             let scores = await TripPlannerTravelerScoreContext.scores(ids: ids, languages: context.profiles.values.flatMap(\.languages), group: members.count > 1)
             guard !Task.isCancelled, SupabaseManager.shared.currentUserId == viewer else { return }
             if let scores, liveTrip != nil { freshLanguageScores = scores }
-            if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0) {
+            if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0, includingRestrictedTerritories: true) {
                 let selected = ids.compactMap { id in
                     fresh.first(where: { $0.id == id }) ?? countries.first(where: { $0.id == id })
                 }
@@ -16204,7 +16205,7 @@ private enum TripPlannerCountryLookup {
     static func countries(for ids: [String]) -> [Country] {
         // Resolve against the current catalog, not a once-initialized snapshot
         // that can remain empty for the entire process after a cold launch.
-        let countriesByID = Dictionary((CountryAPI.loadCachedCountries() ?? []).map { ($0.id.uppercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        let countriesByID = Dictionary((CountryAPI.loadCachedCountries(includingRestrictedTerritories: true) ?? []).map { ($0.id.uppercased(), $0) }, uniquingKeysWith: { first, _ in first })
         return ids.map { id in
             let normalizedID = id.uppercased()
             if let country = countriesByID[normalizedID] {

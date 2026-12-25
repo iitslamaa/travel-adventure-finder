@@ -190,7 +190,7 @@ struct ProfileView: View {
     private func resolveCountry(for isoCode: String) -> Country {
         let normalizedISO = isoCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
-        if let cached = CountryAPI.loadCachedCountries()?.first(where: { $0.iso2.uppercased() == normalizedISO }) {
+        if let cached = CountryAPI.loadCachedCountries(includingRestrictedTerritories: true)?.first(where: { $0.iso2.uppercased() == normalizedISO }) {
             SocialFeedDebug.log(
                 "profile.view.resolve_country source=cache iso2=\(normalizedISO) id=\(cached.id) name=\(cached.name)"
             )
@@ -251,7 +251,7 @@ struct ProfileView: View {
                             profile: profileVM.profile,
                             username: username,
                             homeCountryCodes: homeCountryCodes,
-                            visitedCountryCodes: profileVM.orderedTraveledCountries,
+                            visitedCountryCodes: RestrictedTerritoryCatalog.regularIDs(profileVM.orderedTraveledCountries),
                             relationshipState: relationshipState,
                             onToggleFriend: {
                                 switch relationshipState {
@@ -280,12 +280,12 @@ struct ProfileView: View {
                         if relationshipState == .friends || relationshipState == .selfProfile {
                             ProfileInfoSection(
                                 relationshipState: relationshipState,
-                                viewedTraveledCountries: profileVM.viewedTraveledCountries,
-                                viewedBucketListCountries: profileVM.viewedBucketListCountries,
-                                orderedTraveledCountries: profileVM.orderedTraveledCountries,
-                                orderedBucketListCountries: profileVM.orderedBucketListCountries,
-                                mutualTraveledCountries: profileVM.mutualTraveledCountries,
-                                mutualBucketCountries: profileVM.mutualBucketCountries,
+                                viewedTraveledCountries: RestrictedTerritoryCatalog.regularIDs(profileVM.viewedTraveledCountries),
+                                viewedBucketListCountries: RestrictedTerritoryCatalog.regularIDs(profileVM.viewedBucketListCountries),
+                                orderedTraveledCountries: RestrictedTerritoryCatalog.regularIDs(profileVM.orderedTraveledCountries),
+                                orderedBucketListCountries: RestrictedTerritoryCatalog.regularIDs(profileVM.orderedBucketListCountries),
+                                mutualTraveledCountries: RestrictedTerritoryCatalog.regularIDs(profileVM.mutualTraveledCountries),
+                                mutualBucketCountries: RestrictedTerritoryCatalog.regularIDs(profileVM.mutualBucketCountries),
                                 languages: languages,
                                 travelMode: travelModeLabel,
                                 travelStyle: travelStyleLabel,

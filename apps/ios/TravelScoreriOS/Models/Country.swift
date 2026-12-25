@@ -7,6 +7,28 @@
 
 import Foundation
 
+/// Geographical entries intentionally presented outside the travel destination catalog.
+/// Keep their ISO identities, shapes and stored user data intact.
+enum RestrictedTerritoryCatalog {
+    static let ids: Set<String> = ["BV", "HM", "IO", "TF", "UM"]
+
+    static func contains(_ id: String) -> Bool {
+        ids.contains(id.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
+    }
+
+    static func regularCountries(_ countries: [Country]) -> [Country] {
+        countries.filter { !contains($0.id) }
+    }
+
+    static func regularIDs(_ ids: [String]) -> [String] {
+        ids.filter { !contains($0) }
+    }
+
+    static func regularIDs(_ ids: Set<String>) -> Set<String> {
+        Set(ids.filter { !contains($0) })
+    }
+}
+
 struct Country: Identifiable, Hashable {
     let iso2: String
     /// Stable identifier for persistence (do NOT use random UUIDs).

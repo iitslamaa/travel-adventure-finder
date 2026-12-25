@@ -88,6 +88,7 @@ final class DiscoveryMapCoordinator: NSObject, MKMapViewDelegate {
         
         for overlay in mapView.overlays {
             guard let polygon = overlay as? CountryPolygon else { continue }
+            guard !RestrictedTerritoryCatalog.contains(polygon.isoCode ?? "") else { continue }
             guard let renderer = mapView.renderer(for: overlay) as? MKMultiPolygonRenderer else { continue }
             
             if renderer.path == nil { renderer.createPath() }

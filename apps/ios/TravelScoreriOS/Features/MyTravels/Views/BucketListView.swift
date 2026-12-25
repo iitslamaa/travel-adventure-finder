@@ -31,7 +31,7 @@ struct BucketListView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 12) {
-                SavedCountryListHeader(kind: .bucket, count: bucketCountryIds.count) {
+                SavedCountryListHeader(kind: .bucket, count: RestrictedTerritoryCatalog.regularIDs(bucketCountryIds).count) {
                     showingAddCountries = true
                 }
 

@@ -327,6 +327,14 @@ struct CountryDetailView: View {
     }
     
     var body: some View {
+        if RestrictedTerritoryCatalog.contains(country.id) {
+            RestrictedTerritoryDetailView(country: CountryAPI.restrictedTerritories.first { $0.id == country.id } ?? country)
+        } else {
+            regularCountryBody
+        }
+    }
+
+    private var regularCountryBody: some View {
         Group {
             if isPreparingContent {
                 CountryDetailLoadingView(countryName: country.localizedDisplayName)
@@ -2099,8 +2107,9 @@ private struct CountryDetailLoadingView: View {
     }
 }
 
-private struct CountryOverviewCard: View {
+struct CountryOverviewCard: View {
     let country: Country
+    var showsBoundary = true
     @StateObject private var viewModel = CountryOverviewDescriptionViewModel()
 
     var body: some View {
@@ -2111,7 +2120,7 @@ private struct CountryOverviewCard: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .trailing, spacing: 3) {
-                CountryStaticMapView(country: country)
+                CountryStaticMapView(country: country, showsBoundary: showsBoundary)
                     .frame(height: 220)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(
@@ -2119,7 +2128,7 @@ private struct CountryOverviewCard: View {
                             .stroke(Color.black.opacity(0.08), lineWidth: 1)
                     )
 
-                if WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.usesGeoBoundaries == true,
+                if showsBoundary, WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.usesGeoBoundaries == true,
                    let creditsURL = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
                     Link(destination: creditsURL) {
                         Text(verbatim: "geoBoundaries")
@@ -2312,6 +2321,7 @@ private actor CountryOverviewTranslationCache {
 
 private struct CountryStaticMapView: UIViewRepresentable {
     let country: Country
+    let showsBoundary: Bool
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -2346,7 +2356,7 @@ private struct CountryStaticMapView: UIViewRepresentable {
             context.coordinator.currentISO = iso
             let overlays = CountryMapRegionResolver.overlays(for: iso)
             mapView.removeOverlays(mapView.overlays)
-            mapView.addOverlays(overlays)
+            if showsBoundary { mapView.addOverlays(overlays) }
             CountryDetailDebugLog.message(
                 "static_map.overlays_applied iso2=\(iso) count=\(overlays.count)"
             )
@@ -2359,7 +2369,7 @@ private struct CountryStaticMapView: UIViewRepresentable {
             return
         }
 
-        let overlays = mapView.overlays
+        let overlays = showsBoundary ? mapView.overlays : CountryMapRegionResolver.overlays(for: iso)
         guard let previewRect = CountryMapRegionResolver.fittedRect(for: iso, overlays: overlays) else {
             CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=missing_overlays")
             return

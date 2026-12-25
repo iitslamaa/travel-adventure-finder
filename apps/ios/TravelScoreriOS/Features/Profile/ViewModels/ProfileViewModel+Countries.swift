@@ -21,7 +21,7 @@ extension ProfileViewModel {
         traveled: TraveledStore,
         recordActivity: Bool = true
     ) async -> Bool {
-        guard !isSavingCountryMembership else { return false }
+        guard !isSavingCountryMembership, !isSelected || !RestrictedTerritoryCatalog.contains(countryId) else { return false }
         let originalUserId = session.userId
         let authenticated = session.isAuthenticated
         let current = kind == .bucket ? bucket.ids : traveled.ids

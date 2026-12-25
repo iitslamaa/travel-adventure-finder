@@ -31,7 +31,7 @@ struct MyTravelsView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 12) {
-                SavedCountryListHeader(kind: .visited, count: traveledCountryIds.count) {
+                SavedCountryListHeader(kind: .visited, count: RestrictedTerritoryCatalog.regularIDs(traveledCountryIds).count) {
                     showingAddCountries = true
                 }
 
