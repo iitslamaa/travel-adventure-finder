@@ -43,6 +43,7 @@ struct ProfileView: View {
     private let userId: UUID
     private let showsBackButton: Bool
     @State private var showFriendsDrawer = false
+    @State private var openFriendsAfterDrawerDismiss = false
     @State private var showSettings = false
     @State private var scrollAnchor: String? = nil
     @State private var profileAppearStartedAt: Date?
@@ -246,13 +247,14 @@ struct ProfileView: View {
                 Theme.titleBanner(navigationTitle)
 
                 ScrollView {
-                    VStack(spacing: 26) {
+                    VStack(spacing: 22) {
                         ProfileHeaderView(
                             profile: profileVM.profile,
                             username: username,
                             homeCountryCodes: homeCountryCodes,
                             visitedCountryCodes: RestrictedTerritoryCatalog.regularIDs(profileVM.orderedTraveledCountries),
                             relationshipState: relationshipState,
+                            isFriendActionPending: profileVM.isFriendLoading,
                             onToggleFriend: {
                                 switch relationshipState {
                                 case .friends, .requestSent:
@@ -319,22 +321,31 @@ struct ProfileView: View {
                     )
                 }
                 .background(Color.clear)
-                .sheet(isPresented: $showFriendsDrawer) {
+                .sheet(isPresented: $showFriendsDrawer, onDismiss: {
+                    if openFriendsAfterDrawerDismiss {
+                        openFriendsAfterDrawerDismiss = false
+                        socialNav.push(.friends(userId))
+                    }
+                }) {
                     FriendsSection(
                         relationshipState: relationshipState,
                         username: username,
+                        fullName: profileVM.profile?.formattedFullName ?? "",
+                        avatarURL: profileVM.profile?.avatarUrl,
                         friendCount: friendCount,
                         onToggleFriend: {
+                            guard profileVM.relationshipState == .friends, !profileVM.isFriendLoading else { return }
+                            showFriendsDrawer = false
                             Task { await profileVM.toggleFriend() }
                         },
                         onCancelRequest: {
+                            guard profileVM.relationshipState == .requestSent, !profileVM.isFriendLoading else { return }
+                            showFriendsDrawer = false
                             Task { await profileVM.toggleFriend() }
                         },
                         onViewFriends: {
+                            openFriendsAfterDrawerDismiss = true
                             showFriendsDrawer = false
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                socialNav.push(.friends(userId))
-                            }
                         }
                     )
                 }
@@ -353,13 +364,14 @@ struct ProfileView: View {
                         dismiss()
                     } label: {
                         ZStack {
-                            Theme.chromeIconButtonBackground(size: 40)
+                            Theme.chromeIconButtonBackground(size: 44)
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(.black)
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(Text("common.back"))
                 }
 
                 Spacer()
@@ -372,13 +384,14 @@ struct ProfileView: View {
                         showSettings = true
                     } label: {
                         ZStack {
-                            Theme.chromeIconButtonBackground(size: 40)
+                            Theme.chromeIconButtonBackground(size: 44)
                             Image(systemName: "gearshape")
                                 .font(TAFTypography.title(.bold))
                                 .foregroundStyle(.black)
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(Text("profile.settings.title"))
                 }
             }
             .padding(.horizontal, 16)
@@ -390,7 +403,7 @@ struct ProfileView: View {
 
     private func profileGeometryContent(width: CGFloat) -> AnyView {
         let isCompactWidth = width < 390
-        let contentHorizontalPadding: CGFloat = isCompactWidth ? 14 : 20
+        let contentHorizontalPadding: CGFloat = isCompactWidth ? 18 : max(20, (width - 720) / 2)
         let bottomContentInset: CGFloat = 16
         SocialFeedDebug.log(
             "profile.view.geometry.render user=\(userId.uuidString) width=\(Int(width)) compact=\(isCompactWidth) " +

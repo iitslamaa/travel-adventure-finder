@@ -8,11 +8,6 @@ import MapKit
 
 struct DiscoveryMapRepresentable: UIViewRepresentable {
     
-    private static var cachedSimplified: [MKOverlay]?
-    private static var cachedFull: [MKOverlay]?
-    private static var isLoadingFullDataset: Bool = false
-    private static var didInstallFullDataset: Bool = false
-    
     let countries: [Country]
     let highlightedISOs: [String]
     @Binding var selectedCountryISO: String?
@@ -41,9 +36,8 @@ struct DiscoveryMapRepresentable: UIViewRepresentable {
             animated: false
         )
         
-        loadPolygons(into: mapView)
-        
         context.coordinator.mapView = mapView
+        loadPolygons(into: mapView, coordinator: context.coordinator)
         
         let tapGesture = UITapGestureRecognizer(
             target: context.coordinator,
@@ -55,57 +49,23 @@ struct DiscoveryMapRepresentable: UIViewRepresentable {
     }
     
     func updateUIView(_ uiView: MKMapView, context: Context) {
-        context.coordinator.updateState(
-            countries: countries,
-            selection: selectedCountryISO,
-            highlights: highlightedISOs
-        )
+        let normalizedSelection = selectedCountryISO?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        context.coordinator.updateState(countries: countries, selection: normalizedSelection, highlights: highlightedISOs)
+        let coordinator = context.coordinator
+        guard coordinator.focusState.baseInstalled else { return }
+        if coordinator.focusState.installSelection(normalizedSelection, on: uiView) {
+            coordinator.rebuildOverlays()
+        }
+        applyCamera(selection: normalizedSelection, mapView: uiView, coordinator: coordinator)
+    }
 
-        guard let iso = selectedCountryISO?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
-        else {
+    private func applyCamera(selection: String?, mapView: MKMapView, coordinator: DiscoveryMapCoordinator) {
+        guard let iso = selection else {
+            coordinator.lastZoomedISO = nil
             return
         }
-        
-        // Ensure full dataset overlays are loaded when selecting
-        if Self.cachedFull == nil && !Self.isLoadingFullDataset {
-            Self.isLoadingFullDataset = true
-
-            DispatchQueue.global(qos: .userInitiated).async {
-                let fullPolygons = WorldGeoJSONLoader.loadPolygons(selectedIso: iso)
-
-                DispatchQueue.main.async {
-                    guard context.coordinator.mapView === uiView, uiView.delegate != nil else {
-                        Self.isLoadingFullDataset = false
-                        return
-                    }
-
-                    Self.cachedFull = fullPolygons
-                    Self.isLoadingFullDataset = false
-
-                    if !Self.didInstallFullDataset {
-                        UIView.performWithoutAnimation {
-                            uiView.removeOverlays(uiView.overlays)
-                            uiView.addOverlays(fullPolygons)
-                        }
-                        Self.didInstallFullDataset = true
-                    }
-                }
-            }
-        }
-
-        if let full = Self.cachedFull, !Self.didInstallFullDataset {
-            guard uiView.delegate != nil else { return }
-
-            UIView.performWithoutAnimation {
-                uiView.removeOverlays(uiView.overlays)
-                uiView.addOverlays(full)
-            }
-            Self.didInstallFullDataset = true
-        }
-        
-        // 🔥 STRICT HARDCODE ZOOM OVERRIDES (Profile map only)
+        guard coordinator.lastZoomedISO != iso else { return }
+        // Retain intentionally framed legacy/larger countries.
         let overrides: [String: MKCoordinateRegion] = [
 
             // Bonaire
@@ -211,25 +171,29 @@ struct DiscoveryMapRepresentable: UIViewRepresentable {
             ),
         ]
 
-        if context.coordinator.lastZoomedISO != iso {
-            if let override = overrides[iso] {
-                uiView.setRegion(override, animated: true)
-                context.coordinator.lastZoomedISO = iso
-            } else {
-                context.coordinator.zoomToCountry(iso: iso)
-                context.coordinator.lastZoomedISO = iso
-            }
+
+        // Large-country overview framing is a deliberate design choice.
+        // Small countries with detailed land geometry use fitted bounds.
+        let legacyFraming: Set<String> = ["AU", "CA", "CN", "DZ", "GB", "NZ", "RU", "FR", "US"]
+        if let override = overrides[iso], legacyFraming.contains(iso) {
+            mapView.setRegion(override, animated: true)
+        } else if WorldGeoJSONLoader.detailBoundary(for: iso) != nil,
+                  coordinator.focusState.zoom(to: iso, on: mapView) {
+            // Fitted from the detail map's actual land geometry.
+        } else if let override = overrides[iso] {
+            mapView.setRegion(override, animated: true)
+        } else {
+            coordinator.zoomToCountry(iso: iso)
         }
+        coordinator.lastZoomedISO = iso
     }
-    
+
     static func dismantleUIView(_ uiView: MKMapView, coordinator: DiscoveryMapCoordinator) {
         coordinator.mapView = nil
         coordinator.onSelectionChange = nil
         uiView.delegate = nil
         uiView.removeOverlays(uiView.overlays)
         uiView.gestureRecognizers?.forEach { uiView.removeGestureRecognizer($0) }
-        Self.didInstallFullDataset = false
-        Self.isLoadingFullDataset = false
     }
     
     func makeCoordinator() -> DiscoveryMapCoordinator {
@@ -251,26 +215,22 @@ struct DiscoveryMapRepresentable: UIViewRepresentable {
 // MARK: - Private Helpers
 
 private extension DiscoveryMapRepresentable {
-    
-    func loadPolygons(into mapView: MKMapView) {
-
-        // World view always starts with simplified dataset
-        if let polygons = Self.cachedSimplified {
-            mapView.addOverlays(polygons)
-            DispatchQueue.main.async { isLoading = false }
-            return
-        }
-
+    func loadPolygons(into mapView: MKMapView, coordinator: DiscoveryMapCoordinator) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let polygons = WorldGeoJSONLoader.loadPolygons(selectedIso: nil)
-
+            let polygons = WorldGeoJSONLoader.loadPolygons()
+            // Warm the compact detail cache off the main thread.
+            _ = WorldGeoJSONLoader.detailBoundary(for: "BB")
             DispatchQueue.main.async {
-                guard mapView.delegate != nil else { return }
-                Self.cachedSimplified = polygons
+                guard coordinator.mapView === mapView, mapView.delegate != nil else { return }
                 mapView.addOverlays(polygons)
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    isLoading = false
+                coordinator.focusState.baseInstalled = true
+                // Selection can arrive while the initial world data loads.
+                let iso = coordinator.selectedCountryISO
+                if coordinator.focusState.installSelection(iso, on: mapView) {
+                    coordinator.rebuildOverlays()
                 }
+                applyCamera(selection: iso, mapView: mapView, coordinator: coordinator)
+                isLoading = false
             }
         }
     }

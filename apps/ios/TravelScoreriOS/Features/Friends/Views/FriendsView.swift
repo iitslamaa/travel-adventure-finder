@@ -23,7 +23,7 @@ struct FriendsView: View {
 
         guard !query.isEmpty else { return friendsVM.friends }
 
-        let lowered = query.lowercased()
+        let lowered = query.replacingOccurrences(of: "@", with: "").lowercased()
         return friendsVM.friends.filter { profile in
             profile.username.lowercased().contains(lowered) ||
             profile.fullName.lowercased().contains(lowered)
@@ -82,9 +82,39 @@ struct FriendsView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(Text("common.back"))
                         }
 
                         Spacer()
+
+                        if isOwnFriendsPage {
+                            Button { socialNav.push(.friendRequests) } label: {
+                                ZStack(alignment: .topTrailing) {
+                                    ZStack {
+                                        Theme.chromeIconButtonBackground(size: 44)
+                                        Image(systemName: "person.badge.plus")
+                                            .font(.system(size: 18, weight: .semibold))
+                                            .foregroundStyle(.black)
+                                    }
+                                    if friendsVM.incomingRequestCount > 0 {
+                                        Text(AppNumberFormatting.integerString(min(99, friendsVM.incomingRequestCount))
+                                             + (friendsVM.incomingRequestCount > 99 ? "+" : ""))
+                                            .font(.caption2.weight(.bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 5)
+                                            .frame(minWidth: 18, minHeight: 18)
+                                            .background(.red, in: Capsule())
+                                            .offset(x: 3, y: -3)
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                                .frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("social.requests.short"))
+                            .accessibilityValue(AppNumberFormatting.integerString(friendsVM.incomingRequestCount))
+                        }
                     }
                     .padding(.horizontal, horizontalInset)
                     .padding(.top, 12)
@@ -143,16 +173,19 @@ struct FriendsView: View {
                 friendsNotebookBackground(corner: 22)
                     .allowsHitTesting(false)
 
-                if friendsVM.isLoading && displayedProfiles.isEmpty {
-                } else {
-                    VStack(spacing: 14) {
+                VStack(spacing: 12) {
                         searchBar
                             .padding(.horizontal, 16)
                             .padding(.top, 16)
 
                         ScrollView {
-                            LazyVStack(spacing: 18) {
-                                if friendsVM.hasAttemptedLoad && displayedProfiles.isEmpty {
+                            LazyVStack(spacing: 0) {
+                                if !friendsVM.hasAttemptedLoad || (friendsVM.isLoading && friendsVM.friends.isEmpty) {
+                                    ProgressView()
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 28)
+                                        .accessibilityLabel(Text("common.loading"))
+                                } else if displayedProfiles.isEmpty {
                                     emptyStateCard
                                 } else {
                                     ForEach(displayedProfiles, id: \.id) { profile in
@@ -189,12 +222,16 @@ struct FriendsView: View {
                                                 }
 
                                                 VStack(alignment: .leading, spacing: 4) {
-                                                    Text(profile.fullName)
+                                                    Text(profile.fullName.isEmpty ? "@\(profile.username)" : profile.fullName)
                                                         .font(.headline)
-                                                        .foregroundColor(.black)
-                                                    Text("@\(profile.username)")
-                                                        .font(.subheadline)
-                                                        .foregroundColor(.black)
+                                                        .foregroundStyle(.black)
+                                                        .fixedSize(horizontal: false, vertical: true)
+                                                    if !profile.fullName.isEmpty {
+                                                        Text("@\(profile.username)")
+                                                            .font(.subheadline)
+                                                            .foregroundStyle(.black.opacity(0.68))
+                                                            .lineLimit(2)
+                                                    }
                                                 }
 
                                                 Spacer()
@@ -203,29 +240,30 @@ struct FriendsView: View {
                                                     .font(.system(size: 14, weight: .semibold))
                                                     .foregroundColor(.black.opacity(0.35))
                                             }
-                                            .padding(16)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 18)
-                                                    .fill(Color(red: 0.97, green: 0.95, blue: 0.90).opacity(0.92))
-                                                    .overlay(
-                                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                                            .stroke(.white.opacity(0.35), lineWidth: 1)
-                                                    )
-                                            )
-                                            .shadow(color: .black.opacity(0.10), radius: 6, y: 4)
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 9)
+                                            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                            .background(Theme.controlPaper.opacity(0.87))
                                         }
                                         .buttonStyle(.plain)
+                                        if profile.id != displayedProfiles.last?.id {
+                                            Divider()
+                                                .overlay(Theme.ink.opacity(0.06))
+                                                .padding(.leading, 72)
+                                        }
                                     }
                                 }
                             }
+                            .background(Theme.controlPaper.opacity(0.87))
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
                             .id("friendsListTop")
                             .padding(.horizontal, 16)
                             .padding(.top, 6)
                             .padding(.bottom, 16)
                         }
+                        .scrollDismissesKeyboard(.interactively)
                         .frame(maxHeight: .infinity)
-                    }
                 }
             }
             .frame(width: contentWidth)
@@ -267,7 +305,14 @@ struct FriendsView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.black)
-            } else {
+            } else if isOwnFriendsPage && friendsVM.errorMessage == nil {
+                Button { socialNav.push(.friendRequests) } label: {
+                    Label("friend_requests.search.title", systemImage: "person.badge.plus")
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
+            } else if friendsVM.errorMessage != nil {
                 Button(localizedString("common.retry", defaultValue: "Retry")) {
                     Task {
                         await friendsVM.loadFriends(for: userId, forceRefresh: true)

@@ -13,7 +13,8 @@ struct CountryMultiSelectView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
-    @State private var hasChanges = false
+    @State private var draftSelection: Set<String>
+    private var hasChanges: Bool { draftSelection != initialSelection }
 
     private let initialSelection: Set<String>
 
@@ -27,6 +28,7 @@ struct CountryMultiSelectView: View {
         self.subtitle = subtitle
         self._selection = selection
         self.initialSelection = selection.wrappedValue
+        self._draftSelection = State(initialValue: selection.wrappedValue)
         self.excludedCodes = Set(excludedCodes.map { $0.uppercased() })
     }
 
@@ -42,99 +44,34 @@ struct CountryMultiSelectView: View {
 
     private var selectedCountries: [(code: String, name: String)] {
         countries
-            .filter { selection.contains($0.code) && !excludedCodes.contains($0.code.uppercased()) }
+            .filter { draftSelection.contains($0.code) && !excludedCodes.contains($0.code.uppercased()) && matchesSearch($0) }
             .sorted { $0.name < $1.name }
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 24)
-                }
-
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-
-                    TextField("profile.settings.search_countries", text: $searchText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(Color(.systemGray6))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(.horizontal, 16)
-
-                List {
-                    if !selectedCountries.isEmpty {
-                        Section(String(localized: "common.selected")) {
-                            ForEach(selectedCountries, id: \.code) { country in
-                                Button {
-                                    toggleSelection(country.code)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Text(countryCodeToFlag(country.code))
-                                            .font(.title3)
-
-                                        Text(country.name)
-
-                                        Spacer()
-
-                                        Image(systemName: "checkmark")
-                                    }
-                                    .padding(.vertical, 8)
-                                }
-                            }
-                        }
-                    }
-
-                    ForEach(filteredCountries, id: \.code) { country in
-                        Button {
+        ProfileSelectionSheet(
+            title: title,
+            subtitle: subtitle,
+            searchText: $searchText,
+            onCancel: { dismiss() },
+            onSave: {
+                selection = draftSelection
+                dismiss()
+            },
+            canSave: hasChanges
+        ) {
+            if !selectedCountries.isEmpty {
+                Section(String(localized: "common.selected")) {
+                    ForEach(selectedCountries, id: \.code) { country in
+                        ProfileSelectionRow(title: country.name, leading: countryCodeToFlag(country.code), isSelected: true) {
                             toggleSelection(country.code)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text(countryCodeToFlag(country.code))
-                                    .font(.title3)
-
-                                Text(country.name)
-
-                                Spacer()
-
-                                if selection.contains(country.code) {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                            .padding(.vertical, 8)
                         }
                     }
                 }
-                .listStyle(.insetGrouped)
             }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("common.save") {
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(hasChanges ? .blue : .secondary)
-                    .disabled(!hasChanges)
-                }
-
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("common.cancel") {
-                        selection = initialSelection
-                        dismiss()
-                    }
+            ForEach(filteredCountries, id: \.code) { country in
+                ProfileSelectionRow(title: country.name, leading: countryCodeToFlag(country.code)) {
+                    toggleSelection(country.code)
                 }
             }
         }
@@ -142,22 +79,22 @@ struct CountryMultiSelectView: View {
 
     private var filteredCountries: [(code: String, name: String)] {
         let visibleCountries = countries.filter { !excludedCodes.contains($0.code.uppercased()) }
-        let unselectedCountries = visibleCountries.filter { !selection.contains($0.code) }
+        let unselectedCountries = visibleCountries.filter { !draftSelection.contains($0.code) }
 
-        guard !searchText.isEmpty else { return unselectedCountries }
-        let normalizedSearch = searchText.normalizedSearchKey
-        return unselectedCountries.filter {
-            $0.name.normalizedSearchKey.contains(normalizedSearch)
-        }
+        return unselectedCountries.filter(matchesSearch)
+    }
+
+    private func matchesSearch(_ country: (code: String, name: String)) -> Bool {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).normalizedSearchKey
+        return query.isEmpty || country.name.normalizedSearchKey.contains(query) || country.code.normalizedSearchKey.contains(query)
     }
 
     private func toggleSelection(_ code: String) {
-        if selection.contains(code) {
-            selection.remove(code)
+        if draftSelection.contains(code) {
+            draftSelection.remove(code)
         } else {
-            selection.insert(code)
+            draftSelection.insert(code)
         }
-        hasChanges = selection != initialSelection
     }
 
     private func countryCodeToFlag(_ code: String) -> String {

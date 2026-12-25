@@ -8,11 +8,13 @@ struct ProfileHeaderView: View {
     let homeCountryCodes: [String]
     let visitedCountryCodes: [String]
     let relationshipState: RelationshipState?
+    let isFriendActionPending: Bool
     let onToggleFriend: () -> Void
     let onOpenCountry: (String) -> Void
     @State private var showHomeFlagsSheet = false
     @State private var selectedBadge: ProfileBadge?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var effectiveState: RelationshipState {
         relationshipState ?? .none
@@ -31,7 +33,7 @@ struct ProfileHeaderView: View {
     }
 
     private var visibleHomeCountryCodes: [String] {
-        Array(homeCountryCodes.prefix(3))
+        Array(homeCountryCodes.prefix(homeCountryCodes.count > 3 ? 2 : 3))
     }
 
     private var showsHomeFlagsOverflow: Bool {
@@ -51,9 +53,10 @@ struct ProfileHeaderView: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: headerSpacing) {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .center, spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: headerSpacing))
+        return layout {
             identitySection
-                .frame(width: identityColumnWidth)
+                .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : identityColumnWidth)
 
             ProfileBadgeShowcaseView(
                 badges: earnedBadges,
@@ -99,14 +102,17 @@ struct ProfileHeaderView: View {
                     .minimumScaleFactor(0.72)
                     .multilineTextAlignment(.center)
 
-                if effectiveState != .selfProfile, !username.isEmpty {
-                    ctaButton
-                        .frame(maxWidth: .infinity, alignment: .center)
-                } else if !username.isEmpty {
+                if !username.isEmpty {
                     Text("@\(username)")
-                        .font(.subheadline)
-                        .foregroundColor(.black)
+                        .font(.caption)
+                        .foregroundStyle(.black.opacity(0.72))
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if effectiveState != .selfProfile {
+                        ctaButton
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
                 }
 
                 if !homeCountryCodes.isEmpty {
@@ -117,25 +123,25 @@ struct ProfileHeaderView: View {
                             } label: {
                                 Text(flagEmoji(for: code))
                                     .font(.title3)
+                                    .frame(minWidth: 28, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(countryName(for: code))
                         }
 
                         if showsHomeFlagsOverflow {
                             Button {
                                 showHomeFlagsSheet = true
                             } label: {
-                                Image(systemName: "chevron.right.circle.fill")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.black.opacity(0.65))
-                            }
-                            .buttonStyle(.plain)
-
-                            if homeCountryCodes.count - visibleHomeCountryCodes.count > 0 {
                                 Text("+\(homeCountryCodes.count - visibleHomeCountryCodes.count)")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundColor(.black)
+                                    .foregroundStyle(.black.opacity(0.72))
+                                    .frame(minWidth: 28, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("profile.header.home_flags"))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -242,38 +248,73 @@ struct ProfileHeaderView: View {
     }
 
     private var ctaButton: some View {
-        Button(action: {
-            onToggleFriend()
-        }) {
-            HStack(spacing: 6) {
-                switch effectiveState {
-                case .friends:
-                    Image(systemName: "checkmark")
-                case .requestSent:
-                    Image(systemName: "clock")
-                case .requestReceived:
-                    Image(systemName: "checkmark.circle.fill")
-                case .none:
-                    Image(systemName: "person.badge.plus")
-                case .selfProfile:
-                    EmptyView()
+        Button(action: onToggleFriend) {
+            HStack(spacing: 5) {
+                if isFriendActionPending {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if effectiveState != .requestSent {
+                    Image(systemName: relationshipIcon)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(effectiveState == .friends ? friendshipGreen : relationshipForeground)
+                        .accessibilityHidden(true)
                 }
 
                 Text(buttonLabel(for: effectiveState))
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .font(.caption.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if opensFriendshipDrawer {
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.ink.opacity(0.55))
+                        .accessibilityHidden(true)
+                }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .foregroundStyle(relationshipForeground)
             .background(
-                Capsule()
-                    .fill(backgroundColor(for: effectiveState))
+                relationshipBackground,
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
-            .foregroundStyle(foregroundColor(for: effectiveState))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(opensFriendshipDrawer ? Theme.ink.opacity(0.18) : .clear, lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        .buttonStyle(.plain)
+        .disabled(isFriendActionPending)
         .padding(.top, 2)
+    }
+
+    private var opensFriendshipDrawer: Bool {
+        effectiveState == .friends || effectiveState == .requestSent
+    }
+
+    private var relationshipIcon: String {
+        switch effectiveState {
+        case .friends: "checkmark"
+        case .requestSent: "clock"
+        case .requestReceived: "checkmark"
+        case .none: "person.badge.plus"
+        case .selfProfile: "person"
+        }
+    }
+
+    private var friendshipGreen: Color {
+        Color(red: 0.20, green: 0.42, blue: 0.29)
+    }
+
+    private var relationshipBackground: Color {
+        opensFriendshipDrawer ? Theme.controlPaper : Theme.ink
+    }
+
+    private var relationshipForeground: Color {
+        opensFriendshipDrawer ? Theme.ink : .white
     }
 
     // MARK: - Avatar
@@ -340,47 +381,17 @@ struct ProfileHeaderView: View {
     }
 
     private func buttonLabel(for state: RelationshipState) -> String {
-        if !username.isEmpty {
-            return "@\(username)"
-        }
-
         switch state {
         case .none:
             return String(localized: "profile.header.add_friend")
         case .requestSent:
-            return String(localized: "profile.header.request_sent")
+            return String(localized: "friend_requests.requested")
         case .requestReceived:
             return String(localized: "profile.header.accept")
         case .friends:
             return String(localized: "friends.section.title")
         case .selfProfile:
             return ""
-        }
-    }
-
-    private func backgroundColor(for state: RelationshipState) -> Color {
-        switch state {
-        case .none:
-            return Color.blue.opacity(0.12)
-        case .requestSent:
-            return Color.gray.opacity(0.15)
-        case .requestReceived:
-            return Color.green.opacity(0.18)
-        case .friends:
-            return Color.blue.opacity(0.18)
-        case .selfProfile:
-            return .clear
-        }
-    }
-
-    private func foregroundColor(for state: RelationshipState) -> Color {
-        switch state {
-        case .requestSent:
-            return .gray
-        case .requestReceived:
-            return .green
-        default:
-            return .blue
         }
     }
 
@@ -501,9 +512,11 @@ private struct CountryCodesSheet: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.black)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.chromeIconButtonBackground(size: 44))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text("common.close"))
                 .padding(.leading, 16)
                 .padding(.top, 12)
             }

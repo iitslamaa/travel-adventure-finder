@@ -31,13 +31,16 @@ struct ProfileSettingsTravelSection: View {
                         Spacer()
 
                         Text(travelMode?.label ?? String(localized: "profile.settings.not_set"))
-                            .foregroundStyle(travelMode == nil ? .secondary : .primary)
+                            .font(.subheadline)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(Theme.ink.opacity(0.72))
 
-                        Image(systemName: "chevron.up.chevron.down")
+                        Image(systemName: "chevron.right")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -55,13 +58,16 @@ struct ProfileSettingsTravelSection: View {
                         Spacer()
 
                         Text(travelStyle?.label ?? String(localized: "profile.settings.not_set"))
-                            .foregroundStyle(travelStyle == nil ? .secondary : .primary)
+                            .font(.subheadline)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(Theme.ink.opacity(0.72))
 
-                        Image(systemName: "chevron.up.chevron.down")
+                        Image(systemName: "chevron.right")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -79,14 +85,16 @@ struct ProfileSettingsTravelSection: View {
                         Spacer()
 
                         Text("\(AppCurrencyCatalog.displayName(for: defaultCurrencyCode)) (\(defaultCurrencyCode))")
-                            .foregroundStyle(.primary)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.ink.opacity(0.72))
                             .multilineTextAlignment(.trailing)
 
-                        Image(systemName: "chevron.up.chevron.down")
+                        Image(systemName: "chevron.right")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

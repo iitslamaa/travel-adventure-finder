@@ -35,7 +35,11 @@ struct AddLanguageView: View {
     }
 
     private var selectedLanguageEntries: [LanguageEntry] {
-        selectedLanguages.sorted {
+        selectedLanguages.filter { entry in
+            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).normalizedSearchKey
+            return query.isEmpty || LanguageRepository.shared.localizedDisplayName(for: entry.canonicalCode).normalizedSearchKey.contains(query)
+                || entry.canonicalCode.normalizedSearchKey.contains(query)
+        }.sorted {
             LanguageRepository.shared.localizedDisplayName(for: $0.canonicalCode)
                 < LanguageRepository.shared.localizedDisplayName(for: $1.canonicalCode)
         }
@@ -51,41 +55,29 @@ struct AddLanguageView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if !selectedLanguageEntries.isEmpty {
-                    Section(String(localized: "common.selected")) {
-                        ForEach(selectedLanguageEntries) { entry in
-                            HStack {
-                                Text(LanguageRepository.shared.localizedDisplayName(for: entry.canonicalCode))
-                                Spacer()
-                                Text(LanguageProficiency(storageValue: entry.proficiency).label)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-
-                ForEach(availableLanguages) { language in
-                    Button {
-                        onSelect(
-                            LanguageEntry(
-                                name: language.travelLanguageCode,
-                                proficiency: LanguageProficiency.fluent.storageValue
-                            )
+        ProfileSelectionSheet(
+            title: String(localized: "profile.settings.languages.select"),
+            searchText: $searchText,
+            onCancel: { dismiss() }
+        ) {
+            if !selectedLanguageEntries.isEmpty {
+                Section(String(localized: "common.selected")) {
+                    ForEach(selectedLanguageEntries) { entry in
+                        ProfileSelectionRow(
+                            title: LanguageRepository.shared.localizedDisplayName(for: entry.canonicalCode),
+                            subtitle: LanguageProficiency(storageValue: entry.proficiency).label,
+                            isSelected: true
                         )
-                        dismiss()
-                    } label: {
-                        Text(LanguageRepository.shared.localizedDisplayName(for: language.travelLanguageCode))
                     }
                 }
             }
-            .searchable(text: $searchText)
-            .navigationTitle(String(localized: "profile.settings.languages.select"))
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(String(localized: "common.cancel")) { dismiss() }
+            ForEach(availableLanguages) { language in
+                ProfileSelectionRow(title: LanguageRepository.shared.localizedDisplayName(for: language.travelLanguageCode)) {
+                    onSelect(LanguageEntry(
+                        name: language.travelLanguageCode,
+                        proficiency: LanguageProficiency.fluent.storageValue
+                    ))
+                    dismiss()
                 }
             }
         }

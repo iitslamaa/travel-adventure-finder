@@ -16,10 +16,6 @@ struct ProfileTravelSnapshotCard: View {
     let favoriteCountries: [String]
     let onOpenCountry: (String) -> Void
 
-    private let favoriteColumns = [
-        GridItem(.adaptive(minimum: 40, maximum: 46), spacing: 4)
-    ]
-
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(spacing: 6) {
@@ -68,20 +64,25 @@ struct ProfileTravelSnapshotCard: View {
                         .font(.footnote)
                         .foregroundStyle(.black.opacity(0.72))
                 } else {
-                    LazyVGrid(columns: favoriteColumns, alignment: .leading, spacing: 4) {
-                        ForEach(Array(Set(favoriteCountries.map { $0.uppercased() })).sorted(), id: \.self) { code in
-                            Button {
-                                onOpenCountry(code)
-                            } label: {
-                                Text(flagEmoji(for: code))
-                                    .font(.system(size: 34))
-                                    .frame(width: 42, height: 38)
-                                    .contentShape(Rectangle())
-                                    .accessibilityLabel(countryName(for: code))
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        LazyHStack(spacing: 10) {
+                            ForEach(Array(Set(favoriteCountries.map { $0.uppercased() })).sorted(), id: \.self) { code in
+                                Button {
+                                    onOpenCountry(code)
+                                } label: {
+                                    Text(flagEmoji(for: code))
+                                        .font(.system(size: 34))
+                                        .frame(width: 48, height: 48)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(countryName(for: code))
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.bottom, 5)
                     }
+                    .frame(height: 53)
+                    .accessibilityLabel(Text("profile.travel_snapshot.favorite_countries"))
                 }
             }
         }
@@ -93,9 +94,8 @@ struct ProfileTravelSnapshotCard: View {
             Text(verbatim: "\(title):")
                 .font(.headline.bold())
                 .foregroundStyle(.black)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .frame(width: 122, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 122, alignment: .leading)
 
             if let code, !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button {
@@ -115,7 +115,7 @@ struct ProfileTravelSnapshotCard: View {
                     }
                     .padding(.horizontal, 5)
                     .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(Color.white.opacity(0.56))
