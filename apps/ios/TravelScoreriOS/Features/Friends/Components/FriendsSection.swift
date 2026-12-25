@@ -7,118 +7,187 @@
 
 import Foundation
 import SwiftUI
+import NukeUI
+import Nuke
 
 struct FriendsSection: View {
     let relationshipState: RelationshipState
     let username: String
+    let fullName: String
+    let avatarURL: String?
     let friendCount: Int
     let onToggleFriend: () -> Void
     let onCancelRequest: () -> Void
     let onViewFriends: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var compactHeight: CGFloat = 204
     @State private var showUnfriendConfirmation = false
 
+    private var hasSecondaryAction: Bool {
+        relationshipState == .friends || relationshipState == .requestSent
+    }
+
+    private var detents: Set<PresentationDetent> {
+        if dynamicTypeSize.isAccessibilitySize {
+            return [.medium, .large]
+        }
+        return [.height(hasSecondaryAction ? compactHeight : compactHeight - 54), .large]
+    }
+
     var body: some View {
-        ScrollView { drawerView }
-            .presentationDetents([.height(drawerHeight), .large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground(.clear)
-            .presentationCornerRadius(30)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                identityHeader
+                    .padding(.bottom, 14)
+
+                Button(action: onViewFriends) {
+                    HStack(spacing: 12) {
+                        rowIcon("person.2")
+                        Text("friends.section.view_friends")
+                            .font(.body.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Text(AppNumberFormatting.integerString(friendCount))
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Theme.ink.opacity(0.65))
+                            .fixedSize()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.ink.opacity(0.48))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+
+                if hasSecondaryAction {
+                    Divider()
+                        .padding(.leading, 40)
+                    if relationshipState == .friends {
+                        Button(role: .destructive) {
+                            showUnfriendConfirmation = true
+                        } label: {
+                            actionLabel("friends.section.unfriend", icon: "person.crop.circle.badge.minus")
+                        }
+                        .buttonStyle(.plain)
+                    } else if relationshipState == .requestSent {
+                        Button(role: .destructive, action: onCancelRequest) {
+                            actionLabel("friends.section.cancel_request", icon: "xmark.circle")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 24)
+            .padding(.bottom, 12)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .foregroundStyle(Theme.ink)
+        // Let the system own the entire sheet surface (including the bottom
+        // safe area). A clear presentation with a separate rounded card
+        // produced a second, translucent drawer underneath on iOS 26.
+        .presentationBackground(Theme.controlPaper)
+        .presentationDetents(detents)
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
+        .alert(unfriendTitle, isPresented: $showUnfriendConfirmation) {
+            Button("common.cancel", role: .cancel) {}
+            Button("friends.section.unfriend", role: .destructive, action: onToggleFriend)
+        } message: {
+            Text("friends.action_sheet.subtitle")
+        }
     }
 
-    private var drawerView: some View {
-        VStack(spacing: 20) {
+    private var identityHeader: some View {
+        HStack(spacing: 12) {
+            avatar
+                .frame(width: 44, height: 44)
+                .clipShape(Circle())
+                .accessibilityHidden(true)
 
-            Text(drawerTitle)
-                .font(.title2.bold())
-                .lineLimit(nil)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(displayName)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !handle.isEmpty && displayName != handle {
+                    Text(handle)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink.opacity(0.65))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private var avatar: some View {
+        if let avatarURL, let url = URL(string: avatarURL) {
+            LazyImage(url: url) { state in
+                if let image = state.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    avatarPlaceholder
+                }
+            }
+            .processors([ImageProcessors.Resize(size: CGSize(width: 144, height: 144))])
+        } else {
+            avatarPlaceholder
+        }
+    }
+
+    private var avatarPlaceholder: some View {
+        Circle()
+            .fill(Theme.ink.opacity(0.08))
+            .overlay {
+                Image(systemName: "person.fill")
+                    .font(.title3)
+                    .foregroundStyle(Theme.ink.opacity(0.55))
+            }
+    }
+
+    private func rowIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.medium))
+            .frame(width: 28)
+            .accessibilityHidden(true)
+    }
+
+    private func actionLabel(_ title: LocalizedStringKey, icon: String) -> some View {
+        HStack(spacing: 12) {
+            rowIcon(icon)
+            Text(title)
+                .font(.body.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            // View Friends Row
-            Button {
-                onViewFriends()
-            } label: {
-                HStack {
-                    Label("friends.section.view_friends", systemImage: "person.2.fill")
-                        .font(.headline)
-                    Spacer()
-                    Text(AppNumberFormatting.integerString(friendCount))
-                        .foregroundStyle(.black.opacity(0.55))
-                    Image(systemName: "chevron.right")
-                        .foregroundStyle(.black.opacity(0.55))
-                }
-                .padding()
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.white.opacity(0.52))
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(.plain)
-
-            // Unfriend Option
-            if relationshipState == .friends {
-                Button(role: .destructive) {
-                    showUnfriendConfirmation = true
-                } label: {
-                    HStack {
-                        Image(systemName: "person.crop.circle.badge.minus")
-                        Text("friends.section.unfriend")
-                        Spacer()
-                    }
-                    .padding()
-                    .background(Color.red.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-            }
-
-            // Cancel Request Option
-            if relationshipState == .requestSent {
-                Button(role: .destructive) {
-                    onCancelRequest()
-                } label: {
-                    HStack {
-                        Image(systemName: "xmark.circle")
-                        Text("friends.section.cancel_request")
-                        Spacer()
-                    }
-                    .padding()
-                    .background(Color.red.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-            }
+            Spacer(minLength: 0)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .top)
-        .foregroundStyle(.black)
-        .background(
-            Theme.themedSheetBackground(corner: 30)
-                .ignoresSafeArea()
-        )
-        .alert(String(localized: "friends.section.unfriend_confirm_title"), isPresented: $showUnfriendConfirmation) {
-            Button(String(localized: "common.cancel"), role: .cancel) {}
-            Button(String(localized: "common.confirm"), role: .destructive) {
-                onToggleFriend()
-            }
-        }
+        .foregroundStyle(Color(red: 0.66, green: 0.19, blue: 0.17))
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
     }
 
-    private var drawerTitle: String {
-        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedUsername.isEmpty else {
-            return String(localized: "friends.section.title")
-        }
-
-        return trimmedUsername.hasPrefix("@") ? trimmedUsername : "@\(trimmedUsername)"
+    private var handle: String {
+        let trimmed = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        return trimmed.hasPrefix("@") ? trimmed : "@\(trimmed)"
     }
 
-    private var drawerHeight: CGFloat {
-        switch relationshipState {
-        case .friends, .requestSent:
-            return 300
-        default:
-            return 190
-        }
+    private var displayName: String {
+        let trimmed = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        return handle.isEmpty ? String(localized: "friends.section.title") : handle
+    }
+
+    private var unfriendTitle: String {
+        guard !handle.isEmpty else { return String(localized: "friends.section.unfriend_confirm_title") }
+        return String(format: String(localized: "friends.action_sheet.unfriend_user_format"), locale: Locale.current, handle)
     }
 }

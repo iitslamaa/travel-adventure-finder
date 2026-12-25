@@ -8,6 +8,7 @@ struct ProfileHeaderView: View {
     let homeCountryCodes: [String]
     let visitedCountryCodes: [String]
     let relationshipState: RelationshipState?
+    let isFriendActionPending: Bool
     let onToggleFriend: () -> Void
     let onOpenCountry: (String) -> Void
     @State private var showHomeFlagsSheet = false
@@ -247,38 +248,73 @@ struct ProfileHeaderView: View {
     }
 
     private var ctaButton: some View {
-        Button(action: {
-            onToggleFriend()
-        }) {
-            HStack(spacing: 6) {
-                switch effectiveState {
-                case .friends:
-                    Image(systemName: "checkmark")
-                case .requestSent:
-                    Image(systemName: "clock")
-                case .requestReceived:
-                    Image(systemName: "checkmark.circle.fill")
-                case .none:
-                    Image(systemName: "person.badge.plus")
-                case .selfProfile:
-                    EmptyView()
+        Button(action: onToggleFriend) {
+            HStack(spacing: 5) {
+                if isFriendActionPending {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if effectiveState != .requestSent {
+                    Image(systemName: relationshipIcon)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(effectiveState == .friends ? friendshipGreen : relationshipForeground)
+                        .accessibilityHidden(true)
                 }
 
                 Text(buttonLabel(for: effectiveState))
                     .font(.caption.weight(.semibold))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+
+                if opensFriendshipDrawer {
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.ink.opacity(0.55))
+                        .accessibilityHidden(true)
+                }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(minHeight: 44)
+            .foregroundStyle(relationshipForeground)
             .background(
-                Capsule()
-                    .fill(backgroundColor(for: effectiveState))
+                relationshipBackground,
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
-            .foregroundStyle(foregroundColor(for: effectiveState))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(opensFriendshipDrawer ? Theme.ink.opacity(0.18) : .clear, lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        .buttonStyle(.plain)
+        .disabled(isFriendActionPending)
         .padding(.top, 2)
+    }
+
+    private var opensFriendshipDrawer: Bool {
+        effectiveState == .friends || effectiveState == .requestSent
+    }
+
+    private var relationshipIcon: String {
+        switch effectiveState {
+        case .friends: "checkmark"
+        case .requestSent: "clock"
+        case .requestReceived: "checkmark"
+        case .none: "person.badge.plus"
+        case .selfProfile: "person"
+        }
+    }
+
+    private var friendshipGreen: Color {
+        Color(red: 0.20, green: 0.42, blue: 0.29)
+    }
+
+    private var relationshipBackground: Color {
+        opensFriendshipDrawer ? Theme.controlPaper : Theme.ink
+    }
+
+    private var relationshipForeground: Color {
+        opensFriendshipDrawer ? Theme.ink : .white
     }
 
     // MARK: - Avatar
@@ -349,39 +385,13 @@ struct ProfileHeaderView: View {
         case .none:
             return String(localized: "profile.header.add_friend")
         case .requestSent:
-            return String(localized: "profile.header.request_sent")
+            return String(localized: "friend_requests.requested")
         case .requestReceived:
             return String(localized: "profile.header.accept")
         case .friends:
             return String(localized: "friends.section.title")
         case .selfProfile:
             return ""
-        }
-    }
-
-    private func backgroundColor(for state: RelationshipState) -> Color {
-        switch state {
-        case .none:
-            return Color.blue.opacity(0.12)
-        case .requestSent:
-            return Color.gray.opacity(0.15)
-        case .requestReceived:
-            return Color.green.opacity(0.18)
-        case .friends:
-            return Color.blue.opacity(0.18)
-        case .selfProfile:
-            return .clear
-        }
-    }
-
-    private func foregroundColor(for state: RelationshipState) -> Color {
-        switch state {
-        case .requestSent:
-            return .gray
-        case .requestReceived:
-            return .green
-        default:
-            return .blue
         }
     }
 

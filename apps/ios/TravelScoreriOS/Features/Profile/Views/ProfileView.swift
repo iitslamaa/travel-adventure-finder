@@ -43,6 +43,7 @@ struct ProfileView: View {
     private let userId: UUID
     private let showsBackButton: Bool
     @State private var showFriendsDrawer = false
+    @State private var openFriendsAfterDrawerDismiss = false
     @State private var showSettings = false
     @State private var scrollAnchor: String? = nil
     @State private var profileAppearStartedAt: Date?
@@ -253,6 +254,7 @@ struct ProfileView: View {
                             homeCountryCodes: homeCountryCodes,
                             visitedCountryCodes: profileVM.orderedTraveledCountries,
                             relationshipState: relationshipState,
+                            isFriendActionPending: profileVM.isFriendLoading,
                             onToggleFriend: {
                                 switch relationshipState {
                                 case .friends, .requestSent:
@@ -319,22 +321,31 @@ struct ProfileView: View {
                     )
                 }
                 .background(Color.clear)
-                .sheet(isPresented: $showFriendsDrawer) {
+                .sheet(isPresented: $showFriendsDrawer, onDismiss: {
+                    if openFriendsAfterDrawerDismiss {
+                        openFriendsAfterDrawerDismiss = false
+                        socialNav.push(.friends(userId))
+                    }
+                }) {
                     FriendsSection(
                         relationshipState: relationshipState,
                         username: username,
+                        fullName: profileVM.profile?.formattedFullName ?? "",
+                        avatarURL: profileVM.profile?.avatarUrl,
                         friendCount: friendCount,
                         onToggleFriend: {
+                            guard profileVM.relationshipState == .friends, !profileVM.isFriendLoading else { return }
+                            showFriendsDrawer = false
                             Task { await profileVM.toggleFriend() }
                         },
                         onCancelRequest: {
+                            guard profileVM.relationshipState == .requestSent, !profileVM.isFriendLoading else { return }
+                            showFriendsDrawer = false
                             Task { await profileVM.toggleFriend() }
                         },
                         onViewFriends: {
+                            openFriendsAfterDrawerDismiss = true
                             showFriendsDrawer = false
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                socialNav.push(.friends(userId))
-                            }
                         }
                     )
                 }
