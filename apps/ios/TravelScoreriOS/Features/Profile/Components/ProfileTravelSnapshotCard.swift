@@ -17,7 +17,7 @@ struct ProfileTravelSnapshotCard: View {
     let onOpenCountry: (String) -> Void
 
     private let favoriteColumns = [
-        GridItem(.adaptive(minimum: 40, maximum: 46), spacing: 4)
+        GridItem(.adaptive(minimum: 44, maximum: 48), spacing: 4)
     ]
 
     var body: some View {
@@ -75,7 +75,7 @@ struct ProfileTravelSnapshotCard: View {
                             } label: {
                                 Text(flagEmoji(for: code))
                                     .font(.system(size: 34))
-                                    .frame(width: 42, height: 38)
+                                    .frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                                     .accessibilityLabel(countryName(for: code))
                             }
@@ -93,9 +93,8 @@ struct ProfileTravelSnapshotCard: View {
             Text(verbatim: "\(title):")
                 .font(.headline.bold())
                 .foregroundStyle(.black)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .frame(width: 122, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 122, alignment: .leading)
 
             if let code, !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button {
@@ -115,7 +114,7 @@ struct ProfileTravelSnapshotCard: View {
                     }
                     .padding(.horizontal, 5)
                     .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(Color.white.opacity(0.56))

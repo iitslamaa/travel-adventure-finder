@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import UIKit
 
 struct ProfileSettingsView: View {
     private static let passportSelectionExcludedCodes: Set<String> = ["AQ", "BV", "HM"]
@@ -60,6 +61,7 @@ struct ProfileSettingsView: View {
     }
 
     @State private var activeSheet: ActiveSheet?
+    @State private var currencySearch = ""
 
     // Delete account state
     @State private var showDeleteConfirm = false
@@ -215,13 +217,14 @@ struct ProfileSettingsView: View {
                     dismiss()
                 } label: {
                     ZStack {
-                        Theme.chromeIconButtonBackground(size: 40)
+                        Theme.chromeIconButtonBackground(size: 44)
                         Image(systemName: "chevron.left")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(.black)
                     }
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text("common.back"))
             }
 
             ToolbarItem(placement: .confirmationAction) {
@@ -289,7 +292,7 @@ struct ProfileSettingsView: View {
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .frame(minHeight: 44)
                     .background(
                         Capsule()
                             .fill(hasChanges && isFormValid ? Theme.accent : Color.gray.opacity(0.55))
@@ -297,7 +300,7 @@ struct ProfileSettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!hasChanges || !isFormValid || isSavingProfile)
-                .opacity(hasChanges && isFormValid ? 1 : 0.5)
+                .opacity(hasChanges && isFormValid ? 1 : 0.7)
             }
         }
         .sheet(item: $activeSheet) { sheet in
@@ -343,38 +346,60 @@ struct ProfileSettingsView: View {
                 NavigationStack {
                     List {
                         ForEach(TravelMode.allCases) { mode in
-                            Button(mode.label) {
+                            Button {
                                 travelMode = mode
                                 activeSheet = nil
+                            } label: {
+                                HStack {
+                                    Text(mode.label).foregroundStyle(.primary)
+                                    Spacer()
+                                    if travelMode == mode {
+                                        Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                                    }
+                                }
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
+                            .accessibilityAddTraits(travelMode == mode ? .isSelected : [])
                         }
                     }
                     .navigationTitle(String(localized: "profile.settings.travel.mode"))
                     .navigationBarTitleDisplayMode(.inline)
                 }
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
 
             case .travelStyle:
                 NavigationStack {
                     List {
                         ForEach(TravelStyle.allCases) { style in
-                            Button(style.label) {
+                            Button {
                                 travelStyle = style
                                 activeSheet = nil
+                            } label: {
+                                HStack {
+                                    Text(style.label).foregroundStyle(.primary)
+                                    Spacer()
+                                    if travelStyle == style {
+                                        Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                                    }
+                                }
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
+                            .accessibilityAddTraits(travelStyle == style ? .isSelected : [])
                         }
                     }
                     .navigationTitle(String(localized: "profile.settings.travel.style"))
                     .navigationBarTitleDisplayMode(.inline)
                 }
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
 
             case .defaultCurrency:
                 NavigationStack {
                     List {
-                        ForEach(AppCurrencyCatalog.supportedCodes, id: \.self) { code in
+                        ForEach(filteredCurrencyCodes, id: \.self) { code in
                             Button {
                                 defaultCurrencyCode = code
                                 activeSheet = nil
@@ -391,13 +416,14 @@ struct ProfileSettingsView: View {
                                     Spacer()
 
                                     if defaultCurrencyCode == code {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(.green)
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(Theme.accent)
                                     }
                                 }
                             }
                         }
                     }
+                    .searchable(text: $currencySearch)
                     .navigationTitle(String(localized: "profile.settings.default_currency"))
                     .navigationBarTitleDisplayMode(.inline)
                 }
@@ -421,6 +447,20 @@ struct ProfileSettingsView: View {
             } else if visaPassportCountryCode == nil {
                 self.visaPassportCountryCode = newValue.sorted().first
             }
+        }
+    }
+
+    private var filteredCurrencyCodes: [String] {
+        let query = currencySearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let codes = AppCurrencyCatalog.supportedCodes.filter { code in
+            query.isEmpty || code.localizedCaseInsensitiveContains(query)
+                || AppCurrencyCatalog.displayName(for: code).localizedCaseInsensitiveContains(query)
+                || AppCurrencyCatalog.symbol(for: code).contains(query)
+        }
+        return codes.sorted { lhs, rhs in
+            if lhs == defaultCurrencyCode { return rhs != lhs }
+            if rhs == defaultCurrencyCode { return false }
+            return lhs < rhs
         }
     }
 
@@ -462,7 +502,7 @@ struct ProfileSettingsView: View {
             ),
             showDefaultCurrencyPicker: Binding(
                 get: { false },
-                set: { if $0 { activeSheet = .defaultCurrency } }
+                set: { if $0 { currencySearch = ""; activeSheet = .defaultCurrency } }
             ),
             showPassportNationalitiesPicker: Binding(
                 get: { false },
@@ -612,8 +652,7 @@ struct SettingsScrollContent: View {
                 Theme.titleBanner(String(localized: "profile.settings.title"))
 
                 SectionCard {
-                    HStack(alignment: .center, spacing: 20) {
-
+                    VStack(spacing: 16) {
                         ProfileSettingsAvatarSection(
                             selectedUIImage: $selectedUIImage,
                             profileVM: profileVM,
@@ -622,71 +661,27 @@ struct SettingsScrollContent: View {
                             shouldRemoveAvatar: shouldRemoveAvatar,
                             onRemoveAvatar: onRemoveAvatar
                         )
-                        .frame(width: 96)
+                        .frame(maxWidth: .infinity)
 
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            identityField("profile.settings.first_name", text: $firstName, contentType: .givenName)
+                            identityField("profile.settings.last_name", text: $lastName, contentType: .familyName)
 
-                            TextField(
-                                "",
-                                text: $firstName,
-                                prompt:
-                                    (Text("profile.settings.first_name")
-                                        .foregroundStyle(.secondary)
-                                     +
-                                     Text(" *")
-                                        .foregroundStyle(.red))
-                            )
-                            .font(.system(size: 16))
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                            .background(Color.white)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.black.opacity(0.06), lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                            TextField(
-                                "",
-                                text: $lastName,
-                                prompt: Text("profile.settings.last_name")
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("profile.settings.username")
+                                    .font(.subheadline.weight(.medium))
                                     .foregroundStyle(.secondary)
-                            )
-                            .font(.system(size: 16))
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                            .background(Color.white)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.black.opacity(0.06), lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                            HStack(spacing: 6) {
-                                Text("@")
-                                    .foregroundStyle(.secondary)
-
-                                TextField(
-                                    "",
-                                    text: $username,
-                                    prompt:
-                                        (Text("profile.settings.username")
-                                            .foregroundStyle(.secondary)
-                                         +
-                                         Text(" *")
-                                            .foregroundStyle(.red))
-                                )
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled(true)
+                                HStack(spacing: 6) {
+                                    Text("@").foregroundStyle(.secondary)
+                                    TextField("profile.settings.username", text: $username)
+                                        .textContentType(.username)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled(true)
+                                }
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 46)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 12))
                             }
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                            .background(Color.white)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.black.opacity(0.06), lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                             if let usernameError {
                                 Text(usernameError)
@@ -694,16 +689,12 @@ struct SettingsScrollContent: View {
                                     .foregroundStyle(.red)
                             }
                         }
-
-                        Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
                 }
 
                 ProfileSettingsBackgroundSection(
                     homeCountries: homeCountries,
-                    currentCountry: currentCountry ?? "",
+                    currentCountry: currentCountry,
                     favoriteCountries: favoriteCountries,
                     nextDestination: nextDestination,
                     showHomePicker: $showHomePicker,
@@ -746,7 +737,8 @@ struct SettingsScrollContent: View {
                                 Spacer()
                             }
                             .foregroundStyle(.black)
-                            .padding(.vertical, 8)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                         .disabled(isLoggingOut)
 
@@ -762,7 +754,8 @@ struct SettingsScrollContent: View {
                                 Spacer()
                             }
                             .foregroundStyle(.red)
-                            .padding(.vertical, 8)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                         .disabled(isDeletingAccount)
                         .confirmationDialog(
@@ -795,6 +788,22 @@ struct SettingsScrollContent: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 32)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func identityField(_ label: LocalizedStringKey, text: Binding<String>, contentType: UITextContentType) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            TextField(label, text: text)
+                .textContentType(contentType)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 46)
+                .background(.white, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 }
@@ -825,7 +834,7 @@ private struct ProfileSettingsPassportSection: View {
                                     Image(systemName: "plus")
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(.primary)
-                                        .frame(width: 28, height: 28)
+                                        .frame(width: 44, height: 44)
                                         .background(Color.black.opacity(0.05))
                                         .clipShape(Circle())
                                 }
@@ -850,7 +859,7 @@ private struct ProfileSettingsPassportSection: View {
                                                 .font(.system(size: 13, weight: .medium))
                                                 .foregroundStyle(.black.opacity(0.82))
                                                 .padding(.horizontal, 12)
-                                                .padding(.vertical, 8)
+                                                .frame(minHeight: 44)
                                                 .background(Color.black.opacity(0.05))
                                                 .clipShape(Capsule())
                                         }

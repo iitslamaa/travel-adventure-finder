@@ -59,6 +59,7 @@ struct AddLanguageView: View {
                             HStack {
                                 Text(LanguageRepository.shared.localizedDisplayName(for: entry.canonicalCode))
                                 Spacer()
+                                Image(systemName: "checkmark").foregroundStyle(Theme.accent)
                                 Text(LanguageProficiency(storageValue: entry.proficiency).label)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -78,10 +79,13 @@ struct AddLanguageView: View {
                         dismiss()
                     } label: {
                         Text(LanguageRepository.shared.localizedDisplayName(for: language.travelLanguageCode))
+                            .frame(minHeight: 44)
                     }
                 }
             }
+            .listStyle(.insetGrouped)
             .searchable(text: $searchText)
+            .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(String(localized: "profile.settings.languages.select"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

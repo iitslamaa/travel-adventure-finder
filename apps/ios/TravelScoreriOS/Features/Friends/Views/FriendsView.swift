@@ -23,7 +23,7 @@ struct FriendsView: View {
 
         guard !query.isEmpty else { return friendsVM.friends }
 
-        let lowered = query.lowercased()
+        let lowered = query.replacingOccurrences(of: "@", with: "").lowercased()
         return friendsVM.friends.filter { profile in
             profile.username.lowercased().contains(lowered) ||
             profile.fullName.lowercased().contains(lowered)
@@ -82,9 +82,23 @@ struct FriendsView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(Text("common.back"))
                         }
 
                         Spacer()
+
+                        if isOwnFriendsPage {
+                            Button { socialNav.push(.friendRequests) } label: {
+                                ZStack {
+                                    Theme.chromeIconButtonBackground(size: 44)
+                                    Image(systemName: "person.badge.plus")
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .foregroundStyle(.black)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("friend_requests.search.title"))
+                        }
                     }
                     .padding(.horizontal, horizontalInset)
                     .padding(.top, 12)
@@ -143,16 +157,19 @@ struct FriendsView: View {
                 friendsNotebookBackground(corner: 22)
                     .allowsHitTesting(false)
 
-                if friendsVM.isLoading && displayedProfiles.isEmpty {
-                } else {
-                    VStack(spacing: 14) {
+                VStack(spacing: 12) {
                         searchBar
                             .padding(.horizontal, 16)
                             .padding(.top, 16)
 
                         ScrollView {
-                            LazyVStack(spacing: 18) {
-                                if friendsVM.hasAttemptedLoad && displayedProfiles.isEmpty {
+                            LazyVStack(spacing: 10) {
+                                if !friendsVM.hasAttemptedLoad || (friendsVM.isLoading && friendsVM.friends.isEmpty) {
+                                    ProgressView()
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 28)
+                                        .accessibilityLabel(Text("common.loading"))
+                                } else if displayedProfiles.isEmpty {
                                     emptyStateCard
                                 } else {
                                     ForEach(displayedProfiles, id: \.id) { profile in
@@ -189,12 +206,16 @@ struct FriendsView: View {
                                                 }
 
                                                 VStack(alignment: .leading, spacing: 4) {
-                                                    Text(profile.fullName)
+                                                    Text(profile.fullName.isEmpty ? "@\(profile.username)" : profile.fullName)
                                                         .font(.headline)
-                                                        .foregroundColor(.black)
-                                                    Text("@\(profile.username)")
-                                                        .font(.subheadline)
-                                                        .foregroundColor(.black)
+                                                        .foregroundStyle(.black)
+                                                        .fixedSize(horizontal: false, vertical: true)
+                                                    if !profile.fullName.isEmpty {
+                                                        Text("@\(profile.username)")
+                                                            .font(.subheadline)
+                                                            .foregroundStyle(.black.opacity(0.68))
+                                                            .lineLimit(2)
+                                                    }
                                                 }
 
                                                 Spacer()
@@ -203,8 +224,10 @@ struct FriendsView: View {
                                                     .font(.system(size: 14, weight: .semibold))
                                                     .foregroundColor(.black.opacity(0.35))
                                             }
-                                            .padding(16)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 12)
+                                            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+                                            .contentShape(Rectangle())
                                             .background(
                                                 RoundedRectangle(cornerRadius: 18)
                                                     .fill(Color(red: 0.97, green: 0.95, blue: 0.90).opacity(0.92))
@@ -224,8 +247,8 @@ struct FriendsView: View {
                             .padding(.top, 6)
                             .padding(.bottom, 16)
                         }
+                        .scrollDismissesKeyboard(.interactively)
                         .frame(maxHeight: .infinity)
-                    }
                 }
             }
             .frame(width: contentWidth)
@@ -267,7 +290,14 @@ struct FriendsView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.black)
-            } else {
+            } else if isOwnFriendsPage && friendsVM.errorMessage == nil {
+                Button { socialNav.push(.friendRequests) } label: {
+                    Label("friend_requests.search.title", systemImage: "person.badge.plus")
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
+            } else if friendsVM.errorMessage != nil {
                 Button(localizedString("common.retry", defaultValue: "Retry")) {
                     Task {
                         await friendsVM.loadFriends(for: userId, forceRefresh: true)

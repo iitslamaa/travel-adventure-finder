@@ -28,7 +28,7 @@ struct ProfileSettingsLanguagesSection: View {
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 12)
                 } else {
-                    ForEach(Array(languages.enumerated()), id: \.offset) { index, entry in
+                    ForEach(languages) { entry in
                         VStack(spacing: 8) {
 
                             HStack {
@@ -38,10 +38,11 @@ struct ProfileSettingsLanguagesSection: View {
                                 Spacer()
 
                                 Button {
-                                    languages.remove(at: index)
+                                    languages.removeAll { $0.id == entry.id }
                                 } label: {
                                     Image(systemName: "minus.circle.fill")
                                         .foregroundStyle(.red)
+                                        .frame(width: 44, height: 44)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -49,19 +50,24 @@ struct ProfileSettingsLanguagesSection: View {
                             Picker(
                                 String(localized: "profile.settings.languages.proficiency"),
                                 selection: Binding(
-                                    get: { languages[index].proficiency },
-                                    set: { languages[index].proficiency = $0 }
+                                    get: { languages.first { $0.id == entry.id }?.proficiency ?? entry.proficiency },
+                                    set: { value in
+                                        if let index = languages.firstIndex(where: { $0.id == entry.id }) {
+                                            languages[index].proficiency = value
+                                        }
+                                    }
                                 )
                             ) {
                                 ForEach(LanguageProficiency.allCases) { proficiency in
                                     Text(proficiency.label).tag(proficiency.storageValue)
                                 }
                             }
-                            .pickerStyle(.segmented)
+                            .pickerStyle(.menu)
+                            .frame(minHeight: 44)
                         }
                         .padding(.vertical, 14)
 
-                        if index != languages.count - 1 {
+                        if entry.id != languages.last?.id {
                             Divider().opacity(0.18)
                         }
                     }
@@ -73,7 +79,7 @@ struct ProfileSettingsLanguagesSection: View {
                     showAddLanguage = true
                 } label: {
                     Label("profile.settings.languages.add", systemImage: "plus")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
             }
         }

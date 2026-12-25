@@ -59,9 +59,17 @@ struct CountrySingleSelectView: View {
                     TextField("profile.settings.search_countries", text: $searchText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("common.clear"))
+                    }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .frame(minHeight: 48)
                 .background(Color(.systemGray6))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.horizontal, 16)
@@ -80,7 +88,7 @@ struct CountrySingleSelectView: View {
 
                                     Spacer()
 
-                                    Image(systemName: "checkmark")
+                                    Image(systemName: "checkmark").foregroundStyle(Theme.accent)
                                 }
                                 .padding(.vertical, 8)
                             }
@@ -104,6 +112,7 @@ struct CountrySingleSelectView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -120,8 +129,6 @@ struct CountrySingleSelectView: View {
 
                 ToolbarItem(placement: .cancellationAction) {
                     Button("common.cancel") {
-                        draftSelection = initialSelection
-                        selection = initialSelection
                         dismiss()
                     }
                 }
@@ -141,7 +148,7 @@ struct CountrySingleSelectView: View {
         guard !searchText.isEmpty else { return unselectedCountries }
         let normalizedSearch = searchText.normalizedSearchKey
         return unselectedCountries.filter {
-            $0.name.normalizedSearchKey.contains(normalizedSearch)
+            $0.name.normalizedSearchKey.contains(normalizedSearch) || $0.code.normalizedSearchKey.contains(normalizedSearch)
         }
     }
 

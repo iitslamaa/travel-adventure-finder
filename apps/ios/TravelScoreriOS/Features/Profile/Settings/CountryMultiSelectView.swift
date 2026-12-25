@@ -13,7 +13,8 @@ struct CountryMultiSelectView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
-    @State private var hasChanges = false
+    @State private var draftSelection: Set<String>
+    private var hasChanges: Bool { draftSelection != initialSelection }
 
     private let initialSelection: Set<String>
 
@@ -27,6 +28,7 @@ struct CountryMultiSelectView: View {
         self.subtitle = subtitle
         self._selection = selection
         self.initialSelection = selection.wrappedValue
+        self._draftSelection = State(initialValue: selection.wrappedValue)
         self.excludedCodes = Set(excludedCodes.map { $0.uppercased() })
     }
 
@@ -42,7 +44,7 @@ struct CountryMultiSelectView: View {
 
     private var selectedCountries: [(code: String, name: String)] {
         countries
-            .filter { selection.contains($0.code) && !excludedCodes.contains($0.code.uppercased()) }
+            .filter { draftSelection.contains($0.code) && !excludedCodes.contains($0.code.uppercased()) }
             .sorted { $0.name < $1.name }
     }
 
@@ -66,9 +68,17 @@ struct CountryMultiSelectView: View {
                     TextField("profile.settings.search_countries", text: $searchText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("common.clear"))
+                    }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .frame(minHeight: 48)
                 .background(Color(.systemGray6))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.horizontal, 16)
@@ -88,7 +98,7 @@ struct CountryMultiSelectView: View {
 
                                         Spacer()
 
-                                        Image(systemName: "checkmark")
+                                        Image(systemName: "checkmark").foregroundStyle(Theme.accent)
                                     }
                                     .padding(.vertical, 8)
                                 }
@@ -108,8 +118,8 @@ struct CountryMultiSelectView: View {
 
                                 Spacer()
 
-                                if selection.contains(country.code) {
-                                    Image(systemName: "checkmark")
+                                if draftSelection.contains(country.code) {
+                                    Image(systemName: "checkmark").foregroundStyle(Theme.accent)
                                 }
                             }
                             .padding(.vertical, 8)
@@ -117,12 +127,14 @@ struct CountryMultiSelectView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("common.save") {
+                        selection = draftSelection
                         dismiss()
                     }
                     .fontWeight(.semibold)
@@ -132,7 +144,6 @@ struct CountryMultiSelectView: View {
 
                 ToolbarItem(placement: .cancellationAction) {
                     Button("common.cancel") {
-                        selection = initialSelection
                         dismiss()
                     }
                 }
@@ -142,22 +153,21 @@ struct CountryMultiSelectView: View {
 
     private var filteredCountries: [(code: String, name: String)] {
         let visibleCountries = countries.filter { !excludedCodes.contains($0.code.uppercased()) }
-        let unselectedCountries = visibleCountries.filter { !selection.contains($0.code) }
+        let unselectedCountries = visibleCountries.filter { !draftSelection.contains($0.code) }
 
         guard !searchText.isEmpty else { return unselectedCountries }
         let normalizedSearch = searchText.normalizedSearchKey
         return unselectedCountries.filter {
-            $0.name.normalizedSearchKey.contains(normalizedSearch)
+            $0.name.normalizedSearchKey.contains(normalizedSearch) || $0.code.normalizedSearchKey.contains(normalizedSearch)
         }
     }
 
     private func toggleSelection(_ code: String) {
-        if selection.contains(code) {
-            selection.remove(code)
+        if draftSelection.contains(code) {
+            draftSelection.remove(code)
         } else {
-            selection.insert(code)
+            draftSelection.insert(code)
         }
-        hasChanges = selection != initialSelection
     }
 
     private func countryCodeToFlag(_ code: String) -> String {

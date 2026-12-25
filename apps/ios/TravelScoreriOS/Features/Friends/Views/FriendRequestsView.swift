@@ -18,6 +18,7 @@ struct FriendRequestsView: View {
     @EnvironmentObject private var socialNav: SocialNavigationController
     @StateObject private var vm = FriendRequestsViewModel()
     @FocusState private var isSearchFocused: Bool
+    @State private var pendingRequestIDs: Set<UUID> = []
 
     private func socialHorizontalInset(for width: CGFloat) -> CGFloat {
         switch width {
@@ -69,6 +70,7 @@ struct FriendRequestsView: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(Text("common.back"))
 
                         Spacer()
                     }
@@ -114,74 +116,61 @@ struct FriendRequestsView: View {
 
     private func contentView(contentWidth: CGFloat) -> some View {
         ScrollView {
-            LazyVStack(spacing: 18) {
-                requestsCard(width: contentWidth)
-                    if vm.isLoading && vm.incomingRequests.isEmpty && vm.outgoingRequests.isEmpty && !isSearching {
+            LazyVStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
+                    cardSectionTitle(localizedString("friend_requests.search.title", defaultValue: "Add Friends"))
+                    searchBar
+                    if isSearching {
+                        searchResultsSection
+                    }
+                }
+                .padding(16)
+                .frame(width: contentWidth, alignment: .leading)
+                .background(cardBackground(cornerRadius: 22))
+
+                if !isSearching {
+                    if vm.isLoading && vm.incomingRequests.isEmpty && vm.outgoingRequests.isEmpty {
                         ProgressView(localizedString("friend_requests.loading", defaultValue: "Loading requests..."))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 24)
+                            .padding(20)
+                            .background(cardBackground(cornerRadius: 22))
+                    } else if vm.hasAttemptedLoad && vm.incomingRequests.isEmpty && vm.outgoingRequests.isEmpty {
+                        emptyStateCard(width: contentWidth)
+                    }
+
+                    if !vm.incomingRequests.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            cardSectionTitle(localizedString("friend_requests.incoming.title", defaultValue: "Incoming Requests"))
+                            ForEach(vm.incomingRequests) { profile in
+                                incomingRequestRow(for: profile)
+                                if profile.id != vm.incomingRequests.last?.id { Divider().opacity(0.4) }
+                            }
+                        }
+                        .padding(16)
+                        .frame(width: contentWidth, alignment: .leading)
+                        .background(cardBackground(cornerRadius: 22))
                     }
 
                     if !vm.outgoingRequests.isEmpty {
-                        sectionHeader(
-                            title: localizedString("friend_requests.sent.title", defaultValue: "Sent Requests"),
-                            width: contentWidth
-                        )
-
-                        ForEach(vm.outgoingRequests) { profile in
-                            outgoingRequestRow(for: profile, width: contentWidth)
+                        VStack(alignment: .leading, spacing: 10) {
+                            cardSectionTitle(localizedString("friend_requests.sent.title", defaultValue: "Sent Requests"))
+                            ForEach(vm.outgoingRequests) { profile in
+                                outgoingRequestRow(for: profile)
+                                if profile.id != vm.outgoingRequests.last?.id { Divider().opacity(0.4) }
+                            }
                         }
+                        .padding(16)
+                        .frame(width: contentWidth, alignment: .leading)
+                        .background(cardBackground(cornerRadius: 22))
                     }
-
-                    if vm.hasAttemptedLoad &&
-                        !vm.isLoading &&
-                        vm.incomingRequests.isEmpty &&
-                        vm.outgoingRequests.isEmpty &&
-                        !isSearching {
-                        emptyStateCard(width: contentWidth)
-                    }
+                }
             }
             .frame(width: contentWidth)
-            .padding(.top, 16)
+            .padding(.top, 12)
             .padding(.bottom, 16)
         }
         .scrollDismissesKeyboard(.interactively)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-
-    private func requestsCard(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !vm.incomingRequests.isEmpty {
-                cardSectionTitle(localizedString("friend_requests.incoming.title", defaultValue: "Incoming Requests"))
-
-                ForEach(vm.incomingRequests) { profile in
-                    incomingRequestRow(for: profile)
-                }
-
-                Divider()
-                    .overlay(Color.black.opacity(0.08))
-                    .padding(.vertical, 2)
-            }
-
-            Text(localizedString("friend_requests.search.title", defaultValue: "Add Friends"))
-                .font(TAFTypography.title(.bold))
-                .foregroundStyle(.black)
-
-            searchBar
-
-            if isSearching {
-                searchResultsSection
-            } else if vm.hasAttemptedLoad && vm.incomingRequests.isEmpty && vm.outgoingRequests.isEmpty && !vm.isLoading {
-                Text(localizedString("friend_requests.empty.subtitle", defaultValue: "Search by username to add someone new, or manage requests here when they come in."))
-                    .font(TAFTypography.section())
-                    .foregroundStyle(.black.opacity(0.72))
-                    .multilineTextAlignment(.leading)
-                    .padding(.top, 2)
-            }
-        }
-        .padding(18)
-        .frame(width: width, alignment: .leading)
-        .background(cardBackground(cornerRadius: 22))
     }
 
     @ViewBuilder
@@ -204,9 +193,10 @@ struct FriendRequestsView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 88, alignment: .center)
                 } else {
-                    VStack(spacing: 0) {
+                    VStack(spacing: 10) {
                         ForEach(vm.searchResults) { profile in
                             searchResultRow(for: profile)
+                            if profile.id != vm.searchResults.last?.id { Divider().opacity(0.4) }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .top)
@@ -227,13 +217,7 @@ struct FriendRequestsView: View {
                     background: Theme.accent.opacity(0.88),
                     border: .white.opacity(0.22)
                 ) {
-                    Task {
-                        do {
-                            try await vm.acceptRequest(from: profile.id)
-                        } catch {
-                        }
-                        NotificationCenter.default.post(name: .friendshipUpdated, object: nil)
-                    }
+                    performRequest(for: profile.id) { try await vm.acceptRequest(from: profile.id) }
                 }
 
                 actionButton(
@@ -242,16 +226,15 @@ struct FriendRequestsView: View {
                     background: Color(red: 0.95, green: 0.93, blue: 0.89).opacity(0.96),
                     border: .white.opacity(0.35)
                 ) {
-                    Task {
-                        try? await vm.rejectRequest(from: profile.id)
-                    }
+                    performRequest(for: profile.id) { try await vm.rejectRequest(from: profile.id) }
                 }
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
+        .disabled(pendingRequestIDs.contains(profile.id))
     }
 
-    private func outgoingRequestRow(for profile: Profile, width: CGFloat) -> some View {
+    private func outgoingRequestRow(for profile: Profile) -> some View {
         VStack(spacing: 16) {
             profileHeader(for: profile)
 
@@ -264,15 +247,12 @@ struct FriendRequestsView: View {
                     background: Color(red: 0.95, green: 0.93, blue: 0.89).opacity(0.96),
                     border: .white.opacity(0.35)
                 ) {
-                    Task {
-                        try? await vm.cancelRequest(to: profile.id)
-                    }
+                    performRequest(for: profile.id) { try await vm.cancelRequest(to: profile.id) }
                 }
             }
         }
-        .padding(18)
-        .frame(width: width, alignment: .leading)
-        .background(cardBackground(cornerRadius: 22))
+        .padding(.vertical, 8)
+        .disabled(pendingRequestIDs.contains(profile.id))
     }
 
     private func searchResultRow(for profile: Profile) -> some View {
@@ -289,10 +269,7 @@ struct FriendRequestsView: View {
                         background: Theme.accent.opacity(0.88),
                         border: .white.opacity(0.22)
                     ) {
-                        Task {
-                            try? await vm.acceptRequest(from: profile.id)
-                            NotificationCenter.default.post(name: .friendshipUpdated, object: nil)
-                        }
+                        performRequest(for: profile.id) { try await vm.acceptRequest(from: profile.id) }
                     }
                 }
             } else if vm.isOutgoingRequest(profile.id) {
@@ -305,9 +282,7 @@ struct FriendRequestsView: View {
                         background: Color(red: 0.95, green: 0.93, blue: 0.89).opacity(0.96),
                         border: .white.opacity(0.35)
                     ) {
-                        Task {
-                            try? await vm.cancelRequest(to: profile.id)
-                        }
+                        performRequest(for: profile.id) { try await vm.cancelRequest(to: profile.id) }
                     }
                 }
             } else {
@@ -317,13 +292,25 @@ struct FriendRequestsView: View {
                     background: Theme.accent.opacity(0.88),
                     border: .white.opacity(0.22)
                 ) {
-                    Task {
-                        try? await vm.sendFriendRequest(to: profile.id)
-                    }
+                    performRequest(for: profile.id) { try await vm.sendFriendRequest(to: profile.id) }
                 }
             }
         }
-        .padding(.top, 10)
+        .padding(.vertical, 8)
+        .disabled(pendingRequestIDs.contains(profile.id))
+    }
+
+    private func performRequest(for id: UUID, action: @escaping @MainActor () async throws -> Void) {
+        guard pendingRequestIDs.insert(id).inserted else { return }
+        Task { @MainActor in
+            defer { pendingRequestIDs.remove(id) }
+            do {
+                try await action()
+                NotificationCenter.default.post(name: .friendshipUpdated, object: nil)
+            } catch {
+                vm.errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func profileHeader(for profile: Profile) -> some View {
@@ -335,7 +322,7 @@ struct FriendRequestsView: View {
                     Text(profile.fullName.isEmpty ? "@\(profile.username)" : profile.fullName)
                         .font(.headline)
                         .foregroundStyle(.black)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text("@\(profile.username)")
                         .font(.subheadline)
@@ -343,32 +330,20 @@ struct FriendRequestsView: View {
                         .lineLimit(2)
                 }
 
-                Spacer()
+                Spacer(minLength: 0)
+                if pendingRequestIDs.contains(profile.id) {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.black.opacity(0.4))
+                        .accessibilityHidden(true)
+                }
             }
+            .frame(minHeight: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func sectionHeader(title: String, width: CGFloat) -> some View {
-        HStack {
-            Text(title)
-                .font(TAFTypography.section(.bold))
-                .foregroundStyle(.black)
-            Spacer()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(width: width, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(red: 0.97, green: 0.95, blue: 0.90).opacity(0.92))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(.white.opacity(0.35), lineWidth: 1)
-                )
-        )
-        .shadow(color: .black.opacity(0.08), radius: 5, y: 3)
     }
 
     private func cardSectionTitle(_ title: String) -> some View {
@@ -380,15 +355,15 @@ struct FriendRequestsView: View {
     private func emptyStateCard(width: CGFloat) -> some View {
         VStack(spacing: 12) {
             Image(systemName: "person.crop.circle.badge.plus")
-                .font(.system(size: 48))
+                .font(.system(size: 32))
                 .foregroundStyle(.black.opacity(0.7))
 
             Text(localizedString("friend_requests.empty.title", defaultValue: "No requests yet"))
-                .font(TAFTypography.title(.bold))
+                .font(.headline)
                 .foregroundStyle(.black)
 
             Text(localizedString("friend_requests.empty.subtitle", defaultValue: "Search by username to add someone new, or manage requests here when they come in."))
-                .font(TAFTypography.section())
+                .font(.subheadline)
                 .foregroundStyle(.black.opacity(0.75))
                 .multilineTextAlignment(.center)
         }
@@ -433,7 +408,7 @@ struct FriendRequestsView: View {
             .submitLabel(.search)
             .focused($isSearchFocused)
             .frame(maxWidth: .infinity)
-            .frame(height: 34)
+            .frame(minHeight: 44)
 
             if !vm.searchText.isEmpty {
                 Button {
@@ -483,10 +458,11 @@ struct FriendRequestsView: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(foreground)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(.horizontal, 8)
                 .background(
                     Capsule()
                         .fill(background)
