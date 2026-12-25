@@ -53,6 +53,13 @@ struct ScoreCountryDrawerView: View {
                 .accessibilityLabel(Text("common.close"))
             }
             CountryMembershipActions(country: country)
+            if let source = WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.attribution,
+               let url = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
+                Link(destination: url) {
+                    Text(verbatim: source).font(.caption2).underline()
+                }
+                .foregroundStyle(.secondary)
+            }
         }
         .padding(16)
         .frame(maxWidth: 420)

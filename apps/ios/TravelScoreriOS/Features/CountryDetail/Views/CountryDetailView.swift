@@ -2119,10 +2119,10 @@ private struct CountryOverviewCard: View {
                             .stroke(Color.black.opacity(0.08), lineWidth: 1)
                     )
 
-                if WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.usesGeoBoundaries == true,
+                if let source = WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.attribution,
                    let creditsURL = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
                     Link(destination: creditsURL) {
-                        Text(verbatim: "geoBoundaries")
+                        Text(verbatim: source)
                             .font(.caption2)
                             .underline()
                     }
@@ -2346,7 +2346,9 @@ private struct CountryStaticMapView: UIViewRepresentable {
             context.coordinator.currentISO = iso
             let overlays = CountryMapRegionResolver.overlays(for: iso)
             mapView.removeOverlays(mapView.overlays)
-            mapView.addOverlays(overlays)
+            if WorldGeoJSONLoader.hasReliableCloseUpBoundary(for: iso) {
+                mapView.addOverlays(overlays)
+            }
             CountryDetailDebugLog.message(
                 "static_map.overlays_applied iso2=\(iso) count=\(overlays.count)"
             )
@@ -2359,7 +2361,7 @@ private struct CountryStaticMapView: UIViewRepresentable {
             return
         }
 
-        let overlays = mapView.overlays
+        let overlays = CountryMapRegionResolver.overlays(for: iso)
         guard let previewRect = CountryMapRegionResolver.fittedRect(for: iso, overlays: overlays) else {
             CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=missing_overlays")
             return
@@ -2463,7 +2465,7 @@ private struct CountryStaticMapView: UIViewRepresentable {
     }
 }
 
-private enum CountryMapRegionResolver {
+enum CountryMapRegionResolver {
     private static let fullDetailOverlayISOs: Set<String> = ["AD"]
 
     static func overlays(for iso: String) -> [MKOverlay] {

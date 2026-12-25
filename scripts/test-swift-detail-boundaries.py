@@ -45,8 +45,11 @@ assert len(features) == len(document["features"]) >= 160
 assert set(features) <= seeds
 assert RESOURCE.stat().st_size < 3_000_000
 assert {"AL", "US", "NZ", "CN", "FR", "RU", "CY"}.isdisjoint(features), "legacy map behavior must remain"
-attributed = {iso for iso, f in features.items() if f["properties"]["source"] == "geoBoundaries"}
-assert len(attributed) == 13 and {"AW", "AD", "MT", "VA"} <= attributed
+geoboundaries = {iso for iso, f in features.items() if f["properties"]["source"] == "geoBoundaries"}
+attributed = {iso for iso, f in features.items() if f["properties"]["source"] != "Natural Earth"}
+assert geoboundaries == set(generator.HIGH_RES)
+assert attributed == geoboundaries | set(generator.ABS_NAMES)
+assert {"BB", "BL", "CX", "GI", "CC", "NF", "DM", "KN"} <= attributed
 credits = (ROOT / "map-boundary-credits.html").read_text()
 for iso, f in features.items():
     g = shape(f["geometry"])
@@ -65,6 +68,12 @@ for iso, f in features.items():
     if (focus := f["properties"].get("preview_focus")):
         assert len(focus) == 4 and focus[0] < focus[2] and focus[1] < focus[3], iso
 
+for iso in ["BB", "BL", "CX", "GI"]:
+    assert vertex_count(shape(features[iso]["geometry"])) > 200, iso
+    assert features[iso]["properties"]["source"] != "Natural Earth"
+# The new land sources are geographically plausible independently of
+# the bad old outlines (which should not be used as ground truth).
+assert features["BL"]["properties"]["preview_focus"]
 assert vertex_count(shape(features["AW"]["geometry"])) > 400
 assert vertex_count(shape(features["AD"]["geometry"])) > 200
 assert len(shape(features["MT"]["geometry"]).geoms) >= 2, "Gozo and Malta must both remain"
@@ -112,6 +121,23 @@ import MapKit
             precondition(overview.contains { $0.isoCode == iso }, "No overview for \(iso)")
             precondition(fullWorld.contains { $0.isoCode == iso }, "No full world geometry for \(iso)")
             let overlays = CountryMapRegionResolver.overlays(for: iso)
+            let focused = WorldGeoJSONLoader.focusedPolygons(for: iso)
+            precondition(!focused.isEmpty && focused.allSatisfy { $0.isoCode == iso }, "Missing world zoom for \(iso)")
+            if ["BB", "BL", "CX", "GI"].contains(iso) {
+                precondition(WorldGeoJSONLoader.hasReliableCloseUpBoundary(for: iso), iso)
+                precondition(focused.allSatisfy { $0.isFocusedDetail }, "World map regressed to coarse boundary \(iso)")
+                precondition(focused.flatMap(\.polygons).reduce(0) { $0 + $1.pointCount } > 200, iso)
+            }
+            if let detail = WorldGeoJSONLoader.detailBoundary(for: iso) {
+                let worldPoints = focused.flatMap(\.polygons).reduce(0) { $0 + $1.pointCount }
+                let detailPoints = detail.polygons.reduce(0) { $0 + $1.pointCount }
+                precondition(worldPoints == detailPoints, "World and detail geometry diverged: \(iso)")
+                for polygon in focused {
+                    let renderer = MKMultiPolygonRenderer(multiPolygon: polygon)
+                    renderer.createPath()
+                    precondition(renderer.path != nil && !renderer.path.isEmpty, iso)
+                }
+            }
             precondition(!overlays.isEmpty, "Missing detail overlay for \(iso)")
             for overlay in overlays {
                 let rect = overlay.boundingMapRect
@@ -170,6 +196,10 @@ import MapKit
         precondition(WorldGeoJSONLoader.detailBoundary(for: "AL") == nil)
         precondition(WorldGeoJSONLoader.detailBoundary(for: "NZ") == nil)
         precondition(WorldGeoJSONLoader.detailBoundary(for: "zz") == nil)
+        for iso in ["MC", "NR", "SX"] {
+            precondition(!WorldGeoJSONLoader.hasReliableCloseUpBoundary(for: iso), "Coarse island should not be shaded: \(iso)")
+        }
+        print("PASS: all selected world map polygons match the detail source; unsafe close-up outlines are suppressed")
         print("PASS: real MapKit decoded and rendered all \(count + legacyCount) country detail overlays (\(count) precise; \(legacyCount) legacy)")
         print("PASS: UM appears separately in both shared world map resolutions; no duplicated USA polygons")
     }
@@ -189,11 +219,11 @@ with tempfile.TemporaryDirectory(prefix="taf-map-qa-") as directory:
     for path in [RESOURCE, FULL, SIMPLE]:
         shutil.copy2(path, resources / path.name)
     test = tmp / "main.swift"
-    resolver = (IOS / "Features/CountryDetail/Views/CountryDetailView.swift").read_text().split("private enum CountryMapRegionResolver", 1)[1]
+    resolver = (IOS / "Features/CountryDetail/Views/CountryDetailView.swift").read_text().split("enum CountryMapRegionResolver", 1)[1]
     test.write_text(harness + "\nenum CountryMapRegionResolver" + resolver)
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(tmp / "ModuleCache"),
                     "-framework", "MapKit", str(SOURCE), str(test), "-o", str(executable)], check=True)
-    args = [f"{iso}:{vertex_count(shape(features[iso]['geometry'])) if iso in features else 0}:{int(iso in attributed)}" for iso in sorted(seeds)]
+    args = [f"{iso}:{vertex_count(shape(features[iso]['geometry'])) if iso in features else 0}:{int(iso in geoboundaries)}" for iso in sorted(seeds)]
     subprocess.run([str(executable), *args], check=True)
     (resources / RESOURCE.name).unlink()
     subprocess.run([str(executable), "--missing"], check=True)
