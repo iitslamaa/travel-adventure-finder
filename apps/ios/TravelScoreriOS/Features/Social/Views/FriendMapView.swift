@@ -169,6 +169,7 @@ struct FriendMapView: View {
 
     private struct CountrySelection: Identifiable {
         let id: String
+        let layer: FriendMapLayer
     }
 
     private var activePeople: [String: [Profile]] {
@@ -207,7 +208,7 @@ struct FriendMapView: View {
                     isLoaded: $mapLoaded,
                     onSelect: { code in
                         guard model.countries[code] != nil || activePeople[code] != nil else { return }
-                        selected = CountrySelection(id: code)
+                        selected = CountrySelection(id: code, layer: layer)
                     }
                 )
                 if !mapLoaded || (model.isLoading && model.snapshot == nil) {
@@ -262,7 +263,7 @@ struct FriendMapView: View {
                 code: selection.id,
                 country: country,
                 snapshot: model.snapshot,
-                selectedLayer: layer,
+                layer: selection.layer,
                 onOpen: { route in
                     pendingRoute = route
                     selected = nil
@@ -304,12 +305,16 @@ private struct FriendMapCountrySheet: View {
     let code: String
     let country: Country?
     let snapshot: FriendMapSnapshot?
-    @State var selectedLayer: FriendMapLayer
+    let layer: FriendMapLayer
     let onOpen: (SocialRoute) -> Void
     @Environment(\.dismiss) private var dismiss
 
     private var name: String {
         country?.localizedDisplayName ?? Locale.current.localizedString(forRegionCode: code) ?? code
+    }
+
+    private var people: [Profile] {
+        snapshot?.people(in: code, layer: layer) ?? []
     }
 
     var body: some View {
@@ -354,42 +359,31 @@ private struct FriendMapCountrySheet: View {
             .padding(.top, 18)
             .padding(.bottom, 8)
 
+            // The map already owns the layer selector. The sheet is a
+            // focused drill-down, not a second version of that navigation.
             HStack(spacing: 6) {
-                ForEach(FriendMapLayer.allCases) { option in
-                    Button {
-                        selectedLayer = option
-                    } label: {
-                        VStack(spacing: 4) {
-                            Text(AppNumberFormatting.integerString(snapshot?.people(in: code, layer: option).count ?? 0))
-                                .font(.headline.monospacedDigit())
-                            Text(option.title)
-                                .font(.caption.weight(.semibold))
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .foregroundStyle(option == selectedLayer ? .white : Color(uiColor: option.tint))
-                        .frame(maxWidth: .infinity, minHeight: 54)
-                        .padding(.vertical, 4)
-                        .background {
-                            RoundedRectangle(cornerRadius: 13)
-                                .fill(option == selectedLayer ? Color(uiColor: option.tint) : Color(uiColor: option.tint).opacity(0.08))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(option == selectedLayer ? .isSelected : [])
-                    .accessibilityElement(children: .combine)
-                }
+                Text(layer.title)
+                    .font(.subheadline.weight(.semibold))
+                Text("·")
+                    .accessibilityHidden(true)
+                Text(AppNumberFormatting.integerString(people.count))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .foregroundStyle(Color(uiColor: layer.tint))
+            .accessibilityElement(children: .combine)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
 
             List {
-                let people = snapshot?.people(in: code, layer: selectedLayer) ?? []
                 if people.isEmpty {
                     Text("country_detail.friends.nobody_yet")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .listRowBackground(Theme.controlPaper)
+                        .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 20))
+                        .listRowSeparator(.hidden)
                 } else {
                     ForEach(people) { profile in
                         Button { onOpen(.profile(profile.id)) } label: {
@@ -418,10 +412,11 @@ private struct FriendMapCountrySheet: View {
                         }
                         .buttonStyle(.plain)
                         .listRowBackground(Theme.controlPaper)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
         }
         .background(Theme.controlPaper.ignoresSafeArea())

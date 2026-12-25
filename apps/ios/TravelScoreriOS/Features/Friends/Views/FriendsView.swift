@@ -89,30 +89,27 @@ struct FriendsView: View {
 
                         if isOwnFriendsPage {
                             Button { socialNav.push(.friendRequests) } label: {
-                                VStack(spacing: 3) {
-                                    ZStack(alignment: .topTrailing) {
-                                        ZStack {
-                                            Theme.chromeIconButtonBackground(size: 44)
-                                            Image(systemName: "person.badge.plus")
-                                                .font(.system(size: 18, weight: .semibold))
-                                                .foregroundStyle(.black)
-                                        }
-                                        if friendsVM.incomingRequestCount > 0 {
-                                            Text(AppNumberFormatting.integerString(min(99, friendsVM.incomingRequestCount)))
-                                                .font(.caption2.weight(.bold))
-                                                .foregroundStyle(.white)
-                                                .padding(4)
-                                                .background(.red, in: Capsule())
-                                                .offset(x: 5, y: -4)
-                                        }
+                                ZStack(alignment: .topTrailing) {
+                                    ZStack {
+                                        Theme.chromeIconButtonBackground(size: 44)
+                                        Image(systemName: "person.badge.plus")
+                                            .font(.system(size: 18, weight: .semibold))
+                                            .foregroundStyle(.black)
                                     }
-                                    Text("social.requests.short")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(Theme.ink)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 3)
-                                        .background(Theme.controlPaper, in: Capsule())
+                                    if friendsVM.incomingRequestCount > 0 {
+                                        Text(AppNumberFormatting.integerString(min(99, friendsVM.incomingRequestCount))
+                                             + (friendsVM.incomingRequestCount > 99 ? "+" : ""))
+                                            .font(.caption2.weight(.bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 5)
+                                            .frame(minWidth: 18, minHeight: 18)
+                                            .background(.red, in: Capsule())
+                                            .offset(x: 3, y: -3)
+                                            .accessibilityHidden(true)
+                                    }
                                 }
+                                .frame(width: 44, height: 44)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(Text("social.requests.short"))
