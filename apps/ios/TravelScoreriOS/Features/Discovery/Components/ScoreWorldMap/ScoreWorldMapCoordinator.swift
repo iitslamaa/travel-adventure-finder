@@ -7,12 +7,6 @@ import Foundation
 import SwiftUI
 import MapKit
 
-enum ScoreWorldMapSelectionPolicy {
-    static let simplifiedSelectionISOs: Set<String> = [
-        "AL", "AQ", "AU", "BR", "CA", "CL", "CN", "GB", "GL", "ID", "IN", "NO", "RU", "US"
-    ]
-}
-
 final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
     
     private let coordinatorId = UUID()
@@ -67,6 +61,7 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
     weak var mapView: MKMapView?
     
     var lastZoomedISO: String?
+    let focusState = CountryWorldMapFocusState()
     
     // MARK: - Init
     
@@ -92,7 +87,7 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
         var notCountryPoly: Int = 0
         var hitCount: Int = 0
 
-        for overlay in mapView.overlays {
+        for overlay in mapView.overlays.reversed() {
             checked += 1
             guard let polygon = overlay as? CountryPolygon else {
                 notCountryPoly += 1
@@ -126,11 +121,6 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
                     onSelectionChange?(identifier)
                 }
 
-                if let normalizedIdentifier,
-                   !ScoreWorldMapSelectionPolicy.simplifiedSelectionISOs.contains(normalizedIdentifier) {
-                    rebuildOverlays()
-                }
-
                 break
             }
         }
@@ -145,7 +135,7 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
         let highlightsChanged = Set(highlightedISOs) != Set(nextHighlights)
         selectedCountryISO = nextSelection
         highlightedISOs = nextHighlights
-        guard selectionChanged || highlightsChanged else { return }
+        guard !selectionChanged && highlightsChanged else { return }
         rebuildOverlays()
     }
 
@@ -243,7 +233,7 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
         renderer.alpha = 1.0
         
         if isSelected {
-            renderer.fillColor = isHighlighted ? selectedFillColor : UIColor.clear
+            renderer.fillColor = isHighlighted ? selectedFillColor.withAlphaComponent(focusState.closeFocus ? 0.34 : 1.0) : UIColor.clear
             let delta = mapView.region.span.longitudeDelta
             let vertexCount = polygon.polygons.reduce(0) { $0 + $1.pointCount }
             let isComplex = vertexCount > 5000
@@ -268,6 +258,14 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
             renderer.fillColor = selectedFillColor
         }
         
+        if focusState.shouldHide(polygon) {
+            renderer.fillColor = .clear
+            renderer.strokeColor = .clear
+        }
         return renderer
+    }
+
+    func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+        if focusState.updateZoom(on: mapView) { rebuildOverlays() }
     }
 }

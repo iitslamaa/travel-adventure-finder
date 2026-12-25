@@ -9,6 +9,7 @@ import MapKit
 class CountryPolygon: MKMultiPolygon {
     var isoCode: String?
     var countryName: String?
+    var isFocusedDetail = false
 }
 
 struct WorldGeoJSONLoader {
@@ -23,6 +24,8 @@ struct WorldGeoJSONLoader {
         let previewRect: MKMapRect?
 
         var usesGeoBoundaries: Bool { source == "geoBoundaries" }
+        var attribution: String? { source == "Natural Earth" ? nil : source }
+
     }
 
     private struct DetailProperties: Decodable {
@@ -76,6 +79,51 @@ struct WorldGeoJSONLoader {
     static func detailBoundary(for iso: String) -> DetailBoundary? {
         guard let normalized = normalizeIso(iso) else { return nil }
         return cachedDetailBoundaries[normalized]
+    }
+
+    /// The same vetted coastline used by country cards is used in every
+    /// selected world map. Leave the inexpensive global overview intact.
+    static func focusedPolygons(for iso: String) -> [CountryPolygon] {
+        guard let normalized = normalizeIso(iso) else { return [] }
+        let overview = cachedSimplifiedPolygons.filter { $0.isoCode == normalized }
+        guard let detail = detailBoundary(for: normalized) else { return overview }
+        // Keep each landmass independent so a very small island is not
+        // flattened by a world-wide multi-polygon renderer.
+        return detail.polygons.map { polygon in
+            let focus = CountryPolygon([polygon])
+            focus.isoCode = normalized
+            focus.countryName = overview.first?.countryName
+            focus.isFocusedDetail = true
+            return focus
+        }
+    }
+
+    /// A generalized coastline can appear reasonably accurate at world scale
+    /// yet be visibly misleading at island scale. If no vetted detailed
+    /// source exists, don't paint a close-up triangle over Apple Maps.
+    static func hasReliableCloseUpBoundary(for iso: String) -> Bool {
+        if let boundary = detailBoundary(for: iso), boundary.attribution != nil { return true }
+        let polygons = detailBoundary(for: iso)?.polygons
+            ?? cachedSimplifiedPolygons.filter { $0.isoCode == iso.uppercased() }.flatMap(\.polygons)
+        guard let largest = polygons.max(by: {
+            $0.boundingMapRect.width * $0.boundingMapRect.height < $1.boundingMapRect.width * $1.boundingMapRect.height
+        }) else { return false }
+        let extent = polygons.dropFirst().reduce(polygons[0].boundingMapRect) { $0.union($1.boundingMapRect) }
+        // A dispersed archipelago's overview is not a close-up of one tiny island.
+        if max(extent.width, extent.height) / MKMapRect.world.width * 360 >= 1.5 { return true }
+        let rect = largest.boundingMapRect
+        let span = max(rect.width, rect.height) / MKMapRect.world.width * 360
+        if span < 1.5 && largest.pointCount < 60 { return false }
+        if span < 1.5 && largest.pointCount < 120 {
+            let points = largest.points()
+            let longest = (0..<largest.pointCount).map { index in
+                let first = points[index]
+                let second = points[(index + 1) % largest.pointCount]
+                return hypot(second.x - first.x, second.y - first.y)
+            }.max() ?? 0
+            if longest > max(rect.width, rect.height) * 0.25 { return false }
+        }
+        return true
     }
 
     private static let cachedSimplifiedPolygons = decodePolygons(fileName: "travelaf.world.simplified")

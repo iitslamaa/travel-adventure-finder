@@ -40,6 +40,7 @@ final class DiscoveryMapCoordinator: NSObject, MKMapViewDelegate {
     weak var mapView: MKMapView?
     
     var lastZoomedISO: String?
+    let focusState = CountryWorldMapFocusState()
     private var countryLookup: [String: Country]
     
     // MARK: - Init
@@ -73,7 +74,7 @@ final class DiscoveryMapCoordinator: NSObject, MKMapViewDelegate {
         countryLookup = nextLookup
         selectedCountryISO = nextSelection
         highlightedISOs = nextHighlights
-        guard colorsChanged || selectionChanged || highlightsChanged else { return }
+        guard !selectionChanged && (colorsChanged || highlightsChanged) else { return }
         rebuildOverlays()
     }
     
@@ -86,7 +87,7 @@ final class DiscoveryMapCoordinator: NSObject, MKMapViewDelegate {
         let coordinate = mapView.convert(tapPoint, toCoordinateFrom: mapView)
         let mapPoint = MKMapPoint(coordinate)
         
-        for overlay in mapView.overlays {
+        for overlay in mapView.overlays.reversed() {
             guard let polygon = overlay as? CountryPolygon else { continue }
             guard let renderer = mapView.renderer(for: overlay) as? MKMultiPolygonRenderer else { continue }
             
@@ -105,7 +106,6 @@ final class DiscoveryMapCoordinator: NSObject, MKMapViewDelegate {
 
                 if normalizeISO(selectedCountryISO) != normalizeISO(identifier) {
                     selectedCountryISO = identifier
-                    rebuildOverlays()
                     onSelectionChange?(identifier)
                 }
                 break
@@ -185,8 +185,20 @@ final class DiscoveryMapCoordinator: NSObject, MKMapViewDelegate {
             countryLookup: countryLookup
         )
 
+        if let pathRenderer = renderer as? MKOverlayPathRenderer {
+            if focusState.shouldHide(polygon) {
+                pathRenderer.fillColor = .clear
+                pathRenderer.strokeColor = .clear
+            } else if focusState.closeFocus {
+                pathRenderer.fillColor = pathRenderer.fillColor?.withAlphaComponent(0.34)
+            }
+        }
         rendererCache[key] = renderer
 
         return renderer
+    }
+
+    func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+        if focusState.updateZoom(on: mapView) { rebuildOverlays() }
     }
 }

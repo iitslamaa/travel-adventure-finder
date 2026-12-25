@@ -109,7 +109,7 @@ struct CollapsibleCountrySection: View {
                         }
                     }
 
-                    ZStack(alignment: .bottom) {
+                    VStack(alignment: .center, spacing: 6) {
 
                         ScoreWorldMapRepresentable(
                             countries: [],
@@ -143,7 +143,14 @@ struct CollapsibleCountrySection: View {
                                     )
                             )
                             .clipShape(Capsule())
-                            .padding(.bottom, 12)
+
+                            if let source = WorldGeoJSONLoader.detailBoundary(for: iso)?.attribution,
+                               let url = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
+                                Link(destination: url) {
+                                    Text(verbatim: source).font(.caption2).underline()
+                                }
+                                .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }

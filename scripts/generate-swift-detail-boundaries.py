@@ -31,11 +31,17 @@ REVISION = "8ce2700661a28ee944350e2b329bbabb58d2ff83"
 # (e.g. the incomplete US Virgin Islands geometry) are deliberately not used.
 HIGH_RES = {
     "AW": "ABW", "AD": "AND", "AI": "AIA", "BM": "BMU",
+    "BB": "BRB", "BL": "BLM", "DM": "DMA", "GI": "GIB", "KN": "KNA",
     "CW": "CUW", "FO": "FRO", "GU": "GUM", "KY": "CYM",
     "LC": "LCA", "MS": "MSR", "MT": "MLT", "VA": "VAT", "VG": "VGB",
 }
 # (metadata SHA-256, geometry SHA-256) for the pinned source revision.
 SOURCE_SHA256 = {
+    "BRB": ("12136b7a8f06b11fce4b0bb337428e4d046cb37624e38eeb8f752ef39c003f45", "ba0b05fa020e9c41c863e12536408edfbb362877f8fe52f8dd6235c7ee150419"),
+    "BLM": ("7e329dd446fbaaada4b17487b87d7eb35f7cfddca2a551c5847f6bede910fcd5", "0d591be3c50817bdfc72e78ba071225d4e11b9cc361199a1e1b4dae26ffe9f8c"),
+    "DMA": ("9e5f156813052409fb878a27f6cf2f2ca1421626a87f93d6fb94316bb3ed31f5", "3816b95a8cc9b1587a6317e091884654051a2d9c38d222037005dcd3b3d1e5ae"),
+    "GIB": ("f433cd55c02dcc4824399a723b566b30dba0d0ee237898cbb3ebfa0126c0bd68", "66b89469a4956ab5946999b5f5d65c9bb26fea02349a08e2575227703de30ebc"),
+    "KNA": ("7e1b4bbbf6fd8c1736c4c0ed16a5b248106ff1f6f03696b32635162b0df9840d", "7de139b327f1e0503d67b45284d80d9d885a73bd96c824c9abc407ec3b1ebd96"),
     "ABW": ("e98b290f72de1401ea5f52f8e0d302816e8a5e13a833efa3d7b0bc33a04c79cc", "6d09b2aa3891065cb63b6cb4d8232325504a617d91f28c17c60a51647955f0a6"),
     "AIA": ("fe43fc458aad5d63a34367c30af121b1a6bfeed9042efeae00417cc08eb35fbb", "6fa5dff75ac3ab9d8064c46a5b6ec1d4e307e67d033d100f0a4a6f4b3aac1237"),
     "AND": ("e9e16ebe0c705786674d7e9e1d96be49ec7c817b0fe54d2de128a36606eae610", "6cb835ac2a6a2fffe8b81f08b4a3dc366adac4083e61cbe9918bd0ab795234b1"),
@@ -63,7 +69,19 @@ MAX_SPAN_DEGREES = 2.5
 MAX_VERTICES = 2_500
 MAX_COMPONENTS = 200
 MAX_ISLAND_VERTICES = 4_000
+# ABS ASGS Edition 3, 2021 statistical-area land boundaries.
+# Query only the three islands and their public geographic identifiers.
+ABS_URL = ("https://services-ap1.arcgis.com/ypkPEy1AmwPKGNNv/ArcGIS/rest/services/"
+           "ABS_2021_Census_G01_SA2/FeatureServer/0/query?"
+           "where=sa2_name_2021%20IN%20%28%27Christmas%20Island%27%2C%27Cocos%20%28Keeling%29%20Islands%27%2C%27Norfolk%20Island%27%29"
+           "&outFields=sa2_code_2021%2Csa2_name_2021%2Carea_albers_sqkm&returnGeometry=true&outSR=4326&f=geojson")
+ABS_SHA256 = "90c4c61f108323fc4545b82bc74a72b0f2dee69b7269d9ff51d1d6505058f713"
+ABS_NAMES = {"CX": ("901011001", "Christmas Island"),
+             "CC": ("901021002", "Cocos (Keeling) Islands"),
+             "NF": ("901041004", "Norfolk Island")}
+ABS_LICENSE = "https://www.abs.gov.au/website-privacy-copyright-and-disclaimer"
 LICENSES = {
+    "Creative Commons Attribution 2.5 Generic": "https://creativecommons.org/licenses/by/2.5/",
     "Public Domain": "https://creativecommons.org/publicdomain/mark/1.0/",
     "Creative Commons Attribution 4.0 (CC BY 4.0)": "https://creativecommons.org/licenses/by/4.0/",
     "Creative Commons Attribution 4.0 International (CC BY 4.0)": "https://creativecommons.org/licenses/by/4.0/",
@@ -203,6 +221,14 @@ def rounded_geometry(geom):
 def acceptable_source(iso, candidate, old):
     if candidate.is_empty or not candidate.is_valid:
         return False
+    # Sentinel-2 land cover includes offshore rocks absent from the old
+    # St Barthélemy sketch and the airport/reclaimed land missing from Gibraltar.
+    if iso in {"BL", "GI"}:
+        x0, y0, x1, y1 = candidate.bounds
+        km2 = candidate.area * 111.2**2 * math.cos(math.radians(candidate.centroid.y))
+        if iso == "BL":
+            return -63.0 < x0 < x1 < -62.75 and 17.85 < y0 < y1 < 18.0 and 17 < km2 < 24
+        return -5.38 < x0 < x1 < -5.33 and 36.10 < y0 < y1 < 36.16 and 5.5 < km2 < 7.5
     if iso == "VA":
         # The legacy Natural Earth point-like outline is much smaller than
         # the actual Vatican City. The vetted ADM0 source has a small extent
@@ -228,6 +254,7 @@ def credits_html(credits):
 <style>body{font:16px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;color:#302921;background:#fffaf0;max-width:740px;margin:3rem auto;padding:0 20px}a{color:#37513b}li{margin-bottom:12px}</style></head><body>
 <h1>Map boundary credits</h1>
 <p>Travel Adventure Finder uses Apple Maps for the basemap and generalized Natural Earth boundaries (public domain) for its world maps. Small country detail previews may also use <a href="https://www.geoboundaries.org/">geoBoundaries gbOpen</a> (Runfola et al., 2020, <a href="https://doi.org/10.1371/journal.pone.0231866">doi:10.1371/journal.pone.0231866</a>).</p>
+<p>Australian island land boundaries: Australian Bureau of Statistics, ASGS Edition 3 (2021), © Commonwealth of Australia, <a href="https://www.abs.gov.au/website-privacy-copyright-and-disclaimer">CC BY 4.0</a>.</p>
 <p>The following boundary data has been adapted by simplifying geometry for small offline map previews. Each source retains its original license; these illustrative outlines are not legal or navigation boundaries.</p>
 <ul>
 """ + "\n".join(rows) + """
@@ -241,6 +268,13 @@ def main():
     parser.add_argument("--source-cache", type=Path, required=True)
     parser.add_argument("--fetch", action="store_true", help="download pinned open source files")
     args = parser.parse_args()
+    abs_path = args.source_cache / "ABS-ASGS2021-islands.geojson"
+    if args.fetch:
+        with urllib.request.urlopen(ABS_URL, timeout=45) as response:
+            abs_path.write_bytes(response.read())
+    if hashlib.sha256(abs_path.read_bytes()).hexdigest() != ABS_SHA256:
+        raise ValueError("ABS island source checksum mismatch")
+    abs_features = {f["properties"]["sa2_code_2021"]: f for f in load(abs_path)["features"]}
     seed = {s["iso2"]: s for s in load(SEEDS)}
     originals = natural_earth_features(FULL)
     simplified = natural_earth_features(SIMPLE)
@@ -261,7 +295,23 @@ def main():
         geom = original
         source = "Natural Earth"
         properties = {"ISO_A2": iso, "name": seed[iso]["name"], "source": source}
-        if iso in HIGH_RES:
+        if iso in ABS_NAMES:
+            code, name = ABS_NAMES[iso]
+            f = abs_features[code]
+            assert f["properties"]["sa2_name_2021"] == name
+            candidate = shape(f["geometry"])
+            area = candidate.area * 111.2**2 * math.cos(math.radians(candidate.centroid.y))
+            assert abs(area / f["properties"]["area_albers_sqkm"] - 1) < .08
+            assert candidate.centroid.distance(original.centroid) < .2
+            geom = screen_detail(candidate)
+            assert geom is not None
+            source = "Australian Bureau of Statistics"
+            properties.update({"source": source, "source_id": code, "source_revision": "ASGS2021",
+                               "source_sha256": ABS_SHA256})
+            credits.append({"iso": iso, "name": seed[iso]["name"], "source": "Australian Bureau of Statistics (ABS), ASGS Edition 3, © Commonwealth of Australia",
+                            "year": "2021", "license": "CC BY 4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
+                            "metadata_url": ABS_LICENSE, "geometry_url": ABS_URL})
+        elif iso in HIGH_RES:
             code = HIGH_RES[iso]
             meta, meta_hash = cached_source(code, "-metaData.json", args.source_cache, args.fetch)
             raw, geo_hash = cached_source(code, ".geojson", args.source_cache, args.fetch)
@@ -312,6 +362,12 @@ def main():
                     geom = detail
         if not geom.is_valid or count_vertices(geom) <= count_vertices(simple):
             continue
+        # St Barthélemy's distant offshore rocks belong to it, but the
+        # preview should fit the actual main island rather than mostly water.
+        if iso == "BL":
+            main_island = max(polygons(geom), key=lambda p: p.area)
+            nearby = [part for part in polygons(geom) if part.distance(main_island) < .015]
+            properties["preview_focus"] = list(unary_union(nearby).bounds)
         # For an archipelago whose previous map displayed just its main
         # community, keep the main-island zoom rather than replacing a useful
         # coastline preview with a nearly empty ocean. All component polygons
@@ -325,10 +381,10 @@ def main():
                 focus = unary_union(nearby)
                 properties["preview_focus"] = [round(x, 7) for x in focus.bounds]
         features.append({"type": "Feature", "properties": properties, "geometry": rounded_geometry(geom)})
-    assert set(HIGH_RES).issubset({c["iso"] for c in credits}), "High resolution candidates missing"
+    assert (set(HIGH_RES) | set(ABS_NAMES)).issubset({c["iso"] for c in credits}), "High resolution candidates missing"
     OUTPUT.write_text(json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
     CREDITS.write_text(credits_html(credits), encoding="utf-8")
-    print(f"{len(features)} higher-precision country previews ({len(credits)} higher-resolution geoBoundaries); {OUTPUT.stat().st_size:,} bytes")
+    print(f"{len(features)} higher-precision country previews ({len(credits)} higher-resolution attributed sources); {OUTPUT.stat().st_size:,} bytes")
     for f in features:
         iso = f["properties"]["ISO_A2"]
         print(f"{iso}: {count_vertices(shape(simplified[iso]['geometry']))} → {count_vertices(shape(f['geometry']))} vertices ({f['properties']['source']})")
