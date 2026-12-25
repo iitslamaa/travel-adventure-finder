@@ -5,6 +5,8 @@ import Nuke
 struct SocialView: View {
     @EnvironmentObject private var socialNav: SocialNavigationController
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let userId: UUID
 
     @StateObject private var feedVM = SocialFeedViewModel()
@@ -18,15 +20,23 @@ struct SocialView: View {
                     .ignoresSafeArea()
 
                 VStack(spacing: 16) {
-                    actionButtonRow(contentWidth: contentWidth)
-                        .frame(width: contentWidth)
-                        .padding(.top, max(geo.safeAreaInsets.top - 12, 12))
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        actionButtonRow(contentWidth: contentWidth)
+                            .frame(width: contentWidth)
+                            .padding(.top, max(geo.safeAreaInsets.top - 12, 12))
+                    }
 
                     ScrollView {
-                        activitySection
-                            .frame(width: contentWidth)
-                            .frame(maxWidth: .infinity)
-                            .padding(.bottom, 16)
+                        VStack(spacing: 16) {
+                            if dynamicTypeSize.isAccessibilitySize {
+                                actionButtonRow(contentWidth: contentWidth)
+                                    .padding(.top, max(geo.safeAreaInsets.top - 12, 12))
+                            }
+                            activitySection
+                        }
+                        .frame(width: contentWidth)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 16)
                     }
                     .floatingDockViewport()
                 }
@@ -121,9 +131,12 @@ struct SocialView: View {
                 .padding(16)
                 .background(Theme.listCardBackground(corner: 20))
             } else {
-                LazyVStack(spacing: 2) {
+                LazyVStack(spacing: 0) {
                     ForEach(feedVM.events) { event in
                         activityRow(for: event)
+                        if event.id != feedVM.events.last?.id {
+                            Divider().padding(.leading, 56).opacity(0.35)
+                        }
                     }
                 }
             }
@@ -141,9 +154,9 @@ struct SocialView: View {
     }
 
     private func actionButtonRow(contentWidth: CGFloat) -> some View {
-        let buttonSize = max(floor((contentWidth - 24) / 3), 1)
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
 
-        return HStack(spacing: 12) {
+        return layout {
             socialActionButton(
                 icon: "person.2.fill",
                 title: String(localized: "friends.title")
@@ -153,11 +166,11 @@ struct SocialView: View {
             }
 
             socialActionButton(
-                icon: "person.crop.circle.badge.plus",
-                title: localizedString("social.requests.short", defaultValue: "Requests")
+                icon: "map.fill",
+                title: String(localized: "social.map.title")
             ) {
-                SocialFeedDebug.log("view.action.friend_requests.tap user=\(userId.uuidString)")
-                socialNav.push(.friendRequests)
+                SocialFeedDebug.log("view.action.friend_map.tap user=\(userId.uuidString)")
+                socialNav.push(.friendMap(userId))
             }
 
             socialActionButton(
@@ -169,7 +182,7 @@ struct SocialView: View {
             }
         }
         .frame(width: contentWidth, alignment: .center)
-        .frame(height: buttonSize)
+
     }
 
     private func socialActionButton(
@@ -178,29 +191,31 @@ struct SocialView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            VStack(spacing: 12) {
+            VStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(Theme.accent)
-                    .frame(width: 52, height: 52)
+                    .frame(width: 46, height: 46)
                     .background(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .fill(Color(red: 0.96, green: 0.93, blue: 0.87).opacity(0.92))
                     )
 
                 Text(title)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.black)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 84)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
             .background(Theme.listCardBackground(corner: 24))
             .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
     }
 
     private func activityRow(for event: SocialActivityEvent) -> some View {
@@ -222,26 +237,31 @@ struct SocialView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(activityEyebrow(for: event))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.black.opacity(0.5))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.black.opacity(0.65))
 
                     Text(activityText(for: event))
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.black)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Text(activityTimestamp(for: event.createdAt))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.caption)
                         .foregroundStyle(.black.opacity(0.62))
                 }
 
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.black.opacity(0.4))
+                    .accessibilityHidden(true)
             }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 11)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
         .onAppear {
             SocialFeedDebug.log(
                 "view.activity.row.appear event=\(event.id.uuidString.prefix(8)) actor=\(event.actorUserId.uuidString) " +

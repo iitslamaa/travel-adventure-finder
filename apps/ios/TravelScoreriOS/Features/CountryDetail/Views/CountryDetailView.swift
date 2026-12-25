@@ -1343,6 +1343,9 @@ private struct CountryFriendProfileSheet: View {
         case .friends(let routeUserId):
             FriendsView(userId: routeUserId, showsBackButton: true)
                 .environmentObject(socialNav)
+        case .friendMap(let routeUserId):
+            FriendMapView(userID: routeUserId)
+                .environmentObject(socialNav)
         case .friendRequests:
             FriendRequestsView()
                 .environmentObject(socialNav)

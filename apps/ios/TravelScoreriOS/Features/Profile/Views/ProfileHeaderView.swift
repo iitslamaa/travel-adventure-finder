@@ -13,6 +13,7 @@ struct ProfileHeaderView: View {
     @State private var showHomeFlagsSheet = false
     @State private var selectedBadge: ProfileBadge?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var effectiveState: RelationshipState {
         relationshipState ?? .none
@@ -31,7 +32,7 @@ struct ProfileHeaderView: View {
     }
 
     private var visibleHomeCountryCodes: [String] {
-        Array(homeCountryCodes.prefix(3))
+        Array(homeCountryCodes.prefix(homeCountryCodes.count > 3 ? 2 : 3))
     }
 
     private var showsHomeFlagsOverflow: Bool {
@@ -51,9 +52,10 @@ struct ProfileHeaderView: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: headerSpacing) {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .center, spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: headerSpacing))
+        return layout {
             identitySection
-                .frame(width: identityColumnWidth)
+                .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : identityColumnWidth)
 
             ProfileBadgeShowcaseView(
                 badges: earnedBadges,
@@ -99,14 +101,17 @@ struct ProfileHeaderView: View {
                     .minimumScaleFactor(0.72)
                     .multilineTextAlignment(.center)
 
-                if effectiveState != .selfProfile, !username.isEmpty {
-                    ctaButton
-                        .frame(maxWidth: .infinity, alignment: .center)
-                } else if !username.isEmpty {
+                if !username.isEmpty {
                     Text("@\(username)")
-                        .font(.subheadline)
-                        .foregroundColor(.black)
+                        .font(.caption)
+                        .foregroundStyle(.black.opacity(0.72))
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if effectiveState != .selfProfile {
+                        ctaButton
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
                 }
 
                 if !homeCountryCodes.isEmpty {
@@ -117,25 +122,25 @@ struct ProfileHeaderView: View {
                             } label: {
                                 Text(flagEmoji(for: code))
                                     .font(.title3)
+                                    .frame(minWidth: 28, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(countryName(for: code))
                         }
 
                         if showsHomeFlagsOverflow {
                             Button {
                                 showHomeFlagsSheet = true
                             } label: {
-                                Image(systemName: "chevron.right.circle.fill")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.black.opacity(0.65))
-                            }
-                            .buttonStyle(.plain)
-
-                            if homeCountryCodes.count - visibleHomeCountryCodes.count > 0 {
                                 Text("+\(homeCountryCodes.count - visibleHomeCountryCodes.count)")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundColor(.black)
+                                    .foregroundStyle(.black.opacity(0.72))
+                                    .frame(minWidth: 28, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("profile.header.home_flags"))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -260,13 +265,13 @@ struct ProfileHeaderView: View {
                 }
 
                 Text(buttonLabel(for: effectiveState))
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .font(.caption.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
             .background(
                 Capsule()
                     .fill(backgroundColor(for: effectiveState))
@@ -340,10 +345,6 @@ struct ProfileHeaderView: View {
     }
 
     private func buttonLabel(for state: RelationshipState) -> String {
-        if !username.isEmpty {
-            return "@\(username)"
-        }
-
         switch state {
         case .none:
             return String(localized: "profile.header.add_friend")
@@ -501,9 +502,11 @@ private struct CountryCodesSheet: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.black)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.chromeIconButtonBackground(size: 44))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text("common.close"))
                 .padding(.leading, 16)
                 .padding(.top, 12)
             }

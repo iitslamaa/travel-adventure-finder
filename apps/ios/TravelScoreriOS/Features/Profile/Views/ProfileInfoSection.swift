@@ -25,7 +25,7 @@ struct ProfileInfoSection: View {
     @State private var expandedCountrySectionID: String? = nil
 
     var body: some View {
-        LazyVStack(spacing: 32) {
+        LazyVStack(spacing: 20) {
             travelSnapshotSection
             languagesSection
 
@@ -56,15 +56,19 @@ struct ProfileInfoSection: View {
 
     private var languagesSection: some View {
         card(imageScale: 1.18, imageAnchor: .trailing) {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
                 sectionHeader(String(localized: "profile.info.languages"))
 
                 if languages.isEmpty {
                     secondaryText(String(localized: "profile.settings.not_set"))
                 } else {
-                    VStack(spacing: 14) {
-                        ForEach(languages, id: \.self) { language in
+                    VStack(spacing: 0) {
+                        ForEach(Array(languages.enumerated()), id: \.offset) { index, language in
                             languageRow(language)
+                                .padding(.vertical, 8)
+                            if index < languages.count - 1 {
+                                Divider().opacity(0.3)
+                            }
                         }
                     }
                 }
@@ -76,45 +80,31 @@ struct ProfileInfoSection: View {
 
     private var combinedPreferencesSection: some View {
         card(imageScale: 1.18, imageAnchor: .trailing) {
-            VStack(spacing: 18) {
-
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("profile.settings.travel.mode")
-                            .font(.headline.weight(.semibold))
-                            .foregroundColor(.black)
-
-                        if let travelMode, !travelMode.isEmpty {
-                            Text(travelMode)
-                                .font(.headline)
-                                .foregroundColor(.black)
-                        } else {
-                            Text("profile.settings.not_set")
-                                .font(.headline)
-                                .foregroundColor(.black)
-                        }
-                    }
-
-                    Spacer()
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("profile.settings.travel.style")
-                            .font(.headline.weight(.semibold))
-                            .foregroundColor(.black)
-
-                        if let travelStyle, !travelStyle.isEmpty {
-                            Text(travelStyle)
-                                .font(.headline)
-                                .foregroundColor(.black)
-                        } else {
-                            Text("profile.settings.not_set")
-                                .font(.headline)
-                                .foregroundColor(.black)
-                        }
-                    }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 16) {
+                    preferenceColumn("profile.settings.travel.mode", value: travelMode)
+                    preferenceColumn("profile.settings.travel.style", value: travelStyle)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    preferenceColumn("profile.settings.travel.mode", value: travelMode)
+                    Divider().opacity(0.3)
+                    preferenceColumn("profile.settings.travel.style", value: travelStyle)
                 }
             }
         }
+    }
+
+    private func preferenceColumn(_ title: LocalizedStringKey, value: String?) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.black.opacity(0.72))
+            Text(value.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "profile.settings.not_set"))
+                .font(.headline)
+                .foregroundStyle(.black)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Countries
@@ -246,17 +236,19 @@ struct ProfileInfoSection: View {
     private func languageRow(_ text: String) -> some View {
         let components = text.split(separator: "—").map { $0.trimmingCharacters(in: .whitespaces) }
 
-        return HStack {
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(components.first ?? "")
-                .font(.headline.weight(.semibold))
+                .font(.body.weight(.medium))
                 .foregroundColor(.black)
+                .fixedSize(horizontal: false, vertical: true)
 
-            Spacer()
+            Spacer(minLength: 8)
 
             if components.count > 1 {
                 Text(components[1])
-                    .font(.headline)
-                    .foregroundColor(.black)
+                    .font(.subheadline)
+                    .foregroundStyle(.black.opacity(0.72))
+                    .multilineTextAlignment(.trailing)
             }
         }
     }

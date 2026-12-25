@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import UIKit
 
 struct ProfileSettingsView: View {
     private static let passportSelectionExcludedCodes: Set<String> = ["AQ", "BV", "HM"]
@@ -45,21 +46,23 @@ struct ProfileSettingsView: View {
 
     // Sheets / dialogs
 
-    private enum ActiveSheet: Identifiable {
+    private enum ActiveSheet: Identifiable, Hashable {
         case home
         case currentCountry
         case favoriteCountries
         case nextDestination
         case addLanguage
+        case editLanguage(UUID)
         case travelMode
         case travelStyle
         case defaultCurrency
         case passportNationalities
 
-        var id: Int { hashValue }
+        var id: Self { self }
     }
 
     @State private var activeSheet: ActiveSheet?
+    @State private var currencySearch = ""
 
     // Delete account state
     @State private var showDeleteConfirm = false
@@ -167,64 +170,215 @@ struct ProfileSettingsView: View {
     }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            settingsHeader
+            Group {
 
-            // Wait for profile to exist before rendering settings UI
-            if profileVM.profile == nil {
-                VStack {
-                    ProgressView()
-                        .padding(.top, 40)
-                    Text("profile.settings.loading_profile")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                // Wait for profile to exist before rendering settings UI
+                if profileVM.profile == nil {
+                    VStack {
+                        ProgressView()
+                            .padding(.top, 40)
+                        Text("profile.settings.loading_profile")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                else if SupabaseManager.shared.currentUserId != viewedUserId {
+                    Color.clear
+                        .onAppear {
+                            dismiss()
+                        }
+                }
+
+                else {
+                    settingsContent()
+                        .onAppear {
+                            if !hasLoadedProfile { seedProfileDraft() }
+                        }
+                        .pageRefresh(scope: viewedUserId.uuidString) {
+                            guard hasLoadedProfile, !hasChanges, activeSheet == nil,
+                                  !isSavingProfile, !isUploadingAvatar else { return }
+                            let before = draftRefreshSignature
+                            await profileVM.reloadProfile()
+                            // The user may have started typing while the network
+                            // request was running. Do not replace those inputs.
+                            guard before == draftRefreshSignature, activeSheet == nil,
+                                  !isSavingProfile, !isUploadingAvatar,
+                                  SupabaseManager.shared.currentUserId == viewedUserId else { return }
+                            seedProfileDraft()
+                        }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+        }
+        .background(Theme.pageBackground("travel4").ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
 
-            else if SupabaseManager.shared.currentUserId != viewedUserId {
-                Color.clear
-                    .onAppear {
-                        dismiss()
-                    }
-            }
+            case .home:
+                CountryMultiSelectView(
+                    title: String(localized: "profile.settings.sheet.home_countries_title"),
+                    subtitle: String(localized: "profile.settings.sheet.home_countries_subtitle"),
+                    selection: $homeCountries
+                )
 
-            else {
-                settingsContent()
-                    .onAppear {
-                        if !hasLoadedProfile { seedProfileDraft() }
+            case .currentCountry:
+                CountrySingleSelectView(
+                    title: String(localized: "profile.settings.sheet.select_current_country"),
+                    selection: $currentCountry
+                )
+
+            case .favoriteCountries:
+                CountryMultiSelectView(
+                    title: String(localized: "profile.settings.sheet.favorite_countries_title"),
+                    subtitle: String(localized: "profile.settings.sheet.favorite_countries_subtitle"),
+                    selection: Binding(
+                        get: { Set(favoriteCountries) },
+                        set: { favoriteCountries = Array($0) }
+                    )
+                )
+
+            case .nextDestination:
+                CountrySingleSelectView(
+                    title: String(localized: "profile.settings.sheet.select_next_destination"),
+                    selection: $nextDestination
+                )
+
+            case .addLanguage:
+                AddLanguageView(selectedLanguages: languages) { entry in
+                    if !languages.contains(where: { $0.name == entry.name }) {
+                        languages.append(entry)
                     }
-                    .pageRefresh(scope: viewedUserId.uuidString) {
-                        guard hasLoadedProfile, !hasChanges, activeSheet == nil,
-                              !isSavingProfile, !isUploadingAvatar else { return }
-                        let before = draftRefreshSignature
-                        await profileVM.reloadProfile()
-                        // The user may have started typing while the network
-                        // request was running. Do not replace those inputs.
-                        guard before == draftRefreshSignature, activeSheet == nil,
-                              !isSavingProfile, !isUploadingAvatar,
-                              SupabaseManager.shared.currentUserId == viewedUserId else { return }
-                        seedProfileDraft()
+                }
+
+            case .editLanguage(let id):
+                if let entry = languages.first(where: { $0.id == id }) {
+                    ProfileSelectionSheet(
+                        title: LanguageRepository.shared.localizedDisplayName(for: entry.canonicalCode),
+                        subtitle: String(localized: "profile.settings.languages.proficiency"),
+                        onCancel: { activeSheet = nil }
+                    ) {
+                        ForEach(LanguageProficiency.allCases) { proficiency in
+                            ProfileSelectionRow(title: proficiency.label, isSelected: entry.normalizedProficiency == proficiency) {
+                                if let index = languages.firstIndex(where: { $0.id == id }) {
+                                    languages[index].proficiency = proficiency.storageValue
+                                }
+                                activeSheet = nil
+                            }
+                        }
+                        Section {
+                            Button(role: .destructive) {
+                                languages.removeAll { $0.id == id }
+                                activeSheet = nil
+                            } label: {
+                                Label(String(localized: "common.delete"), systemImage: "trash")
+                                    .frame(minHeight: 40)
+                            }
+                            .tint(.red)
+                            .listRowBackground(Theme.controlPaper)
+                        }
                     }
+                    .presentationDetents([.medium, .large])
+                }
+
+            case .travelMode:
+                ProfileSelectionSheet(
+                    title: String(localized: "profile.settings.travel.mode"),
+                    onCancel: { activeSheet = nil }
+                ) {
+                    ForEach(TravelMode.allCases) { mode in
+                        ProfileSelectionRow(title: mode.label, isSelected: travelMode == mode) {
+                            travelMode = mode
+                            activeSheet = nil
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+
+            case .travelStyle:
+                ProfileSelectionSheet(
+                    title: String(localized: "profile.settings.travel.style"),
+                    onCancel: { activeSheet = nil }
+                ) {
+                    ForEach(TravelStyle.allCases) { style in
+                        ProfileSelectionRow(title: style.label, isSelected: travelStyle == style) {
+                            travelStyle = style
+                            activeSheet = nil
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+
+            case .defaultCurrency:
+                ProfileSelectionSheet(
+                    title: String(localized: "profile.settings.default_currency"),
+                    searchText: $currencySearch,
+                    onCancel: { activeSheet = nil }
+                ) {
+                    ForEach(filteredCurrencyCodes, id: \.self) { code in
+                        ProfileSelectionRow(
+                            title: "\(code) \(AppCurrencyCatalog.symbol(for: code))",
+                            subtitle: AppCurrencyCatalog.displayName(for: code),
+                            isSelected: defaultCurrencyCode == code
+                        ) {
+                            defaultCurrencyCode = code
+                            activeSheet = nil
+                        }
+                    }
+                }
+                .presentationDetents([.large])
+                .onAppear { currencySearch = "" }
+
+            case .passportNationalities:
+                CountryMultiSelectView(
+                    title: String(localized: "profile.settings.sheet.nationalities_title"),
+                    subtitle: String(localized: "profile.settings.sheet.nationalities_subtitle"),
+                    selection: $passportNationalities,
+                    excludedCodes: Self.passportSelectionExcludedCodes
+                )
+
             }
         }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+        .onChange(of: passportNationalities) { _, newValue in
+            if let visaPassportCountryCode,
+               !newValue.contains(visaPassportCountryCode) {
+                self.visaPassportCountryCode = newValue.sorted().first
+            } else if visaPassportCountryCode == nil {
+                self.visaPassportCountryCode = newValue.sorted().first
+            }
+        }
+    }
+
+    private var settingsHeader: some View {
+        HStack(spacing: 10) {
+            Group {
                 Button {
                     dismiss()
                 } label: {
                     ZStack {
-                        Theme.chromeIconButtonBackground(size: 40)
+                        Theme.chromeIconButtonBackground(size: 44)
                         Image(systemName: "chevron.left")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(.black)
                     }
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text("common.back"))
             }
 
-            ToolbarItem(placement: .confirmationAction) {
+            Text("profile.settings.title")
+                .font(.headline)
+                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+
+            Group {
                 Button {
                     saveErrorMessage = nil
                     Task {
@@ -287,140 +441,40 @@ struct ProfileSettingsView: View {
                                 .font(.subheadline.weight(.semibold))
                         }
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(hasChanges && isFormValid ? Color.white : Theme.ink.opacity(0.62))
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .frame(minHeight: 44)
                     .background(
                         Capsule()
-                            .fill(hasChanges && isFormValid ? Theme.accent : Color.gray.opacity(0.55))
+                            .fill(hasChanges && isFormValid ? Theme.accent : Color.white.opacity(0.68))
                     )
                 }
                 .buttonStyle(.plain)
                 .disabled(!hasChanges || !isFormValid || isSavingProfile)
-                .opacity(hasChanges && isFormValid ? 1 : 0.5)
             }
         }
-        .sheet(item: $activeSheet) { sheet in
-            switch sheet {
-
-            case .home:
-                CountryMultiSelectView(
-                    title: String(localized: "profile.settings.sheet.home_countries_title"),
-                    subtitle: String(localized: "profile.settings.sheet.home_countries_subtitle"),
-                    selection: $homeCountries
-                )
-
-            case .currentCountry:
-                CountrySingleSelectView(
-                    title: String(localized: "profile.settings.sheet.select_current_country"),
-                    selection: $currentCountry
-                )
-
-            case .favoriteCountries:
-                CountryMultiSelectView(
-                    title: String(localized: "profile.settings.sheet.favorite_countries_title"),
-                    subtitle: String(localized: "profile.settings.sheet.favorite_countries_subtitle"),
-                    selection: Binding(
-                        get: { Set(favoriteCountries) },
-                        set: { favoriteCountries = Array($0) }
-                    )
-                )
-
-            case .nextDestination:
-                CountrySingleSelectView(
-                    title: String(localized: "profile.settings.sheet.select_next_destination"),
-                    selection: $nextDestination
-                )
-
-            case .addLanguage:
-                AddLanguageView(selectedLanguages: languages) { entry in
-                    if !languages.contains(where: { $0.name == entry.name }) {
-                        languages.append(entry)
-                    }
-                }
-
-            case .travelMode:
-                NavigationStack {
-                    List {
-                        ForEach(TravelMode.allCases) { mode in
-                            Button(mode.label) {
-                                travelMode = mode
-                                activeSheet = nil
-                            }
-                        }
-                    }
-                    .navigationTitle(String(localized: "profile.settings.travel.mode"))
-                    .navigationBarTitleDisplayMode(.inline)
-                }
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
-
-            case .travelStyle:
-                NavigationStack {
-                    List {
-                        ForEach(TravelStyle.allCases) { style in
-                            Button(style.label) {
-                                travelStyle = style
-                                activeSheet = nil
-                            }
-                        }
-                    }
-                    .navigationTitle(String(localized: "profile.settings.travel.style"))
-                    .navigationBarTitleDisplayMode(.inline)
-                }
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
-
-            case .defaultCurrency:
-                NavigationStack {
-                    List {
-                        ForEach(AppCurrencyCatalog.supportedCodes, id: \.self) { code in
-                            Button {
-                                defaultCurrencyCode = code
-                                activeSheet = nil
-                            } label: {
-                                HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text("\(AppCurrencyCatalog.displayName(for: code)) (\(code))")
-                                            .foregroundStyle(.primary)
-                                        Text(AppCurrencyCatalog.symbol(for: code))
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
-                                    }
-
-                                    Spacer()
-
-                                    if defaultCurrencyCode == code {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(.green)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .navigationTitle(String(localized: "profile.settings.default_currency"))
-                    .navigationBarTitleDisplayMode(.inline)
-                }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-
-            case .passportNationalities:
-                CountryMultiSelectView(
-                    title: String(localized: "profile.settings.sheet.nationalities_title"),
-                    subtitle: String(localized: "profile.settings.sheet.nationalities_subtitle"),
-                    selection: $passportNationalities,
-                    excludedCodes: Self.passportSelectionExcludedCodes
-                )
-
-            }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background {
+            Theme.controlPaper
+                .ignoresSafeArea(edges: .top)
         }
-        .onChange(of: passportNationalities) { _, newValue in
-            if let visaPassportCountryCode,
-               !newValue.contains(visaPassportCountryCode) {
-                self.visaPassportCountryCode = newValue.sorted().first
-            } else if visaPassportCountryCode == nil {
-                self.visaPassportCountryCode = newValue.sorted().first
-            }
+        .overlay(alignment: .bottom) {
+            Divider().opacity(0.3)
+        }
+    }
+
+    private var filteredCurrencyCodes: [String] {
+        let query = currencySearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let codes = AppCurrencyCatalog.supportedCodes.filter { code in
+            query.isEmpty || code.localizedCaseInsensitiveContains(query)
+                || AppCurrencyCatalog.displayName(for: code).localizedCaseInsensitiveContains(query)
+                || AppCurrencyCatalog.symbol(for: code).contains(query)
+        }
+        return codes.sorted { lhs, rhs in
+            if lhs == defaultCurrencyCode { return rhs != lhs }
+            if rhs == defaultCurrencyCode { return false }
+            return lhs < rhs
         }
     }
 
@@ -462,7 +516,7 @@ struct ProfileSettingsView: View {
             ),
             showDefaultCurrencyPicker: Binding(
                 get: { false },
-                set: { if $0 { activeSheet = .defaultCurrency } }
+                set: { if $0 { currencySearch = ""; activeSheet = .defaultCurrency } }
             ),
             showPassportNationalitiesPicker: Binding(
                 get: { false },
@@ -476,6 +530,7 @@ struct ProfileSettingsView: View {
                 get: { false },
                 set: { if $0 { activeSheet = .addLanguage } }
             ),
+            onEditLanguage: { activeSheet = .editLanguage($0) },
             selectedUIImage: $selectedUIImage,
             selectedPhotoItem: $selectedPhotoItem,
             isUploadingAvatar: isUploadingAvatar,
@@ -596,6 +651,7 @@ struct SettingsScrollContent: View {
     @Binding var showPassportNationalitiesPicker: Bool
     @Binding var showNextDestinationPicker: Bool
     @Binding var showAddLanguage: Bool
+    let onEditLanguage: (UUID) -> Void
 
     @Binding var selectedUIImage: UIImage?
     @Binding var selectedPhotoItem: PhotosPickerItem?
@@ -608,12 +664,9 @@ struct SettingsScrollContent: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                Theme.titleBanner(String(localized: "profile.settings.title"))
-
+            VStack(spacing: 16) {
                 SectionCard {
-                    HStack(alignment: .center, spacing: 20) {
-
+                    VStack(spacing: 12) {
                         ProfileSettingsAvatarSection(
                             selectedUIImage: $selectedUIImage,
                             profileVM: profileVM,
@@ -622,71 +675,27 @@ struct SettingsScrollContent: View {
                             shouldRemoveAvatar: shouldRemoveAvatar,
                             onRemoveAvatar: onRemoveAvatar
                         )
-                        .frame(width: 96)
+                        .frame(maxWidth: .infinity)
 
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            identityField("profile.settings.first_name", text: $firstName, contentType: .givenName)
+                            identityField("profile.settings.last_name", text: $lastName, contentType: .familyName)
 
-                            TextField(
-                                "",
-                                text: $firstName,
-                                prompt:
-                                    (Text("profile.settings.first_name")
-                                        .foregroundStyle(.secondary)
-                                     +
-                                     Text(" *")
-                                        .foregroundStyle(.red))
-                            )
-                            .font(.system(size: 16))
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                            .background(Color.white)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.black.opacity(0.06), lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                            TextField(
-                                "",
-                                text: $lastName,
-                                prompt: Text("profile.settings.last_name")
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("profile.settings.username")
+                                    .font(.subheadline.weight(.medium))
                                     .foregroundStyle(.secondary)
-                            )
-                            .font(.system(size: 16))
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                            .background(Color.white)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.black.opacity(0.06), lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                            HStack(spacing: 6) {
-                                Text("@")
-                                    .foregroundStyle(.secondary)
-
-                                TextField(
-                                    "",
-                                    text: $username,
-                                    prompt:
-                                        (Text("profile.settings.username")
-                                            .foregroundStyle(.secondary)
-                                         +
-                                         Text(" *")
-                                            .foregroundStyle(.red))
-                                )
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled(true)
+                                HStack(spacing: 6) {
+                                    Text("@").foregroundStyle(.secondary)
+                                    TextField("profile.settings.username", text: $username)
+                                        .textContentType(.username)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled(true)
+                                }
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 46)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 12))
                             }
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 12)
-                            .background(Color.white)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.black.opacity(0.06), lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                             if let usernameError {
                                 Text(usernameError)
@@ -694,16 +703,12 @@ struct SettingsScrollContent: View {
                                     .foregroundStyle(.red)
                             }
                         }
-
-                        Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
                 }
 
                 ProfileSettingsBackgroundSection(
                     homeCountries: homeCountries,
-                    currentCountry: currentCountry ?? "",
+                    currentCountry: currentCountry,
                     favoriteCountries: favoriteCountries,
                     nextDestination: nextDestination,
                     showHomePicker: $showHomePicker,
@@ -714,7 +719,8 @@ struct SettingsScrollContent: View {
 
                 ProfileSettingsLanguagesSection(
                     languages: $languages,
-                    showAddLanguage: $showAddLanguage
+                    showAddLanguage: $showAddLanguage,
+                    onEditLanguage: onEditLanguage
                 )
 
                 ProfileSettingsPassportSection(
@@ -746,7 +752,8 @@ struct SettingsScrollContent: View {
                                 Spacer()
                             }
                             .foregroundStyle(.black)
-                            .padding(.vertical, 8)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                         .disabled(isLoggingOut)
 
@@ -762,7 +769,8 @@ struct SettingsScrollContent: View {
                                 Spacer()
                             }
                             .foregroundStyle(.red)
-                            .padding(.vertical, 8)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                         .disabled(isDeletingAccount)
                         .confirmationDialog(
@@ -789,12 +797,27 @@ struct SettingsScrollContent: View {
                     .padding(.vertical, 12)
                 }
 
-                Spacer(minLength: 40)
             }
             .foregroundStyle(.primary)
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .padding(.bottom, 32)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func identityField(_ label: LocalizedStringKey, text: Binding<String>, contentType: UITextContentType) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            TextField(label, text: text)
+                .textContentType(contentType)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 46)
+                .background(.white, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 }
@@ -825,7 +848,7 @@ private struct ProfileSettingsPassportSection: View {
                                     Image(systemName: "plus")
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(.primary)
-                                        .frame(width: 28, height: 28)
+                                        .frame(width: 44, height: 44)
                                         .background(Color.black.opacity(0.05))
                                         .clipShape(Circle())
                                 }
@@ -850,7 +873,7 @@ private struct ProfileSettingsPassportSection: View {
                                                 .font(.system(size: 13, weight: .medium))
                                                 .foregroundStyle(.black.opacity(0.82))
                                                 .padding(.horizontal, 12)
-                                                .padding(.vertical, 8)
+                                                .frame(minHeight: 44)
                                                 .background(Color.black.opacity(0.05))
                                                 .clipShape(Capsule())
                                         }

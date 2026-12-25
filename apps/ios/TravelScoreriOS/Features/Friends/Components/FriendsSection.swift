@@ -19,8 +19,9 @@ struct FriendsSection: View {
     @State private var showUnfriendConfirmation = false
 
     var body: some View {
-        drawerView
-            .presentationDetents([.height(drawerHeight)])
+        ScrollView { drawerView }
+            .presentationDetents([.height(drawerHeight), .large])
+            .presentationDragIndicator(.visible)
             .presentationBackground(.clear)
             .presentationCornerRadius(30)
     }
@@ -88,7 +89,7 @@ struct FriendsSection: View {
                 }
             }
         }
-        .padding()
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .top)
         .foregroundStyle(.black)
         .background(
@@ -115,7 +116,7 @@ struct FriendsSection: View {
     private var drawerHeight: CGFloat {
         switch relationshipState {
         case .friends, .requestSent:
-            return 280
+            return 300
         default:
             return 190
         }
