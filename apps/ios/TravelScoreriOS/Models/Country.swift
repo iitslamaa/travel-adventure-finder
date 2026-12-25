@@ -34,15 +34,15 @@ struct Country: Identifiable, Hashable {
     let seasonalityNotes: String?
 
     // Visa
-    let visaEaseScore: Int?
-    let visaType: String?
-    let visaAllowedDays: Int?
-    let visaFeeUsd: Double?
-    let visaNotes: String?
-    let visaSourceUrl: URL?
-    let visaPassportCode: String?
-    let visaPassportLabel: String?
-    let visaRecommendedPassportLabel: String?
+    private(set) var visaEaseScore: Int?
+    private(set) var visaType: String?
+    private(set) var visaAllowedDays: Int?
+    private(set) var visaFeeUsd: Double?
+    private(set) var visaNotes: String?
+    private(set) var visaSourceUrl: URL?
+    private(set) var visaPassportCode: String?
+    private(set) var visaPassportLabel: String?
+    private(set) var visaRecommendedPassportLabel: String?
 
     // Daily spend
     let dailySpendTotalUsd: Double?
@@ -56,7 +56,7 @@ struct Country: Identifiable, Hashable {
     let affordabilityScore: Int?
     let affordabilityBand: String?
     let affordabilityExplanation: String?
-    let languageCompatibilityScore: Int?
+    private(set) var languageCompatibilityScore: Int?
 
 
     var affordabilityHeadline: String? {
@@ -2225,6 +2225,40 @@ extension Country {
         return updated
     }
 
+    func applyingLanguageScore(_ score: Int?) -> Country {
+        var updated = self
+        updated.languageCompatibilityScore = score
+        return updated
+    }
+
+    func applyingVisa(from source: Country) -> Country {
+        applyingVisa(
+            visaEaseScore: source.visaEaseScore,
+            visaType: source.visaType,
+            visaAllowedDays: source.visaAllowedDays,
+            visaFeeUsd: source.visaFeeUsd,
+            visaNotes: source.visaNotes,
+            visaSourceUrl: source.visaSourceUrl,
+            visaPassportCode: source.visaPassportCode,
+            visaPassportLabel: source.visaPassportLabel,
+            visaRecommendedPassportLabel: source.visaRecommendedPassportLabel
+        )
+    }
+
+    func removingVisa() -> Country {
+        applyingVisa(
+            visaEaseScore: nil,
+            visaType: nil,
+            visaAllowedDays: nil,
+            visaFeeUsd: nil,
+            visaNotes: nil,
+            visaSourceUrl: nil,
+            visaPassportCode: nil,
+            visaPassportLabel: nil,
+            visaRecommendedPassportLabel: nil
+        )
+    }
+
     func applyingVisa(
         visaEaseScore: Int?,
         visaType: String?,
@@ -2236,44 +2270,17 @@ extension Country {
         visaPassportLabel: String?,
         visaRecommendedPassportLabel: String?
     ) -> Country {
-        Country(
-            iso2: iso2,
-            name: name,
-            score: score,
-            region: region,
-            subregion: subregion,
-            advisoryScore: advisoryScore,
-            advisorySummary: advisorySummary,
-            advisoryUpdatedAt: advisoryUpdatedAt,
-            advisoryUrl: advisoryUrl,
-            seasonalityScore: seasonalityScore,
-            seasonalityLabel: seasonalityLabel,
-            seasonalityBestMonths: seasonalityBestMonths,
-            seasonalityShoulderMonths: seasonalityShoulderMonths,
-            seasonalityGoodMonths: seasonalityGoodMonths,
-            seasonalityAvoidMonths: seasonalityAvoidMonths,
-            seasonalityNotes: seasonalityNotes,
-            visaEaseScore: visaEaseScore ?? self.visaEaseScore,
-            visaType: visaType ?? self.visaType,
-            visaAllowedDays: visaAllowedDays ?? self.visaAllowedDays,
-            visaFeeUsd: visaFeeUsd ?? self.visaFeeUsd,
-            visaNotes: visaNotes ?? self.visaNotes,
-            visaSourceUrl: visaSourceUrl ?? self.visaSourceUrl,
-            visaPassportCode: visaPassportCode ?? self.visaPassportCode,
-            visaPassportLabel: visaPassportLabel ?? self.visaPassportLabel,
-            visaRecommendedPassportLabel: visaRecommendedPassportLabel ?? self.visaRecommendedPassportLabel,
-            dailySpendTotalUsd: dailySpendTotalUsd,
-            dailySpendHotelUsd: dailySpendHotelUsd,
-            dailySpendHostelUsd: dailySpendHostelUsd,
-            dailySpendFoodUsd: dailySpendFoodUsd,
-            dailySpendActivitiesUsd: dailySpendActivitiesUsd,
-            affordabilityCategory: affordabilityCategory,
-            affordabilityScore: affordabilityScore,
-            affordabilityBand: affordabilityBand,
-            affordabilityExplanation: affordabilityExplanation,
-            languageCompatibilityScore: languageCompatibilityScore,
-            isBootstrapPreview: isBootstrapPreview
-        )
+        var updated = self
+        updated.visaEaseScore = visaEaseScore
+        updated.visaType = visaType
+        updated.visaAllowedDays = visaAllowedDays
+        updated.visaFeeUsd = visaFeeUsd
+        updated.visaNotes = visaNotes
+        updated.visaSourceUrl = visaSourceUrl
+        updated.visaPassportCode = visaPassportCode
+        updated.visaPassportLabel = visaPassportLabel
+        updated.visaRecommendedPassportLabel = visaRecommendedPassportLabel
+        return updated
     }
 }
 

@@ -94,7 +94,11 @@ struct CountryDetailView: View {
     }
 
     private var displayedCountry: Country {
-        country.applyingOverallScore(using: weightsStore.weights, selectedMonth: weightsStore.selectedMonth)
+        let personalized = weightsStore.scoredCountry(country)
+        guard let profile = profileVM.profile, profile.id == sessionManager.userId,
+              let evidence = countryLanguageProfile, evidence.countryISO2.uppercased() == country.id else { return personalized }
+        return personalized.applyingLanguageScore(CountryLanguageScoreCatalog.score(profile.languages, coverage: evidence.languages))
+            .applyingOverallScore(using: weightsStore.weights, selectedMonth: weightsStore.selectedMonth)
     }
 
     private var shouldShowLanguageCompatibilityLoading: Bool {
@@ -1458,7 +1462,7 @@ private struct CountryLanguageProfile: Decodable {
     }
 }
 
-private struct CountryLanguageCoverage: Decodable, Hashable {
+struct CountryLanguageCoverage: Decodable, Hashable {
     let code: String
     let type: String
     let coverage: Double
@@ -1665,7 +1669,7 @@ private enum CountryLanguageCompatibilityScorer {
         let exactMatches = countryProfile.languages.compactMap { countryLanguage -> ExactLanguageMatch? in
             let normalizedCodes = LanguageRepository.shared.compatibilityLanguageCodes(for: countryLanguage.code)
 
-            guard let userLanguage = normalizedUserLanguages.first(where: { !$0.codes.isDisjoint(with: normalizedCodes) }) else {
+            guard let userLanguage = normalizedUserLanguages.filter({ !$0.codes.isDisjoint(with: normalizedCodes) }).max(by: { $0.proficiency.normalizedScore < $1.proficiency.normalizedScore }) else {
                 return nil
             }
 

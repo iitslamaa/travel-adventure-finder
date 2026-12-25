@@ -5559,13 +5559,14 @@ private struct TripPlannerDetailView: View {
     }
 
     private var displayedCountries: [Country] {
-        resolvedCountries.isEmpty ? trip.countryIds.enumerated().map { index, id in
+        let base = resolvedCountries.isEmpty ? trip.countryIds.enumerated().map { index, id in
             Country(
                 iso2: id,
                 name: CountrySelectionFormatter.localizedName(for: id),
                 score: nil
             )
         } : resolvedCountries
+        return base.map { $0.applyingLanguageScore(groupLanguageScoresByCountry[$0.id]) }
     }
 
     private var isDisplayedGroupTrip: Bool {
@@ -5961,7 +5962,6 @@ private struct TripPlannerDetailView: View {
             await loadTravelerProfiles()
             await loadCountryStats()
             await loadGroupLanguageScores()
-            loadPassportPreferencesInBackground()
         }
         .onReceive(tripStore.$trips) { adoptLatestTrip(from: $0) }
         .navigationDestination(isPresented: $isShowingChecklistEditor) {
@@ -6006,191 +6006,29 @@ private struct TripPlannerDetailView: View {
         isLoadingFriendProfiles = shouldShowBlockingLoader
         defer { isLoadingFriendProfiles = false }
 
+        let viewer = sessionManager.userId
+        let tripID = trip.id
+        let ids = Set(trip.friends.map(\.id) + [viewer, trip.ownerId].compactMap { $0 })
         if currentUserSnapshot == nil {
             currentUserSnapshot = Self.seededCurrentUserSnapshot(profileService: profileService)
         }
-
-        var refreshed: [TripPlannerFriendSnapshot] = []
-        var profilesByID: [UUID: Profile] = [:]
-        var passportPreferencesByUserID: [UUID: PassportPreferences] = [:]
-
-        if let currentUserId = sessionManager.userId {
-            if let cached = profileService.memoryCachedProfile(userId: currentUserId) {
-                profilesByID[currentUserId] = cached
-                currentUserSnapshot = friendSnapshot(from: cached)
-            } else {
-                if let avatarSnapshot = profileService.cachedAvatarSnapshotIfAvailable(userId: currentUserId) {
-                    currentUserSnapshot = friendSnapshot(from: avatarSnapshot)
-                }
-                refreshTravelerProfileInBackground(userId: currentUserId, role: .currentUser)
-            }
-
-            if let cachedPreferences = profileService.memoryCachedPassportPreferences(userId: currentUserId) {
-                currentPassportPreferences = cachedPreferences
-                passportPreferencesByUserID[currentUserId] = cachedPreferences
-            } else if let cachedPreferences = profileService.cachedPassportPreferences(userId: currentUserId) {
-                currentPassportPreferences = cachedPreferences
-                passportPreferencesByUserID[currentUserId] = cachedPreferences
-            } else if currentPassportPreferences != .empty {
-                passportPreferencesByUserID[currentUserId] = currentPassportPreferences
-            } else {
-                TripPlannerDebugLog.message(
-                    "Trip detail passport deferred user=\(TripPlannerDebugLog.userLabel(currentUserId)) role=currentUser"
-                )
-            }
+        let result = await TripPlannerTravelerScoreContext.fetch(ids: ids)
+        guard !Task.isCancelled, trip.id == tripID, sessionManager.userId == viewer,
+              ids == Set(trip.friends.map(\.id) + [viewer, trip.ownerId].compactMap { $0 }) else { return }
+        travelerProfiles = result.profiles
+        travelerPassportPreferences = result.passports
+        if let viewer {
+            if let person = result.profiles[viewer] { currentUserSnapshot = friendSnapshot(from: person) }
+            currentPassportPreferences = result.passports[viewer] ?? .empty
         }
-
-        if let ownerId = trip.ownerId, ownerId != sessionManager.userId {
-            if let cachedOwner = profileService.memoryCachedProfile(userId: ownerId) {
-                profilesByID[ownerId] = cachedOwner
-                ownerSnapshot = friendSnapshot(from: cachedOwner)
-            } else {
-                if let avatarSnapshot = profileService.cachedAvatarSnapshotIfAvailable(userId: ownerId) {
-                    ownerSnapshot = friendSnapshot(from: avatarSnapshot)
-                }
-                refreshTravelerProfileInBackground(userId: ownerId, role: .owner)
-            }
-        } else {
-            ownerSnapshot = nil
+        if let owner = trip.ownerId, owner != viewer {
+            if let person = result.profiles[owner] { ownerSnapshot = friendSnapshot(from: person) }
+        } else { ownerSnapshot = nil }
+        resolvedFriends = trip.friends.map { snapshot in
+            result.profiles[snapshot.id].map { friendSnapshot(from: $0) } ?? snapshot
         }
-
-        for snapshot in trip.friends {
-            if let cached = profileService.memoryCachedProfile(userId: snapshot.id) {
-                profilesByID[snapshot.id] = cached
-                refreshed.append(friendSnapshot(from: cached))
-            } else {
-                if let avatarSnapshot = profileService.cachedAvatarSnapshotIfAvailable(userId: snapshot.id) {
-                    refreshed.append(friendSnapshot(from: avatarSnapshot))
-                } else {
-                    refreshed.append(snapshot)
-                }
-                refreshTravelerProfileInBackground(userId: snapshot.id, role: .friend)
-            }
-
-            if let cachedPreferences = profileService.memoryCachedPassportPreferences(userId: snapshot.id) {
-                passportPreferencesByUserID[snapshot.id] = cachedPreferences
-            } else if let cachedPreferences = profileService.cachedPassportPreferences(userId: snapshot.id) {
-                passportPreferencesByUserID[snapshot.id] = cachedPreferences
-            } else {
-                TripPlannerDebugLog.message(
-                    "Trip detail passport deferred user=\(TripPlannerDebugLog.userLabel(snapshot.id)) role=friend"
-                )
-            }
-        }
-
-        travelerProfiles = profilesByID
-        travelerPassportPreferences = passportPreferencesByUserID
-
-        if !refreshed.isEmpty {
-            resolvedFriends = refreshed
-        }
-
         if let ownerSnapshot, ownerSnapshot != trip.effectiveOwnerSnapshot {
             trip = trip.withOwnerSnapshot(ownerSnapshot)
-        }
-    }
-
-    @MainActor
-    private func loadPassportPreferencesInBackground() {
-        let travelerIDs = displayedTravelers.map(\.id)
-        let missingIDs = travelerIDs.filter { travelerId in
-            if travelerId == sessionManager.userId, currentPassportPreferences != .empty {
-                return false
-            }
-
-            return travelerPassportPreferences[travelerId] == nil
-        }
-
-        guard !missingIDs.isEmpty else { return }
-
-        Task {
-            let startedAt = Date().timeIntervalSinceReferenceDate
-            TripPlannerDebugLog.message(
-                "Trip detail passport background.start travelers=\(missingIDs.count)"
-            )
-            var fetchedPreferences: [UUID: PassportPreferences] = [:]
-
-            await withTaskGroup(of: (UUID, PassportPreferences?).self) { group in
-                for travelerId in missingIDs {
-                    group.addTask {
-                        let preferences = try? await profileService.fetchPassportPreferences(userId: travelerId)
-                        return (travelerId, preferences)
-                    }
-                }
-
-                for await (travelerId, preferences) in group {
-                    if let preferences {
-                        fetchedPreferences[travelerId] = preferences
-                    }
-                }
-            }
-
-            guard !fetchedPreferences.isEmpty else {
-                TripPlannerDebugLog.message(
-                    "Trip detail passport background.empty duration=\(TripPlannerDebugLog.durationText(since: startedAt))"
-                )
-                return
-            }
-
-            await MainActor.run {
-                for (travelerId, preferences) in fetchedPreferences {
-                    if travelerId == sessionManager.userId {
-                        currentPassportPreferences = preferences
-                    }
-                    travelerPassportPreferences[travelerId] = preferences
-                }
-            }
-
-            await loadCountryStats()
-            TripPlannerDebugLog.message(
-                "Trip detail passport background.success travelers=\(fetchedPreferences.count) duration=\(TripPlannerDebugLog.durationText(since: startedAt))"
-            )
-        }
-    }
-
-    private enum TravelerProfileRole {
-        case currentUser
-        case owner
-        case friend
-    }
-
-    @MainActor
-    private func refreshTravelerProfileInBackground(userId: UUID, role: TravelerProfileRole) {
-        Task {
-            let startedAt = Date().timeIntervalSinceReferenceDate
-            TripPlannerDebugLog.message(
-                "Trip detail traveler identity background.start user=\(TripPlannerDebugLog.userLabel(userId)) role=\(role)"
-            )
-            do {
-                let snapshotRow = try await profileService.fetchAvatarSnapshot(userId: userId, useCache: true)
-                await MainActor.run {
-                    let snapshot = friendSnapshot(from: snapshotRow)
-
-                    switch role {
-                    case .currentUser:
-                        currentUserSnapshot = snapshot
-                    case .owner:
-                        ownerSnapshot = snapshot
-                        if ownerSnapshot != trip.effectiveOwnerSnapshot {
-                            trip = trip.withOwnerSnapshot(snapshot)
-                        }
-                    case .friend:
-                        if let index = resolvedFriends.firstIndex(where: { $0.id == userId }) {
-                            resolvedFriends[index] = snapshot
-                        } else if trip.friends.contains(where: { $0.id == userId }) {
-                            resolvedFriends.append(snapshot)
-                        }
-                    }
-
-                    TripPlannerDebugLog.message(
-                        "Trip detail traveler identity background.success user=\(TripPlannerDebugLog.userLabel(userId)) role=\(role) duration=\(TripPlannerDebugLog.durationText(since: startedAt)) avatar=\(snapshot.avatarURL == nil ? "nil" : "app")"
-                    )
-                }
-            } catch {
-                TripPlannerDebugLog.message(
-                    "Trip detail traveler identity background.failed user=\(TripPlannerDebugLog.userLabel(userId)) role=\(role) duration=\(TripPlannerDebugLog.durationText(since: startedAt)) error=\(SocialFeedDebug.describe(error))"
-                )
-            }
         }
     }
 
@@ -6257,7 +6095,7 @@ private struct TripPlannerDetailView: View {
         var needs: [TripPlannerTravelerVisaNeed] = []
 
         for traveler in travelers {
-            let preferences = travelerPassportPreferences[traveler.id] ?? .empty
+            guard let preferences = travelerPassportPreferences[traveler.id], preferences.effectivePassportCountryCode != nil else { continue }
             let travelerCountries = await visaStore.hydrate(
                 countries: selected,
                 passportCountryCodes: preferences.nationalityCountryCodes,
@@ -6327,38 +6165,13 @@ private struct TripPlannerDetailView: View {
 
     @MainActor
     private func loadGroupLanguageScores() async {
-        let countries = displayedCountries
-        guard !countries.isEmpty else {
-            groupLanguageScoresByCountry = [:]
-            return
+        let ids = displayedCountries.map(\.id)
+        let languages = travelerProfiles.values.flatMap(\.languages)
+        let scores = await TripPlannerTravelerScoreContext.scores(ids: ids, languages: languages, group: isDisplayedGroupTrip)
+        if let scores, !Task.isCancelled, displayedCountries.map(\.id) == ids {
+            groupLanguageScoresByCountry = scores
         }
 
-        let allTravelerLanguages = travelerProfiles.values.flatMap(\.languages)
-        guard !allTravelerLanguages.isEmpty else {
-            groupLanguageScoresByCountry = [:]
-            return
-        }
-
-        var scores: [String: Int] = [:]
-
-        for country in countries {
-            do {
-                guard let languageProfile = try await TripPlannerCountryLanguageProfileStore.shared.profile(for: country.iso2) else {
-                    continue
-                }
-
-                if let score = TripPlannerGroupLanguageCompatibilityScorer.score(
-                    travelerLanguages: allTravelerLanguages,
-                    countryProfile: languageProfile
-                ) {
-                    scores[country.id] = score
-                }
-            } catch {
-                continue
-            }
-        }
-
-        groupLanguageScoresByCountry = scores
     }
 }
 
@@ -13793,6 +13606,7 @@ private struct TripPlannerTripScoreBreakdownView: View {
     let passportPreferences: PassportPreferences
     let countries: [Country]
     @State private var freshCountries: [Country]?
+    @State private var freshLanguageScores: [String: Int]?
     private var liveTrip: TripPlannerTrip? { tripStore.trips.first { $0.id == tripID } }
     let startDate: Date?
     let endDate: Date?
@@ -13834,7 +13648,7 @@ private struct TripPlannerTripScoreBreakdownView: View {
                                 travelerCount: travelerCount,
                                 currencyCode: currencyCode,
                                 passportLabel: passportLabel,
-                                groupLanguageScoresByCountry: groupLanguageScoresByCountry,
+                                groupLanguageScoresByCountry: freshLanguageScores ?? groupLanguageScoresByCountry,
                                 groupVisaNeeds: groupVisaNeeds
                         )
                     }
@@ -13848,16 +13662,22 @@ private struct TripPlannerTripScoreBreakdownView: View {
         }
         .pageRefresh(scope: tripID.uuidString) {
             await tripStore.refresh()
+            let viewer = SupabaseManager.shared.currentUserId
+            let ids = liveTrip?.countryIds ?? countries.map(\.id)
+            let members = Set((liveTrip?.friends.map(\.id) ?? []) + [viewer, liveTrip?.ownerId].compactMap { $0 })
+            let context = await TripPlannerTravelerScoreContext.fetch(ids: members)
+            let scores = await TripPlannerTravelerScoreContext.scores(ids: ids, languages: context.profiles.values.flatMap(\.languages), group: members.count > 1)
+            guard !Task.isCancelled, SupabaseManager.shared.currentUserId == viewer else { return }
+            if let scores, liveTrip != nil { freshLanguageScores = scores }
             if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0) {
-                let ids = liveTrip?.countryIds ?? countries.map(\.id)
-                // Preserve passport-specific visa context already resolved in the detail.
                 let selected = ids.compactMap { id in
                     fresh.first(where: { $0.id == id }) ?? countries.first(where: { $0.id == id })
                 }
+                let preferences = viewer.flatMap { context.passports[$0] } ?? passportPreferences
                 freshCountries = await VisaRequirementsStore.shared.hydrate(
                     countries: selected,
-                    passportCountryCodes: passportPreferences.nationalityCountryCodes,
-                    fallbackPassportCountryCode: passportPreferences.effectivePassportCountryCode
+                    passportCountryCodes: preferences.nationalityCountryCodes,
+                    fallbackPassportCountryCode: preferences.effectivePassportCountryCode
                 )
             }
         }
@@ -13894,7 +13714,7 @@ private struct TripPlannerStatsSection: View {
 
     private var scoredCountries: [Country] {
         countries.map {
-            $0.applyingOverallScore(using: effectiveWeights, selectedMonth: selectedMonth)
+            $0.applyingLanguageScore(groupLanguageScoresByCountry[$0.id]).applyingOverallScore(using: effectiveWeights, selectedMonth: selectedMonth)
         }
     }
 
@@ -14794,78 +14614,36 @@ private struct TripPlannerEstimatedCostBreakdownCard: View {
 
 }
 
-private struct TripPlannerCountryLanguageProfile: Decodable {
-    let countryISO2: String
-    let languages: [TripPlannerCountryLanguageCoverage]
-
-    enum CodingKeys: String, CodingKey {
-        case countryISO2 = "country_iso2"
-        case languages
-    }
-}
-
-private struct TripPlannerCountryLanguageCoverage: Decodable, Hashable {
-    let code: String
-    let type: String
-    let coverage: Double
-}
-
-private actor TripPlannerCountryLanguageProfileStore {
-    static let shared = TripPlannerCountryLanguageProfileStore()
-
-    private var cache: [String: TripPlannerCountryLanguageProfile] = [:]
-    private var missingISO2: Set<String> = []
-
-    func profile(for iso2: String) async throws -> TripPlannerCountryLanguageProfile? {
-        let normalizedISO2 = iso2.uppercased()
-
-        if let cached = cache[normalizedISO2] {
-            return cached
-        }
-
-        if missingISO2.contains(normalizedISO2) {
-            return nil
-        }
-
-        let response: PostgrestResponse<[TripPlannerCountryLanguageProfile]> = try await SupabaseManager.shared.client
-            .from("country_language_profiles")
-            .select("country_iso2,languages")
-            .eq("country_iso2", value: normalizedISO2)
-            .limit(1)
-            .execute()
-
-        guard let profile = response.value.first else {
-            missingISO2.insert(normalizedISO2)
-            return nil
-        }
-
-        cache[normalizedISO2] = profile
-        return profile
-    }
-}
-
-private enum TripPlannerGroupLanguageCompatibilityScorer {
-    static func score(
-        travelerLanguages: [Profile.LanguageJSON],
-        countryProfile: TripPlannerCountryLanguageProfile
-    ) -> Int? {
-        guard !countryProfile.languages.isEmpty else { return 0 }
-
-        let spokenCodes = Set(
-            travelerLanguages.flatMap { language in
-                Array(LanguageRepository.shared.compatibilityLanguageCodes(for: language.code))
+@MainActor
+private enum TripPlannerTravelerScoreContext {
+    static func fetch(ids: Set<UUID>) async -> (profiles: [UUID: Profile], passports: [UUID: PassportPreferences]) {
+        let service = ProfileService(supabase: SupabaseManager.shared)
+        var profiles: [UUID: Profile] = [:]
+        var passports: [UUID: PassportPreferences] = [:]
+        await withTaskGroup(of: (UUID, Profile?, PassportPreferences?).self) { group in
+            for id in ids {
+                group.addTask { @MainActor in
+                    async let profile = try? service.fetchMyProfile(userId: id, useCache: false)
+                    async let passport = try? service.fetchPassportPreferences(userId: id)
+                    let (person, preferences) = await (profile, passport)
+                    return (id, person ?? service.cachedProfile(userId: id), preferences ?? service.cachedPassportPreferences(userId: id))
+                }
             }
-        )
-
-        guard !spokenCodes.isEmpty else { return nil }
-
-        let countryCodes = Set(
-            countryProfile.languages.flatMap { coverage in
-                Array(LanguageRepository.shared.compatibilityLanguageCodes(for: coverage.code))
+            for await (id, profile, passport) in group {
+                profiles[id] = profile
+                passports[id] = passport
             }
-        )
+        }
+        return (profiles, passports)
+    }
 
-        return spokenCodes.isDisjoint(with: countryCodes) ? 0 : 100
+    static func scores(ids: [String], languages: [Profile.LanguageJSON], group: Bool) async -> [String: Int]? {
+        guard !languages.isEmpty else { return [:] }
+        guard let catalog = await CountryLanguageScoreCatalog.shared.load() else { return nil }
+        return Dictionary(ids.compactMap { id -> (String, Int)? in
+            guard let coverage = catalog[id], let score = CountryLanguageScoreCatalog.score(languages, coverage: coverage, group: group) else { return nil }
+            return (id, score)
+        }, uniquingKeysWith: { first, _ in first })
     }
 }
 

@@ -77,6 +77,11 @@ final class WhenToGoViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.recalculateForSelectedMonth() }
             .store(in: &cancellables)
+        weightsStore.$personalization
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.recalculateForSelectedMonth() }
+            .store(in: &cancellables)
         traveledStore.$ids
             .removeDuplicates()
             .dropFirst()
@@ -94,10 +99,11 @@ final class WhenToGoViewModel: ObservableObject {
     var totalCount: Int { countriesForSelectedMonth.count }
 
     func refreshCountries() async {
-        guard let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0),
-              !fresh.isEmpty, fresh != allCountries else { return }
-        allCountries = fresh
-        recalculateForSelectedMonth()
+        if let fresh = await CountryAPI.refreshCountriesIfNeeded(minInterval: 0), !fresh.isEmpty, fresh != allCountries {
+            allCountries = fresh
+            recalculateForSelectedMonth()
+        }
+        await weightsStore.refreshPersonalization()
     }
 
     func recalculateForSelectedMonth(using weights: ScoreWeights? = nil) {
@@ -108,11 +114,7 @@ final class WhenToGoViewModel: ObservableObject {
                   let seasonalityScore = computeSeasonalityScore(for: country)
             else { return nil }
 
-            var adjustedCountry = country
-            adjustedCountry.score = adjustedCountry.recalculatedScore(
-                using: effectiveWeights,
-                selectedMonth: selectedMonthIndex
-            )
+            let adjustedCountry = weightsStore.scoredCountry(country, weights: effectiveWeights, selectedMonth: selectedMonthIndex)
 
             return WhenToGoItem(
                 country: adjustedCountry,

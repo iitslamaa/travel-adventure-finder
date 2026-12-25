@@ -51,7 +51,7 @@ struct CountryListView: View {
         let month = weightsStore.selectedMonth
         searchEntries = countries.map { rawCountry in
             let country = appliesWeighting
-                ? rawCountry.applyingOverallScore(using: weights, selectedMonth: month)
+                ? weightsStore.scoredCountry(rawCountry, weights: weights, selectedMonth: month)
                 : rawCountry
             let names = country.localizedSearchableNames
             return SearchEntry(
@@ -139,6 +139,7 @@ struct CountryListView: View {
         .onChange(of: sortOrder) { _, _ in scheduleRecomputeVisible() }
         .onChange(of: countries) { _, _ in rebuildSearchIndex() }
         .onChange(of: locale) { _, _ in rebuildSearchIndex() }
+        .onChange(of: weightsStore.personalization) { _, _ in rebuildSearchIndex() }
         .onChange(of: weightsStore.weights) { _, _ in
             if appliesWeighting { rebuildSearchIndex() }
         }
