@@ -20,15 +20,23 @@ struct SocialView: View {
                     .ignoresSafeArea()
 
                 VStack(spacing: 16) {
-                    actionButtonRow(contentWidth: contentWidth)
-                        .frame(width: contentWidth)
-                        .padding(.top, max(geo.safeAreaInsets.top - 12, 12))
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        actionButtonRow(contentWidth: contentWidth)
+                            .frame(width: contentWidth)
+                            .padding(.top, max(geo.safeAreaInsets.top - 12, 12))
+                    }
 
                     ScrollView {
-                        activitySection
-                            .frame(width: contentWidth)
-                            .frame(maxWidth: .infinity)
-                            .padding(.bottom, 16)
+                        VStack(spacing: 16) {
+                            if dynamicTypeSize.isAccessibilitySize {
+                                actionButtonRow(contentWidth: contentWidth)
+                                    .padding(.top, max(geo.safeAreaInsets.top - 12, 12))
+                            }
+                            activitySection
+                        }
+                        .frame(width: contentWidth)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 16)
                     }
                     .floatingDockViewport()
                 }

@@ -40,12 +40,7 @@ struct ProfileSettingsBackgroundSection: View {
                                 .foregroundStyle(.secondary)
                                 .font(.subheadline)
                         } else {
-                            HStack(spacing: 6) {
-                                ForEach(homeCountries.sorted(), id: \.self) { code in
-                                    Text(flag(for: code))
-                                }
-                            }
-                            .font(.subheadline)
+                            flagSummary(homeCountries.sorted())
                         }
 
                         Image(systemName: "chevron.right")
@@ -74,6 +69,8 @@ struct ProfileSettingsBackgroundSection: View {
                             HStack(spacing: 6) {
                                 Text(flag(for: upper))
                                 Text(localizedName(for: upper))
+                                    .multilineTextAlignment(.trailing)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             .foregroundStyle(.primary)
                             .font(.subheadline)
@@ -109,6 +106,8 @@ struct ProfileSettingsBackgroundSection: View {
                             HStack(spacing: 6) {
                                 Text(flag(for: upper))
                                 Text(localizedName(for: upper))
+                                    .multilineTextAlignment(.trailing)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             .foregroundStyle(.primary)
                             .font(.subheadline)
@@ -144,12 +143,7 @@ struct ProfileSettingsBackgroundSection: View {
                                 .foregroundStyle(.secondary)
                                 .font(.subheadline)
                         } else {
-                            HStack(spacing: 6) {
-                                ForEach(favoriteCountries.sorted(), id: \.self) { code in
-                                    Text(flag(for: code))
-                                }
-                            }
-                            .font(.subheadline)
+                            flagSummary(favoriteCountries.sorted())
                         }
 
                         Image(systemName: "chevron.right")
@@ -162,6 +156,22 @@ struct ProfileSettingsBackgroundSection: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    private func flagSummary(_ codes: [String]) -> some View {
+        HStack(spacing: 5) {
+            ForEach(Array(codes.prefix(3)), id: \.self) { code in
+                Text(flag(for: code))
+            }
+            if codes.count > 3 {
+                Text("+\(codes.count - 3)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(codes.map { localizedName(for: $0) }.joined(separator: ", "))
     }
 
     private func localizedName(for code: String) -> String {
