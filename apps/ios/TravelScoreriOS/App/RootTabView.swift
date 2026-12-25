@@ -7,6 +7,7 @@
 
 import Combine
 import SwiftUI
+import MapKit
 
 enum SocialRoute: Hashable {
     case profile(UUID)
@@ -781,6 +782,8 @@ struct MoreView: View {
 
                 ScrollView {
                     VStack(spacing: 24) {
+                        RemoteTerritoriesFeatureCard()
+
                         NavigationLink {
                             FeedbackView()
                         } label: {
@@ -812,6 +815,7 @@ struct MoreView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 
@@ -829,5 +833,218 @@ private struct MoreCard: View {
             Image(systemName: "chevron.right")
                 .foregroundStyle(Theme.textPrimary)
         }
+    }
+}
+
+// MARK: - Remote geography collection
+
+private struct RemoteTerritoriesFeatureCard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            NavigationLink {
+                RestrictedTerritoriesView()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "globe.americas.fill")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                    Text("more.remote_territories.title")
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 6)
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("more.remoteTerritories")
+
+            RemoteTerritoriesMiniMap()
+                .frame(height: 158)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+            Text("more.remote_territories.summary")
+                .font(.subheadline)
+                .foregroundStyle(Theme.ink.opacity(0.8))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .background(Theme.listCardBackground())
+    }
+}
+
+/// Reference locations, not claimed land areas. Larger island groups are
+/// represented by several dots. Individual cards show a closer geographic view.
+private struct RemoteTerritoriesMiniMap: View {
+    private struct Location: Identifiable {
+        let id: String
+        let latitude: Double
+        let longitude: Double
+        var coordinate: CLLocationCoordinate2D { .init(latitude: latitude, longitude: longitude) }
+    }
+
+    private let locations: [Location] = [
+        .init(id: "BV", latitude: -54.42, longitude: 3.36),
+        .init(id: "HM", latitude: -53.10, longitude: 73.52),
+        .init(id: "IO", latitude: -6.15, longitude: 71.45),
+        .init(id: "TF", latitude: -49.35, longitude: 69.20),
+        .init(id: "TF-scattered", latitude: -22.35, longitude: 40.35),
+        .init(id: "UM-midway", latitude: 28.21, longitude: -177.36),
+        .init(id: "UM-palmyra", latitude: 5.88, longitude: -162.08),
+        .init(id: "UM-navassa", latitude: 18.40, longitude: -75.01),
+        .init(id: "UM-wake", latitude: 19.29, longitude: 166.62)
+    ]
+
+    var body: some View {
+        Map(initialPosition: .rect(MKMapRect(
+            x: MKMapRect.world.minX,
+            y: MKMapRect.world.height * 0.38,
+            width: MKMapRect.world.width,
+            height: MKMapRect.world.height * 0.36
+        )), interactionModes: []) {
+            ForEach(locations) { location in
+                Annotation("", coordinate: location.coordinate) {
+                    Circle()
+                        .fill(Theme.accent)
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 1.4))
+                }
+            }
+        }
+        .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
+        .accessibilityLabel(Text("more.remote_territories.title"))
+    }
+}
+
+private struct RestrictedTerritoriesView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private var countries: [Country] {
+        CountryAPI.restrictedTerritories.sorted {
+            $0.localizedDisplayName.localizedCaseInsensitiveCompare($1.localizedDisplayName) == .orderedAscending
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Theme.pageBackground("travel2").ignoresSafeArea()
+            VStack(spacing: 0) {
+                Theme.titleBanner(String(localized: "more.remote_territories.title"))
+                    .overlay(alignment: .topLeading) {
+                        Button { dismiss() } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(Theme.ink)
+                                .frame(width: 44, height: 44)
+                                .background(Theme.chromeIconButtonBackground(size: 44))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.leading, 16)
+                        .padding(.top, 12)
+                        .accessibilityLabel(Text("common.back"))
+                    }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("more.remote_territories.explanation")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.listCardBackground(corner: 20))
+
+                        ForEach(countries) { country in
+                            NavigationLink {
+                                RestrictedTerritoryDetailView(country: country)
+                            } label: {
+                                HStack(spacing: 13) {
+                                    Text(country.flagEmoji).font(.largeTitle)
+                                    Text(country.localizedDisplayName)
+                                        .font(.headline)
+                                        .foregroundStyle(Theme.ink)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "chevron.right")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.ink.opacity(0.5))
+                                }
+                                .padding(14)
+                                .frame(minHeight: 70)
+                                .background(Theme.listCardBackground(corner: 20))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("remoteTerritory.\(country.id)")
+                        }
+                    }
+                    .padding(.horizontal, Theme.pageHorizontalInset)
+                    .padding(.top, 12)
+                    .padding(.bottom, 16)
+                }
+                .floatingDockViewport()
+                .scrollIndicators(.hidden)
+            }
+        }
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// Legacy profile and social links to these ISO codes land on this same page.
+/// No personalized score, affordability, visa or seasonality claims here.
+struct RestrictedTerritoryDetailView: View {
+    let country: Country
+    @EnvironmentObject private var bucketStore: BucketListStore
+    @EnvironmentObject private var traveledStore: TraveledStore
+
+    var body: some View {
+        ZStack {
+            Theme.pageBackground("travel5").ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 18) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 14) {
+                            Text(country.flagEmoji).font(.largeTitle)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(country.localizedDisplayName)
+                                    .font(.title2.weight(.bold))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if let region = country.localizedRegionLabel {
+                                    Text(region).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        // Earlier saved records stay in storage and may be removed here.
+                        if bucketStore.ids.contains(country.id) || traveledStore.ids.contains(country.id) {
+                            Text("more.remote_territories.saved_note")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if bucketStore.ids.contains(country.id) {
+                                CountryMembershipButton(country: country, kind: .bucket, labeled: true)
+                            }
+                            if traveledStore.ids.contains(country.id) {
+                                CountryMembershipButton(country: country, kind: .visited, labeled: true)
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .background(Theme.listCardBackground(corner: 22))
+
+                    // Avoid drawing misleading coarse island outlines on the reference cards.
+                    CountryOverviewCard(country: country, showsBoundary: country.id == "UM")
+                }
+                .padding(.horizontal, Theme.pageHorizontalInset)
+                .padding(.vertical, 16)
+            }
+            .floatingDockViewport()
+            .scrollIndicators(.hidden)
+        }
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
     }
 }

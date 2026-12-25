@@ -246,7 +246,8 @@ struct ProfileSettingsView: View {
             case .nextDestination:
                 CountrySingleSelectView(
                     title: String(localized: "profile.settings.sheet.select_next_destination"),
-                    selection: $nextDestination
+                    selection: $nextDestination,
+                    excludedCodes: RestrictedTerritoryCatalog.ids
                 )
 
             case .addLanguage:

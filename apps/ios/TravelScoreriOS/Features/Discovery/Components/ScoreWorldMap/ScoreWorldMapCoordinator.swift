@@ -93,6 +93,7 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
                 notCountryPoly += 1
                 continue
             }
+            guard !RestrictedTerritoryCatalog.contains(polygon.isoCode ?? "") else { continue }
 
             guard let renderer = mapView.renderer(for: overlay) as? MKMultiPolygonRenderer else {
                 rendererMissing += 1

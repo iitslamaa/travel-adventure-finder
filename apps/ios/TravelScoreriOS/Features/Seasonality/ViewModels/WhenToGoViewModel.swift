@@ -45,7 +45,7 @@ final class WhenToGoViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init(countries: [Country], weightsStore: ScoreWeightsStore, traveledStore: TraveledStore) {
-        self.allCountries = countries
+        self.allCountries = RestrictedTerritoryCatalog.regularCountries(countries)
         self.weightsStore = weightsStore
         self.traveledStore = traveledStore
 

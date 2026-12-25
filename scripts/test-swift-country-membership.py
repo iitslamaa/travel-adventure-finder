@@ -14,9 +14,15 @@ source = SOURCE.read_text()
 start = source.index("    func setCountryMembership(")
 end = source.index("    // MARK: - Bucket Toggle", start)
 method = source[start:end]
+# Compile the actual archive policy with a minimal country model double.
+country_source = (ROOT / "apps/ios/TravelScoreriOS/Models/Country.swift").read_text()
+policy = country_source[country_source.index("enum RestrictedTerritoryCatalog {"):country_source.index("struct Country: Identifiable, Hashable {")]
+
 
 harness = r'''
 import Foundation
+struct Country { let id: String }
+''' + policy + r'''
 
 enum PlanningListKind { case bucket, visited }
 @MainActor
@@ -103,6 +109,17 @@ struct Tests {
         precondition(ok && visited.ids.contains("DE") && profile.calls == callsBeforeGuest, "guest uses local state")
         ok = await set("JP", .bucket, false)
         precondition(ok && !bucket.ids.contains("JP") && visited.ids.contains("DE"))
+        // Historical memberships remain untouched when regular destinations change.
+        bucket.ids.insert("BV")
+        ok = await set("FR", .visited, true)
+        precondition(ok && bucket.ids.contains("BV"))
+        for archived in RestrictedTerritoryCatalog.ids {
+            ok = await set(archived, .visited, true)
+            precondition(!ok && !visited.ids.contains(archived))
+        }
+        ok = await set("BV", .bucket, false)
+        precondition(ok && !bucket.ids.contains("BV"))
+        print("PASS: new archive memberships blocked while existing memberships can be removed intentionally")
         print("PASS: explicit add/remove, independent lists, no-op, failed writes, busy lock, unrelated refresh, account switch, guest-only writes")
     }
 }

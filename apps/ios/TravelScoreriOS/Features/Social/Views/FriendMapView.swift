@@ -151,7 +151,8 @@ private final class FriendMapModel: ObservableObject {
         var idsByCountry: [String: Set<UUID>] = [:]
         for row in rows {
             let code = row.countryID.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            guard code.count == 2, code.allSatisfy(\.isLetter), profiles[row.userID] != nil else { continue }
+            guard code.count == 2, code.allSatisfy(\.isLetter),
+                  !RestrictedTerritoryCatalog.contains(code), profiles[row.userID] != nil else { continue }
             idsByCountry[code, default: []].insert(row.userID)
         }
         return idsByCountry.mapValues { ids in
@@ -469,7 +470,10 @@ private struct FriendTravelMap: UIViewRepresentable {
         coordinator.map = map
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let overview = WorldGeoJSONLoader.loadPolygons()
+            let overview = WorldGeoJSONLoader.loadPolygons().filter {
+                guard let code = $0.isoCode else { return false }
+                return !RestrictedTerritoryCatalog.contains(code)
+            }
             // The global map needs only the lightweight overview. The
             // high-resolution boundaries are reserved for the detail card.
             DispatchQueue.main.async {

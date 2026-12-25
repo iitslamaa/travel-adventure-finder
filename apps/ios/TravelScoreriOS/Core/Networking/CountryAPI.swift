@@ -54,16 +54,16 @@ enum CountryAPI {
         let etag: String?
     }
 
-    static func fetchCountries() async throws -> [Country] {
+    static func fetchCountries(includingRestrictedTerritories: Bool = false) async throws -> [Country] {
         let startedAt = Date()
         do {
             let countries = try await sharedFetchCountries()
             CountryAPIDebugLog.message(
                 "fetchCountries source=remote count=\(countries.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
             )
-            return countries
+            return visibleCountries(countries, includingRestrictedTerritories: includingRestrictedTerritories)
         } catch {
-            if let cached = loadCachedCountries(), !cached.isEmpty {
+            if let cached = loadCachedCountries(includingRestrictedTerritories: includingRestrictedTerritories), !cached.isEmpty {
                 CountryAPIDebugLog.message(
                     "fetchCountries source=cache-fallback count=\(cached.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms error=\(error.localizedDescription)"
                 )
@@ -83,8 +83,19 @@ extension CountryAPI {
 
     /// Immediately available on a fresh install, even with no internet or session.
     /// Never persist the bundled preview as a successful server response.
-    static func loadCachedCountries() -> [Country]? {
-        loadServerCachedCountries() ?? bundledCountries
+    static func loadCachedCountries(includingRestrictedTerritories: Bool = false) -> [Country]? {
+        (loadServerCachedCountries() ?? bundledCountries).map {
+            visibleCountries($0, includingRestrictedTerritories: includingRestrictedTerritories)
+        }
+    }
+
+    // The separate geography collection is always available, even offline.
+    static var restrictedTerritories: [Country] {
+        (bundledCountries ?? []).filter { RestrictedTerritoryCatalog.contains($0.id) }
+    }
+
+    private static func visibleCountries(_ countries: [Country], includingRestrictedTerritories: Bool) -> [Country] {
+        includingRestrictedTerritories ? countries : RestrictedTerritoryCatalog.regularCountries(countries)
     }
 
     private static let bundledCountries: [Country]? = {
@@ -121,7 +132,7 @@ extension CountryAPI {
     /// Refreshes countries from the API unless we refreshed recently.
     /// - Parameter minInterval: Minimum seconds between refreshes (default: 60)
     /// - Returns: Fresh countries if refreshed, or nil if skipped/failed.
-    static func refreshCountriesIfNeeded(minInterval: TimeInterval = 60) async -> [Country]? {
+    static func refreshCountriesIfNeeded(minInterval: TimeInterval = 60, includingRestrictedTerritories: Bool = false) async -> [Country]? {
         let startedAt = Date()
         let now = Date().timeIntervalSince1970
         let last = UserDefaults.standard.double(forKey: CountriesCache.lastRefreshKey)
@@ -138,9 +149,9 @@ extension CountryAPI {
             CountryAPIDebugLog.message(
                 "refreshCountriesIfNeeded applied source=remote count=\(countries.count) duration=\(Int(Date().timeIntervalSince(startedAt) * 1000))ms"
             )
-            return countries
+            return visibleCountries(countries, includingRestrictedTerritories: includingRestrictedTerritories)
         } catch {
-            if let cached = loadCachedCountries(),
+            if let cached = loadCachedCountries(includingRestrictedTerritories: includingRestrictedTerritories),
                !cached.isEmpty {
                 return cached
             }

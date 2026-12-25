@@ -88,7 +88,7 @@ final class ProfileViewModel: ObservableObject {
             )
             ReviewTriggerService.shared
                 .evaluateAndTriggerReviewIfEligible(
-                    visitedCount: viewedTraveledCountries.count
+                    visitedCount: RestrictedTerritoryCatalog.regularIDs(viewedTraveledCountries).count
                 )
         }
     }

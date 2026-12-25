@@ -74,9 +74,10 @@ final class CountryMetadataResolver {
     }
 
     func enrich(_ list: [SeasonalityCountry]) -> [SeasonalityCountry] {
-        guard !countryMetaByISO.isEmpty else { return list }
+        let destinations = list.filter { !RestrictedTerritoryCatalog.contains($0.isoCode) }
+        guard !countryMetaByISO.isEmpty else { return destinations }
 
-        return list.map { c in
+        return destinations.map { c in
             let iso = c.isoCode.uppercased()
             if let meta = countryMetaByISO[iso] {
                 return SeasonalityCountry(
