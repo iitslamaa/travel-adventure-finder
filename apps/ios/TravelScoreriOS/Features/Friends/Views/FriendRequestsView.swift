@@ -17,6 +17,7 @@ struct FriendRequestsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var socialNav: SocialNavigationController
     @StateObject private var vm = FriendRequestsViewModel()
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var isSearchFocused: Bool
     @State private var pendingRequestIDs: Set<UUID> = []
 
@@ -115,189 +116,188 @@ struct FriendRequestsView: View {
     }
 
     private func contentView(contentWidth: CGFloat) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 12) {
-                    cardSectionTitle(localizedString("friend_requests.search.title", defaultValue: "Add Friends"))
-                    searchBar
+        VStack(spacing: 12) {
+            searchBar
+                .frame(width: contentWidth)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if isSearching {
                         searchResultsSection
-                    }
-                }
-                .padding(16)
-                .frame(width: contentWidth, alignment: .leading)
-                .background(cardBackground(cornerRadius: 22))
-
-                if !isSearching {
-                    if vm.isLoading && vm.incomingRequests.isEmpty && vm.outgoingRequests.isEmpty {
+                    } else if (vm.isLoading || !vm.hasAttemptedLoad)
+                                && vm.incomingRequests.isEmpty && vm.outgoingRequests.isEmpty {
                         ProgressView(localizedString("friend_requests.loading", defaultValue: "Loading requests..."))
                             .frame(maxWidth: .infinity)
                             .padding(20)
-                            .background(cardBackground(cornerRadius: 22))
-                    } else if vm.hasAttemptedLoad && vm.incomingRequests.isEmpty && vm.outgoingRequests.isEmpty {
+                            .background(cardBackground(cornerRadius: 20))
+                    } else if vm.incomingRequests.isEmpty && vm.outgoingRequests.isEmpty {
                         emptyStateCard(width: contentWidth)
-                    }
-
-                    if !vm.incomingRequests.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            cardSectionTitle(localizedString("friend_requests.incoming.title", defaultValue: "Incoming Requests"))
-                            ForEach(vm.incomingRequests) { profile in
-                                incomingRequestRow(for: profile)
-                                if profile.id != vm.incomingRequests.last?.id { Divider().opacity(0.4) }
-                            }
+                    } else {
+                        if !vm.incomingRequests.isEmpty {
+                            requestSection(
+                                title: String(localized: "friend_requests.incoming.title"),
+                                profiles: vm.incomingRequests,
+                                row: incomingRequestRow
+                            )
                         }
-                        .padding(16)
-                        .frame(width: contentWidth, alignment: .leading)
-                        .background(cardBackground(cornerRadius: 22))
-                    }
-
-                    if !vm.outgoingRequests.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            cardSectionTitle(localizedString("friend_requests.sent.title", defaultValue: "Sent Requests"))
-                            ForEach(vm.outgoingRequests) { profile in
-                                outgoingRequestRow(for: profile)
-                                if profile.id != vm.outgoingRequests.last?.id { Divider().opacity(0.4) }
-                            }
+                        if !vm.outgoingRequests.isEmpty {
+                            requestSection(
+                                title: String(localized: "friend_requests.sent.title"),
+                                profiles: vm.outgoingRequests,
+                                row: { outgoingRequestRow(for: $0) }
+                            )
                         }
-                        .padding(16)
-                        .frame(width: contentWidth, alignment: .leading)
-                        .background(cardBackground(cornerRadius: 22))
                     }
                 }
+                .frame(width: contentWidth)
+                .padding(.bottom, 16)
             }
-            .frame(width: contentWidth)
-            .padding(.top, 12)
-            .padding(.bottom, 16)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func requestSection<Row: View>(
+        title: String,
+        profiles: [Profile],
+        @ViewBuilder row: @escaping (Profile) -> Row
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                Text(AppNumberFormatting.integerString(profiles.count))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Theme.ink.opacity(0.64))
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 8)
+
+            ForEach(profiles) { profile in
+                row(profile)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                if profile.id != profiles.last?.id {
+                    Divider().padding(.leading, 72).padding(.trailing, 16)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground(cornerRadius: 20))
     }
 
     @ViewBuilder
     private var searchResultsSection: some View {
-        if isSearching {
-            Group {
-                if vm.isSearching {
-                    ProgressView(localizedString("friend_requests.search.loading", defaultValue: "Searching..."))
-                        .frame(maxWidth: .infinity, minHeight: 88, alignment: .center)
-                } else if vm.searchResults.isEmpty {
-                    VStack(spacing: 8) {
-                        Text(localizedString("friend_requests.search.empty.title", defaultValue: "No people found"))
-                            .font(TAFTypography.section(.bold))
-                            .foregroundStyle(.black)
-
-                        Text(localizedString("friend_requests.search.empty.subtitle", defaultValue: "Try another username."))
-                            .font(TAFTypography.body())
-                            .foregroundStyle(.black.opacity(0.7))
-                            .multilineTextAlignment(.center)
+        if vm.isSearching {
+            ProgressView(localizedString("friend_requests.search.loading", defaultValue: "Searching..."))
+                .frame(maxWidth: .infinity, minHeight: 100)
+                .background(cardBackground(cornerRadius: 20))
+        } else if vm.searchResults.isEmpty {
+            VStack(spacing: 6) {
+                Text(localizedString("friend_requests.search.empty.title", defaultValue: "No people found"))
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                Text(localizedString("friend_requests.search.empty.subtitle", defaultValue: "Try another username."))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink.opacity(0.65))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, minHeight: 100)
+            .background(cardBackground(cornerRadius: 20))
+        } else {
+            VStack(spacing: 0) {
+                ForEach(vm.searchResults) { profile in
+                    searchResultRow(for: profile)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                    if profile.id != vm.searchResults.last?.id {
+                        Divider().padding(.leading, 72).padding(.trailing, 16)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 88, alignment: .center)
-                } else {
-                    VStack(spacing: 10) {
-                        ForEach(vm.searchResults) { profile in
-                            searchResultRow(for: profile)
-                            if profile.id != vm.searchResults.last?.id { Divider().opacity(0.4) }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .top)
                 }
             }
             .frame(maxWidth: .infinity)
+            .background(cardBackground(cornerRadius: 20))
         }
     }
 
     private func incomingRequestRow(for profile: Profile) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             profileHeader(for: profile)
-
-            HStack(spacing: 12) {
-                actionButton(
-                    title: String(localized: "friend_requests.accept"),
-                    foreground: .white,
-                    background: Theme.accent.opacity(0.88),
-                    border: .white.opacity(0.22)
-                ) {
-                    performRequest(for: profile.id) { try await vm.acceptRequest(from: profile.id) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    acceptButton(for: profile).fixedSize(horizontal: true, vertical: false)
+                    declineButton(for: profile).fixedSize(horizontal: true, vertical: false)
                 }
-
-                actionButton(
-                    title: String(localized: "friend_requests.decline"),
-                    foreground: .black.opacity(0.78),
-                    background: Color(red: 0.95, green: 0.93, blue: 0.89).opacity(0.96),
-                    border: .white.opacity(0.35)
-                ) {
-                    performRequest(for: profile.id) { try await vm.rejectRequest(from: profile.id) }
+                VStack(alignment: .leading, spacing: 8) {
+                    acceptButton(for: profile)
+                    declineButton(for: profile)
                 }
             }
+            .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 0 : 56)
         }
-        .padding(.vertical, 4)
         .disabled(pendingRequestIDs.contains(profile.id))
     }
 
-    private func outgoingRequestRow(for profile: Profile) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            profileHeader(for: profile)
-
-            HStack(spacing: 12) {
-                statusPill(title: localizedString("friend_requests.requested", defaultValue: "Requested"))
-
-                actionButton(
-                    title: localizedString("friend_requests.cancel", defaultValue: "Cancel"),
-                    foreground: .black.opacity(0.78),
-                    background: Color(red: 0.95, green: 0.93, blue: 0.89).opacity(0.96),
-                    border: .white.opacity(0.35)
-                ) {
-                    performRequest(for: profile.id) { try await vm.cancelRequest(to: profile.id) }
-                }
+    private func outgoingRequestRow(for profile: Profile, showStatus: Bool = false) -> some View {
+        singleActionRow(for: profile, status: showStatus ? String(localized: "friend_requests.requested") : nil) {
+            requestButton(title: String(localized: "friend_requests.cancel"), primary: false) {
+                performRequest(for: profile.id) { try await vm.cancelRequest(to: profile.id) }
             }
         }
-        .padding(.vertical, 4)
-        .disabled(pendingRequestIDs.contains(profile.id))
     }
 
+    @ViewBuilder
     private func searchResultRow(for profile: Profile) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            profileHeader(for: profile)
-
-            if vm.isIncomingRequest(profile.id) {
-                HStack(spacing: 12) {
-                    statusPill(title: localizedString("friend_requests.incoming.badge", defaultValue: "Incoming"))
-
-                    actionButton(
-                        title: String(localized: "friend_requests.accept"),
-                        foreground: .white,
-                        background: Theme.accent.opacity(0.88),
-                        border: .white.opacity(0.22)
-                    ) {
-                        performRequest(for: profile.id) { try await vm.acceptRequest(from: profile.id) }
-                    }
-                }
-            } else if vm.isOutgoingRequest(profile.id) {
-                HStack(spacing: 12) {
-                    statusPill(title: localizedString("friend_requests.requested", defaultValue: "Requested"))
-
-                    actionButton(
-                        title: localizedString("friend_requests.cancel", defaultValue: "Cancel"),
-                        foreground: .black.opacity(0.78),
-                        background: Color(red: 0.95, green: 0.93, blue: 0.89).opacity(0.96),
-                        border: .white.opacity(0.35)
-                    ) {
-                        performRequest(for: profile.id) { try await vm.cancelRequest(to: profile.id) }
-                    }
-                }
-            } else {
-                actionButton(
-                    title: localizedString("friend_requests.add", defaultValue: "Add"),
-                    foreground: .white,
-                    background: Theme.accent.opacity(0.88),
-                    border: .white.opacity(0.22)
-                ) {
+        if vm.isIncomingRequest(profile.id) {
+            incomingRequestRow(for: profile)
+        } else if vm.isOutgoingRequest(profile.id) {
+            outgoingRequestRow(for: profile, showStatus: true)
+        } else {
+            singleActionRow(for: profile) {
+                requestButton(title: String(localized: "friend_requests.add"), primary: true) {
                     performRequest(for: profile.id) { try await vm.sendFriendRequest(to: profile.id) }
                 }
             }
         }
-        .padding(.vertical, 4)
+    }
+
+    private func singleActionRow<Action: View>(
+        for profile: Profile,
+        status: String? = nil,
+        @ViewBuilder action: () -> Action
+    ) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                profileHeader(for: profile, status: status)
+                    .frame(minWidth: 120)
+                action()
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 9) {
+                profileHeader(for: profile, status: status)
+                action()
+                    .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 0 : 56)
+            }
+        }
         .disabled(pendingRequestIDs.contains(profile.id))
+    }
+
+    private func acceptButton(for profile: Profile) -> some View {
+        requestButton(title: String(localized: "friend_requests.accept"), primary: true) {
+            performRequest(for: profile.id) { try await vm.acceptRequest(from: profile.id) }
+        }
+    }
+
+    private func declineButton(for profile: Profile) -> some View {
+        requestButton(title: String(localized: "friend_requests.decline"), primary: false) {
+            performRequest(for: profile.id) { try await vm.rejectRequest(from: profile.id) }
+        }
     }
 
     private func performRequest(for id: UUID, action: @escaping @MainActor () async throws -> Void) {
@@ -313,45 +313,40 @@ struct FriendRequestsView: View {
         }
     }
 
-    private func profileHeader(for profile: Profile) -> some View {
+    private func profileHeader(for profile: Profile, status: String? = nil) -> some View {
         NavigationLink(value: SocialRoute.profile(profile.id)) {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 avatarView(for: profile)
+                    .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(profile.fullName.isEmpty ? "@\(profile.username)" : profile.fullName)
-                        .font(.headline)
-                        .foregroundStyle(.black)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
 
                     if !profile.fullName.isEmpty {
                         Text("@\(profile.username)")
-                            .font(.subheadline)
-                            .foregroundStyle(.black.opacity(0.7))
+                            .font(.caption)
+                            .foregroundStyle(Theme.ink.opacity(0.65))
                             .lineLimit(2)
+                    }
+                    if let status {
+                        Text(status)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.ink.opacity(0.65))
                     }
                 }
 
                 Spacer(minLength: 0)
                 if pendingRequestIDs.contains(profile.id) {
                     ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.black.opacity(0.4))
-                        .accessibilityHidden(true)
                 }
             }
-            .frame(minHeight: 52)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func cardSectionTitle(_ title: String) -> some View {
-        Text(title)
-            .font(TAFTypography.section(.bold))
-            .foregroundStyle(.black)
     }
 
     private func emptyStateCard(width: CGFloat) -> some View {
@@ -375,13 +370,6 @@ struct FriendRequestsView: View {
         .background(cardBackground(cornerRadius: 20))
     }
 
-    private func statusPill(title: String) -> some View {
-        Text(title)
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Theme.ink.opacity(0.7))
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private var searchBar: some View {
         HStack {
             Image(systemName: "magnifyingglass")
@@ -399,6 +387,7 @@ struct FriendRequestsView: View {
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .submitLabel(.search)
+            .accessibilityLabel(Text("friends.search.placeholder"))
             .focused($isSearchFocused)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 44)
@@ -430,39 +419,35 @@ struct FriendRequestsView: View {
 
     private func cardBackground(cornerRadius: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Color(red: 0.97, green: 0.95, blue: 0.90).opacity(0.94))
-            .overlay(
+            .fill(Theme.controlPaper)
+            .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(.white.opacity(0.36), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.10), radius: 6, y: 4)
+                    .stroke(.white.opacity(0.55), lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.07), radius: 6, y: 3)
     }
 
     private func localizedString(_ key: String, defaultValue: String) -> String {
         Bundle.main.localizedString(forKey: key, value: defaultValue, table: nil)
     }
 
-    private func actionButton(
+    private func requestButton(
         title: String,
-        foreground: Color,
-        background: Color,
-        border: Color,
+        primary: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(foreground)
+                .foregroundStyle(primary ? .white : Theme.ink)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .padding(.horizontal, 8)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minWidth: 76, minHeight: 44)
                 .background(
-                    Capsule()
-                        .fill(background)
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(border, lineWidth: 1)
+                    primary ? Theme.ink : Theme.ink.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                 )
         }
         .buttonStyle(.plain)

@@ -18,6 +18,13 @@ private enum FriendMapLayer: String, CaseIterable, Identifiable {
         }
     }
 
+    var mapTitle: String {
+        switch self {
+        case .home: String(localized: "profile.settings.sheet.home_countries_title")
+        default: title
+        }
+    }
+
     var tint: UIColor {
         switch self {
         case .visited: UIColor(red: 0.15, green: 0.50, blue: 0.40, alpha: 1)
@@ -280,10 +287,12 @@ struct FriendMapView: View {
                 Button {
                     layer = option
                 } label: {
-                    Text(option.title)
+                    Text(option.mapTitle)
                         .font(.subheadline.weight(layer == option ? .semibold : .medium))
                         .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.86)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 6)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(layer == option ? .white : Theme.ink)
                         .background {
@@ -317,47 +326,53 @@ private struct FriendMapCountrySheet: View {
         snapshot?.people(in: code, layer: layer) ?? []
     }
 
+    private var countryHeading: some View {
+        HStack(spacing: 12) {
+            Text(code.flagEmoji)
+                .font(.largeTitle)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name)
+                    .font(.title2.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let region = country?.localizedRegionLabel {
+                    Text(region)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 4)
+            if let score = country?.score {
+                ScorePill(score: score)
+                    .scaleEffect(1.18)
+                    .padding(5)
+            }
+            if country != nil {
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .background(.white.opacity(0.8), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("common.done"))
-                Text(code.flagEmoji)
-                    .font(.title2)
-                    .accessibilityHidden(true)
-
+            Group {
                 if let country {
                     Button { onOpen(.country(country)) } label: {
-                        HStack(spacing: 6) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.headline)
-                                if let region = country.localizedRegionLabel {
-                                    Text(region).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer(minLength: 4)
-                            if let score = country.score { ScorePill(score: score, compact: true) }
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .contentShape(Rectangle())
+                        countryHeading
                     }
                     .buttonStyle(.plain)
                 } else {
-                    Text(name).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                    countryHeading
                 }
             }
             .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 16)
-            .padding(.top, 18)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+            .padding(.bottom, 10)
 
             // The map already owns the layer selector. The sheet is a
             // focused drill-down, not a second version of that navigation.
@@ -420,6 +435,7 @@ private struct FriendMapCountrySheet: View {
             .scrollContentBackground(.hidden)
         }
         .background(Theme.controlPaper.ignoresSafeArea())
+        .accessibilityAction(.escape) { dismiss() }
     }
 }
 
