@@ -47,7 +47,8 @@ struct ProfileSettingsBackgroundSection: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -84,7 +85,8 @@ struct ProfileSettingsBackgroundSection: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -121,7 +123,8 @@ struct ProfileSettingsBackgroundSection: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -150,7 +153,8 @@ struct ProfileSettingsBackgroundSection: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

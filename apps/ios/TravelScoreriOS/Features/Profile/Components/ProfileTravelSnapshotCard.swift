@@ -16,10 +16,6 @@ struct ProfileTravelSnapshotCard: View {
     let favoriteCountries: [String]
     let onOpenCountry: (String) -> Void
 
-    private let favoriteColumns = [
-        GridItem(.adaptive(minimum: 44, maximum: 48), spacing: 4)
-    ]
-
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(spacing: 6) {
@@ -68,20 +64,25 @@ struct ProfileTravelSnapshotCard: View {
                         .font(.footnote)
                         .foregroundStyle(.black.opacity(0.72))
                 } else {
-                    LazyVGrid(columns: favoriteColumns, alignment: .leading, spacing: 4) {
-                        ForEach(Array(Set(favoriteCountries.map { $0.uppercased() })).sorted(), id: \.self) { code in
-                            Button {
-                                onOpenCountry(code)
-                            } label: {
-                                Text(flagEmoji(for: code))
-                                    .font(.system(size: 34))
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                                    .accessibilityLabel(countryName(for: code))
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        LazyHStack(spacing: 10) {
+                            ForEach(Array(Set(favoriteCountries.map { $0.uppercased() })).sorted(), id: \.self) { code in
+                                Button {
+                                    onOpenCountry(code)
+                                } label: {
+                                    Text(flagEmoji(for: code))
+                                        .font(.system(size: 34))
+                                        .frame(width: 48, height: 48)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(countryName(for: code))
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.bottom, 5)
                     }
+                    .frame(height: 53)
+                    .accessibilityLabel(Text("profile.travel_snapshot.favorite_countries"))
                 }
             }
         }

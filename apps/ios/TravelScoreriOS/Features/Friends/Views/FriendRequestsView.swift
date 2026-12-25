@@ -207,7 +207,7 @@ struct FriendRequestsView: View {
     }
 
     private func incomingRequestRow(for profile: Profile) -> some View {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 8) {
             profileHeader(for: profile)
 
             HStack(spacing: 12) {
@@ -230,12 +230,12 @@ struct FriendRequestsView: View {
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 4)
         .disabled(pendingRequestIDs.contains(profile.id))
     }
 
     private func outgoingRequestRow(for profile: Profile) -> some View {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 8) {
             profileHeader(for: profile)
 
             HStack(spacing: 12) {
@@ -251,12 +251,12 @@ struct FriendRequestsView: View {
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 4)
         .disabled(pendingRequestIDs.contains(profile.id))
     }
 
     private func searchResultRow(for profile: Profile) -> some View {
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 8) {
             profileHeader(for: profile)
 
             if vm.isIncomingRequest(profile.id) {
@@ -296,7 +296,7 @@ struct FriendRequestsView: View {
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 4)
         .disabled(pendingRequestIDs.contains(profile.id))
     }
 
@@ -324,10 +324,12 @@ struct FriendRequestsView: View {
                         .foregroundStyle(.black)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text("@\(profile.username)")
-                        .font(.subheadline)
-                        .foregroundStyle(.black.opacity(0.7))
-                        .lineLimit(2)
+                    if !profile.fullName.isEmpty {
+                        Text("@\(profile.username)")
+                            .font(.subheadline)
+                            .foregroundStyle(.black.opacity(0.7))
+                            .lineLimit(2)
+                    }
                 }
 
                 Spacer(minLength: 0)
@@ -375,18 +377,9 @@ struct FriendRequestsView: View {
 
     private func statusPill(title: String) -> some View {
         Text(title)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.black.opacity(0.72))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(
-                Capsule()
-                    .fill(Color.white.opacity(0.55))
-            )
-            .overlay(
-                Capsule()
-                    .stroke(.white.opacity(0.36), lineWidth: 1)
-            )
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Theme.ink.opacity(0.7))
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var searchBar: some View {
@@ -509,7 +502,7 @@ struct FriendRequestsView: View {
                     .foregroundStyle(.gray)
             }
         }
-        .frame(width: 56, height: 56)
+        .frame(width: 44, height: 44)
         .clipShape(Circle())
     }
 }

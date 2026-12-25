@@ -49,103 +49,29 @@ struct CountryMultiSelectView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 24)
-                }
-
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-
-                    TextField("profile.settings.search_countries", text: $searchText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if !searchText.isEmpty {
-                        Button { searchText = "" } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("common.clear"))
-                    }
-                }
-                .padding(.horizontal, 16)
-                .frame(minHeight: 48)
-                .background(Color(.systemGray6))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(.horizontal, 16)
-
-                List {
-                    if !selectedCountries.isEmpty {
-                        Section(String(localized: "common.selected")) {
-                            ForEach(selectedCountries, id: \.code) { country in
-                                Button {
-                                    toggleSelection(country.code)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Text(countryCodeToFlag(country.code))
-                                            .font(.title3)
-
-                                        Text(country.name)
-
-                                        Spacer()
-
-                                        Image(systemName: "checkmark").foregroundStyle(Theme.accent)
-                                    }
-                                    .padding(.vertical, 8)
-                                }
-                            }
-                        }
-                    }
-
-                    ForEach(filteredCountries, id: \.code) { country in
-                        Button {
+        ProfileSelectionSheet(
+            title: title,
+            subtitle: subtitle,
+            searchText: $searchText,
+            onCancel: { dismiss() },
+            onSave: {
+                selection = draftSelection
+                dismiss()
+            },
+            canSave: hasChanges
+        ) {
+            if !selectedCountries.isEmpty {
+                Section(String(localized: "common.selected")) {
+                    ForEach(selectedCountries, id: \.code) { country in
+                        ProfileSelectionRow(title: country.name, leading: countryCodeToFlag(country.code), isSelected: true) {
                             toggleSelection(country.code)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text(countryCodeToFlag(country.code))
-                                    .font(.title3)
-
-                                Text(country.name)
-
-                                Spacer()
-
-                                if draftSelection.contains(country.code) {
-                                    Image(systemName: "checkmark").foregroundStyle(Theme.accent)
-                                }
-                            }
-                            .padding(.vertical, 8)
                         }
                     }
                 }
-                .listStyle(.insetGrouped)
-                .scrollDismissesKeyboard(.interactively)
             }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("common.save") {
-                        selection = draftSelection
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(hasChanges ? .blue : .secondary)
-                    .disabled(!hasChanges)
-                }
-
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("common.cancel") {
-                        dismiss()
-                    }
+            ForEach(filteredCountries, id: \.code) { country in
+                ProfileSelectionRow(title: country.name, leading: countryCodeToFlag(country.code)) {
+                    toggleSelection(country.code)
                 }
             }
         }

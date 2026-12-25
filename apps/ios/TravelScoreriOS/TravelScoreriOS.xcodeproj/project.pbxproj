@@ -166,6 +166,7 @@
 		E1B200092FA0000100ABCDEF /* SocialView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1B200042FA0000100ABCDEF /* SocialView.swift */; };
 		E2A100022FB1000100A1B2C3 /* ProfileBadgeShowcaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A100012FB1000100A1B2C3 /* ProfileBadgeShowcaseView.swift */; };
 		E2A100042FB1000100A1B2C3 /* ProfileTravelSnapshotCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A100032FB1000100A1B2C3 /* ProfileTravelSnapshotCard.swift */; };
+		A497F0102F00000100ABCDEF /* FriendMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A497F0112F00000100ABCDEF /* FriendMapView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -336,6 +337,7 @@
 		E1B200042FA0000100ABCDEF /* SocialView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialView.swift; sourceTree = "<group>"; };
 		E2A100012FB1000100A1B2C3 /* ProfileBadgeShowcaseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileBadgeShowcaseView.swift; sourceTree = "<group>"; };
 		E2A100032FB1000100A1B2C3 /* ProfileTravelSnapshotCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTravelSnapshotCard.swift; sourceTree = "<group>"; };
+		A497F0112F00000100ABCDEF /* FriendMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendMapView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1065,6 +1067,7 @@
 			isa = PBXGroup;
 			children = (
 				E1B200042FA0000100ABCDEF /* SocialView.swift */,
+				A497F0112F00000100ABCDEF /* FriendMapView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -1318,6 +1321,7 @@
 				E1B200072FA0000100ABCDEF /* SocialActivityService.swift in Sources */,
 				E1B200082FA0000100ABCDEF /* SocialFeedViewModel.swift in Sources */,
 				E1B200092FA0000100ABCDEF /* SocialView.swift in Sources */,
+				A497F0102F00000100ABCDEF /* FriendMapView.swift in Sources */,
 				1758A77E2F57F16800F7AC02 /* WeightPreset.swift in Sources */,
 				170C21692F4790E00090BA78 /* LegalView.swift in Sources */,
 				17AE40612F50EBC300495208 /* ProfileSettingsDeletionCoordinator.swift in Sources */,

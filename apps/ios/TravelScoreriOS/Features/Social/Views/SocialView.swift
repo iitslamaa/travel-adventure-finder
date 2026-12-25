@@ -166,11 +166,11 @@ struct SocialView: View {
             }
 
             socialActionButton(
-                icon: "person.crop.circle.badge.plus",
-                title: localizedString("social.requests.short", defaultValue: "Requests")
+                icon: "map.fill",
+                title: String(localized: "social.map.title")
             ) {
-                SocialFeedDebug.log("view.action.friend_requests.tap user=\(userId.uuidString)")
-                socialNav.push(.friendRequests)
+                SocialFeedDebug.log("view.action.friend_map.tap user=\(userId.uuidString)")
+                socialNav.push(.friendMap(userId))
             }
 
             socialActionButton(

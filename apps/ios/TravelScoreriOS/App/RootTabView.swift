@@ -12,6 +12,7 @@ enum SocialRoute: Hashable {
     case profile(UUID)
     case friends(UUID)
     case friendRequests
+    case friendMap(UUID)
     case country(Country)
 }
 
@@ -98,6 +99,8 @@ final class SocialNavigationController: ObservableObject {
             return "friends:\(userId.uuidString)"
         case .friendRequests:
             return "friendRequests"
+        case .friendMap(let userId):
+            return "friendMap:\(userId.uuidString)"
         case .country(let country):
             return "country:\(country.iso2.uppercased())"
         }
@@ -542,6 +545,9 @@ struct RootTabView: View {
                 .onAppear {
                     SocialFeedDebug.log("navigation.destination.friends.appear user=\(userId.uuidString)")
                 }
+        case .friendMap(let userId):
+            FriendMapView(userID: userId)
+                .environmentObject(navigator)
         case .friendRequests:
             FriendRequestsView()
                 .environmentObject(navigator)
@@ -566,6 +572,8 @@ struct RootTabView: View {
             return "friends:\(userId.uuidString)"
         case .friendRequests:
             return "friendRequests"
+        case .friendMap(let userId):
+            return "friendMap:\(userId.uuidString)"
         case .country(let country):
             return "country:\(country.iso2.uppercased())"
         }

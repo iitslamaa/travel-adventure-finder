@@ -89,15 +89,34 @@ struct FriendsView: View {
 
                         if isOwnFriendsPage {
                             Button { socialNav.push(.friendRequests) } label: {
-                                ZStack {
-                                    Theme.chromeIconButtonBackground(size: 44)
-                                    Image(systemName: "person.badge.plus")
-                                        .font(.system(size: 18, weight: .semibold))
-                                        .foregroundStyle(.black)
+                                VStack(spacing: 3) {
+                                    ZStack(alignment: .topTrailing) {
+                                        ZStack {
+                                            Theme.chromeIconButtonBackground(size: 44)
+                                            Image(systemName: "person.badge.plus")
+                                                .font(.system(size: 18, weight: .semibold))
+                                                .foregroundStyle(.black)
+                                        }
+                                        if friendsVM.incomingRequestCount > 0 {
+                                            Text(AppNumberFormatting.integerString(min(99, friendsVM.incomingRequestCount)))
+                                                .font(.caption2.weight(.bold))
+                                                .foregroundStyle(.white)
+                                                .padding(4)
+                                                .background(.red, in: Capsule())
+                                                .offset(x: 5, y: -4)
+                                        }
+                                    }
+                                    Text("social.requests.short")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(Theme.ink)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 3)
+                                        .background(Theme.controlPaper, in: Capsule())
                                 }
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(Text("friend_requests.search.title"))
+                            .accessibilityLabel(Text("social.requests.short"))
+                            .accessibilityValue(AppNumberFormatting.integerString(friendsVM.incomingRequestCount))
                         }
                     }
                     .padding(.horizontal, horizontalInset)
@@ -163,7 +182,7 @@ struct FriendsView: View {
                             .padding(.top, 16)
 
                         ScrollView {
-                            LazyVStack(spacing: 10) {
+                            LazyVStack(spacing: 0) {
                                 if !friendsVM.hasAttemptedLoad || (friendsVM.isLoading && friendsVM.friends.isEmpty) {
                                     ProgressView()
                                         .frame(maxWidth: .infinity)
@@ -225,23 +244,22 @@ struct FriendsView: View {
                                                     .foregroundColor(.black.opacity(0.35))
                                             }
                                             .padding(.horizontal, 14)
-                                            .padding(.vertical, 12)
-                                            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+                                            .padding(.vertical, 9)
+                                            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
                                             .contentShape(Rectangle())
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 18)
-                                                    .fill(Color(red: 0.97, green: 0.95, blue: 0.90).opacity(0.92))
-                                                    .overlay(
-                                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                                            .stroke(.white.opacity(0.35), lineWidth: 1)
-                                                    )
-                                            )
-                                            .shadow(color: .black.opacity(0.10), radius: 6, y: 4)
+                                            .background(Theme.controlPaper.opacity(0.87))
                                         }
                                         .buttonStyle(.plain)
+                                        if profile.id != displayedProfiles.last?.id {
+                                            Divider()
+                                                .overlay(Theme.ink.opacity(0.06))
+                                                .padding(.leading, 72)
+                                        }
                                     }
                                 }
                             }
+                            .background(Theme.controlPaper.opacity(0.87))
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
                             .id("friendsListTop")
                             .padding(.horizontal, 16)
                             .padding(.top, 6)

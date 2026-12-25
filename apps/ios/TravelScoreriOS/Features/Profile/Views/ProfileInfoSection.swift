@@ -25,7 +25,7 @@ struct ProfileInfoSection: View {
     @State private var expandedCountrySectionID: String? = nil
 
     var body: some View {
-        LazyVStack(spacing: 24) {
+        LazyVStack(spacing: 20) {
             travelSnapshotSection
             languagesSection
 
@@ -56,15 +56,19 @@ struct ProfileInfoSection: View {
 
     private var languagesSection: some View {
         card(imageScale: 1.18, imageAnchor: .trailing) {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
                 sectionHeader(String(localized: "profile.info.languages"))
 
                 if languages.isEmpty {
                     secondaryText(String(localized: "profile.settings.not_set"))
                 } else {
-                    VStack(spacing: 14) {
-                        ForEach(languages, id: \.self) { language in
+                    VStack(spacing: 0) {
+                        ForEach(Array(languages.enumerated()), id: \.offset) { index, language in
                             languageRow(language)
+                                .padding(.vertical, 8)
+                            if index < languages.count - 1 {
+                                Divider().opacity(0.3)
+                            }
                         }
                     }
                 }
@@ -234,10 +238,11 @@ struct ProfileInfoSection: View {
 
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(components.first ?? "")
-                .font(.headline.weight(.semibold))
+                .font(.body.weight(.medium))
                 .foregroundColor(.black)
+                .fixedSize(horizontal: false, vertical: true)
 
-            Spacer()
+            Spacer(minLength: 8)
 
             if components.count > 1 {
                 Text(components[1])
