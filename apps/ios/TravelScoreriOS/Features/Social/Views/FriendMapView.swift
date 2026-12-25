@@ -20,7 +20,7 @@ private enum FriendMapLayer: String, CaseIterable, Identifiable {
 
     var mapTitle: String {
         switch self {
-        case .home: String(localized: "profile.settings.sheet.home_countries_title")
+        case .home: String(localized: "social.map.roots")
         default: title
         }
     }
