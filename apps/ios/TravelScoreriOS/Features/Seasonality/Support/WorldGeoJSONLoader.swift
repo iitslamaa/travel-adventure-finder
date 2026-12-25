@@ -13,6 +13,60 @@ class CountryPolygon: MKMultiPolygon {
 
 struct WorldGeoJSONLoader {
 
+    // Country cards need more coastline detail than the world overview.
+    // This separately bundled, bounded dataset is decoded once, not fetched
+    // or regenerated when opening a country. The existing world map caches
+    // and selection behavior remain unchanged.
+    struct DetailBoundary {
+        let polygons: [MKPolygon]
+        let source: String
+
+        var usesGeoBoundaries: Bool { source == "geoBoundaries" }
+    }
+
+    private struct DetailProperties: Decodable {
+        let ISO_A2: String
+        let source: String
+    }
+
+    private static let cachedDetailBoundaries: [String: DetailBoundary] = {
+        guard let url = Bundle.main.url(forResource: "country_detail_boundaries", withExtension: "geo.json"),
+              let data = try? Data(contentsOf: url),
+              let objects = try? MKGeoJSONDecoder().decode(data) else {
+            return [:]
+        }
+
+        var boundaries: [String: DetailBoundary] = [:]
+        for case let feature as MKGeoJSONFeature in objects {
+            guard let data = feature.properties,
+                  let properties = try? JSONDecoder().decode(DetailProperties.self, from: data),
+                  let iso = normalizeIso(properties.ISO_A2) else { continue }
+
+            let polygons: [MKPolygon] = feature.geometry.flatMap { geometry in
+                if let polygon = geometry as? MKPolygon {
+                    return [polygon]
+                }
+                if let multiPolygon = geometry as? MKMultiPolygon {
+                    return multiPolygon.polygons
+                }
+                return []
+            }
+            // Keep interior rings intact and use the old map if the detail
+            // resource is absent, corrupt, or cannot supply this country.
+            guard !polygons.isEmpty,
+                  polygons.allSatisfy({ $0.pointCount >= 3 && !$0.boundingMapRect.isNull && !$0.boundingMapRect.isEmpty })
+            else { continue }
+
+            boundaries[iso] = DetailBoundary(polygons: polygons, source: properties.source)
+        }
+        return boundaries
+    }()
+
+    static func detailBoundary(for iso: String) -> DetailBoundary? {
+        guard let normalized = normalizeIso(iso) else { return nil }
+        return cachedDetailBoundaries[normalized]
+    }
+
     private static let cachedSimplifiedPolygons = decodePolygons(fileName: "travelaf.world.simplified")
     private static let cachedFullPolygons = decodePolygons(fileName: "travelaf.world.full")
 

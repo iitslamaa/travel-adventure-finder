@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Build a small, detail-card-only GeoJSON. Requires shapely==2.1.2.
+
+The world overview resources stay byte-for-byte unchanged. Only compact
+countries with a reliable source get an override; everything else keeps the
+existing detail-map behavior. Fetch optional, pinned geoBoundaries gbOpen
+sources into a local cache (not the app) with --fetch if needed.
+"""
+import argparse
+import hashlib
+import html
+import json
+import math
+from pathlib import Path
+import urllib.request
+
+from shapely import make_valid
+from shapely.affinity import scale
+from shapely.geometry import Polygon, mapping, shape
+from shapely.ops import unary_union
+
+ROOT = Path(__file__).resolve().parents[1]
+FULL = ROOT / "apps/mobile/assets/geo/travelaf.world.full.geo.json"
+SIMPLE = ROOT / "apps/mobile/assets/geo/travelaf.world.simplified.geo.json"
+SEEDS = ROOT / "apps/web/data/seeds/countries.json"
+OUTPUT = ROOT / "apps/ios/TravelScoreriOS/App/Resources/country_detail_boundaries.geo.json"
+CREDITS = ROOT / "map-boundary-credits.html"
+REVISION = "8ce2700661a28ee944350e2b329bbabb58d2ff83"
+# Explicit, license-checked sources. ODbL and sources with coverage conflicts
+# (e.g. the incomplete US Virgin Islands geometry) are deliberately not used.
+HIGH_RES = {
+    "AW": "ABW", "AD": "AND", "AI": "AIA", "BM": "BMU",
+    "CW": "CUW", "FO": "FRO", "GU": "GUM", "KY": "CYM",
+    "LC": "LCA", "MS": "MSR", "MT": "MLT", "VA": "VAT", "VG": "VGB",
+}
+# (metadata SHA-256, geometry SHA-256) for the pinned source revision.
+SOURCE_SHA256 = {
+    "ABW": ("e98b290f72de1401ea5f52f8e0d302816e8a5e13a833efa3d7b0bc33a04c79cc", "6d09b2aa3891065cb63b6cb4d8232325504a617d91f28c17c60a51647955f0a6"),
+    "AIA": ("fe43fc458aad5d63a34367c30af121b1a6bfeed9042efeae00417cc08eb35fbb", "6fa5dff75ac3ab9d8064c46a5b6ec1d4e307e67d033d100f0a4a6f4b3aac1237"),
+    "AND": ("e9e16ebe0c705786674d7e9e1d96be49ec7c817b0fe54d2de128a36606eae610", "6cb835ac2a6a2fffe8b81f08b4a3dc366adac4083e61cbe9918bd0ab795234b1"),
+    "BMU": ("126af354716c4dd0984f70a291d38490c01c601fc06cac6e7cec5281385df580", "9ebb77a75466545b591e493b66c44bb82830069df2b2c375d9a17e679be601fe"),
+    "CUW": ("a215fe44525c8a7d6b14e2638c15f53eed4243cb435b7f19d22cf92240f19c25", "1ecf3b51b28891da666adc6e85706d5dcc71a081162559d2c5474be1ee07efaa"),
+    "CYM": ("2ce01b2d3719a38327fbff2f6894f523fe3bd59e345525d4e09c726c6601765b", "8aee73a84eb6bf37f554fa9bbb372ceea124d36023487539ab024e28ae5f4886"),
+    "FRO": ("7241a23bfc5bc43de9ce37ab901f1b3453d768008ecfca9fc6122c552eca10f2", "06ce2e2560fcc2751f08338580e80690e51b24411cdbf67c07a5792fccbde211"),
+    "GUM": ("ae705f4abaa46c32d57f90b5519c541fc442b0092cd563c6b3dbbec16b6650de", "441d02c529acc049a7ef7cb0842ff1acf0eaa1bbd884a1fc55234fdcaf839400"),
+    "LCA": ("a9e0011678def505c8f249deaaf22e7f39b85a7c6c570e278be1816e9237e157", "dd371a300ecf188ed01d9629a1bde349e5c019893689e87b76d5bec542ce4e81"),
+    "MLT": ("90464d2af58f6e870c56ce47dbb1f27ed10d37730df2d134ff9491857009c059", "6fdd6eac31cb0c76f29a119731f0705c7e4cc46459ba8ad11e7d85539e0bcb5b"),
+    "MSR": ("51f51024e130ab48591c6f5776b60035b8a7f6e6f8c8b7001a11f15048c1d484", "b9eb4cd0cc47b22f108a17705b79a0b4cb7a955f57a41a9eac82b9e399319767"),
+    "VAT": ("5828e68d2802924eb235888b2fbcd59c46f17f0e6de379bf6aca6bb76da124f5", "7deb521dbc378d5bce40dda500caca3addc1adcaea0d56658f4121a13bad7def"),
+    "VGB": ("2c8db67172afb7f0313833ad1f9e08e56fd00a216c547a20992a241a6f32092e", "e20fb152ad0c1a7a8d940088938973a208b4cc08c8a3121dc885db2ac014e8e6"),
+}
+# Preserve existing special handling and the prior Albania rendering workaround.
+EXCLUDED = {"AL", "CY", "PS", "XK"}
+MAX_SPAN_DEGREES = 2.5
+MAX_VERTICES = 2_500
+MAX_COMPONENTS = 120
+LICENSES = {
+    "Public Domain": "https://creativecommons.org/publicdomain/mark/1.0/",
+    "Creative Commons Attribution 4.0 (CC BY 4.0)": "https://creativecommons.org/licenses/by/4.0/",
+    "Creative Commons Attribution 4.0 International (CC BY 4.0)": "https://creativecommons.org/licenses/by/4.0/",
+}
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+def polygons(geom):
+    if geom.geom_type == "Polygon":
+        return [geom] if not geom.is_empty else []
+    if hasattr(geom, "geoms"):
+        return [p for part in geom.geoms for p in polygons(part)]
+    return []
+
+def count_vertices(geom):
+    return sum(len(p.exterior.coords) + sum(len(r.coords) for r in p.interiors) for p in polygons(geom))
+
+def span(geom):
+    x0, y0, x1, y1 = geom.bounds
+    return max(x1 - x0, y1 - y0)
+
+def natural_earth_features(path):
+    # The bundled files have identical ISO_A2 identifiers for these compact
+    # entries. Do not reinterpret any ambiguous or disputed identifiers.
+    return {f["properties"].get("ISO_A2"): f for f in load(path)["features"]
+            if f.get("geometry", {}).get("type") in {"Polygon", "MultiPolygon"}}
+
+def source_url(code, suffix):
+    return (f"https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/{REVISION}"
+            f"/releaseData/gbOpen/{code}/ADM0/geoBoundaries-{code}-ADM0{suffix}")
+
+def cached_source(code, suffix, cache, fetch):
+    local = cache / (code + (".metadata.json" if suffix == "-metaData.json" else ".geojson"))
+    if fetch:
+        cache.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(source_url(code, suffix), timeout=45) as response:
+            local.write_bytes(response.read())
+    if not local.is_file():
+        raise FileNotFoundError(f"Missing pinned source {local}; rerun with --fetch")
+    digest = hashlib.sha256(local.read_bytes()).hexdigest()
+    expected = SOURCE_SHA256[code][0 if suffix == "-metaData.json" else 1]
+    if digest != expected:
+        raise ValueError(f"Pinned source checksum mismatch for {local}; use --fetch")
+    return load(local), digest
+
+def screen_detail(geom):
+    """Topology-preserving simplification, proportional to a 220pt map card.
+
+    Work in local equirectangular coordinates so small high-latitude countries
+    are not over-simplified east/west. Simplify at roughly a device pixel, not
+    a fixed number of degrees. Don't discard any island large enough to see.
+    """
+    if geom.is_empty:
+        return None
+    cy = geom.centroid.y
+    lon_scale = max(0.15, math.cos(math.radians(cy)))
+    projected = scale(geom, xfact=lon_scale, yfact=1, origin=(0, 0))
+    if not projected.is_valid:
+        projected = make_valid(projected)
+    parts = polygons(projected)
+    if not parts:
+        return None
+    projected = unary_union(parts)
+    extent = span(projected)
+    if extent <= 0:
+        return None
+    # At least ~1,000 samples across the viewport; coarsen only if a complex
+    # coastline would exceed the small preview's rendering budget.
+    for factor in (1, 1.5, 2, 3, 4, 6):
+        tolerance = extent / 1_000 * factor
+        tiny = extent / 1_400 * factor
+        result = projected.simplify(tolerance, preserve_topology=True)
+        kept = []
+        for p in polygons(result):
+            if span(p) < tiny and p.area < tiny * tiny:
+                continue
+            holes = [r.coords for r in p.interiors if span(Polygon(r)) >= tiny]
+            kept.append(Polygon(p.exterior.coords, holes))
+        if not kept:
+            continue
+        candidate = unary_union(kept)
+        if (candidate.is_valid and candidate.geom_type in {"Polygon", "MultiPolygon"}
+                and count_vertices(candidate) <= MAX_VERTICES
+                and len(polygons(candidate)) <= MAX_COMPONENTS
+                and abs(candidate.area / projected.area - 1) < 0.035):
+            return scale(candidate, xfact=1/lon_scale, yfact=1, origin=(0, 0))
+    return None
+
+def rounded_geometry(geom):
+    def rounded(value):
+        if isinstance(value, (list, tuple)):
+            return [rounded(x) for x in value]
+        return round(value, 7)
+    data = mapping(geom)
+    data["coordinates"] = rounded(data["coordinates"])
+    restored = shape(data)
+    if not restored.is_valid or restored.is_empty:
+        # The decimal rounding is only a size optimization; exact doubles
+        # are safer than introducing a topology problem.
+        data = mapping(geom)
+    return data
+
+def acceptable_source(iso, candidate, old):
+    if candidate.is_empty or not candidate.is_valid:
+        return False
+    if iso == "VA":
+        # The legacy Natural Earth point-like outline is much smaller than
+        # the actual Vatican City. The vetted ADM0 source has a small extent
+        # at the same location; allow that one intentional correction.
+        return (span(candidate) < .025 and candidate.centroid.distance(old.centroid) < .02
+                and candidate.area > old.area)
+    return (.70 <= candidate.area / old.area <= 1.35
+            and .70 <= span(candidate) / span(old) <= 1.30
+            and candidate.centroid.distance(old.centroid) <= .12 * span(old))
+
+def credits_html(credits):
+    rows = []
+    for item in credits:
+        a = html.escape
+        rows.append(f'<li><strong>{a(item["name"])}</strong> ({a(item["iso"])}): '
+                    f'{a(item["source"])} ({a(item["year"])}), '
+                    f'<a href="{a(item["license_url"])}">{a(item["license"])}</a>. '
+                    f'<a href="{a(item["metadata_url"])}">Source metadata</a> · '
+                    f'<a href="{a(item["geometry_url"])}">Original GeoJSON</a>.</li>')
+    return """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map boundary credits · Travel Adventure Finder</title>
+<style>body{font:16px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;color:#302921;background:#fffaf0;max-width:740px;margin:3rem auto;padding:0 20px}a{color:#37513b}li{margin-bottom:12px}</style></head><body>
+<h1>Map boundary credits</h1>
+<p>Travel Adventure Finder uses Apple Maps for the basemap and generalized Natural Earth boundaries (public domain) for its world maps. Small country detail previews may also use <a href="https://www.geoboundaries.org/">geoBoundaries gbOpen</a> (Runfola et al., 2020, <a href="https://doi.org/10.1371/journal.pone.0231866">doi:10.1371/journal.pone.0231866</a>).</p>
+<p>The following boundary data has been adapted by simplifying geometry for small offline map previews. Each source retains its original license; these illustrative outlines are not legal or navigation boundaries.</p>
+<ul>
+""" + "\n".join(rows) + """
+</ul>
+<p><a href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth terms of use</a> · <a href="./">Travel Adventure Finder</a></p>
+</body></html>
+"""
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-cache", type=Path, required=True)
+    parser.add_argument("--fetch", action="store_true", help="download pinned open source files")
+    args = parser.parse_args()
+    seed = {s["iso2"]: s for s in load(SEEDS)}
+    originals = natural_earth_features(FULL)
+    simplified = natural_earth_features(SIMPLE)
+    features, credits = [], []
+    for iso in sorted(seed):
+        if iso in EXCLUDED or iso not in originals or iso not in simplified:
+            continue
+        original = shape(originals[iso]["geometry"])
+        simple = shape(simplified[iso]["geometry"])
+        # Small geographic extent means world-level simplification visibly
+        # damages the silhouette at the card's zoom. Larger countries keep
+        # their original map and framing, which already look appropriate.
+        if (original.is_empty or not original.is_valid or span(original) > MAX_SPAN_DEGREES
+                or original.area <= 0 or count_vertices(original) <= count_vertices(simple)):
+            continue
+        geom = original
+        source = "Natural Earth"
+        properties = {"ISO_A2": iso, "name": seed[iso]["name"], "source": source}
+        if iso in HIGH_RES:
+            code = HIGH_RES[iso]
+            meta, meta_hash = cached_source(code, "-metaData.json", args.source_cache, args.fetch)
+            raw, geo_hash = cached_source(code, ".geojson", args.source_cache, args.fetch)
+            license_name = meta["boundaryLicense"]
+            if license_name not in LICENSES or meta["boundaryISO"] != code or meta["boundaryType"] != "ADM0":
+                raise ValueError(f"unexpected license or identity for {iso}: {license_name}")
+            candidate = unary_union([p for f in raw["features"] for p in polygons(make_valid(shape(f["geometry"])))])
+            if not acceptable_source(iso, candidate, original):
+                raise ValueError(f"High resolution source differs unexpectedly for {iso}")
+            detail = screen_detail(candidate)
+            if detail is None:
+                raise ValueError(f"Unable to simplify high resolution geometry safely for {iso}")
+            geom = detail
+            source = "geoBoundaries"
+            properties.update({"source": source, "source_id": meta["boundaryID"],
+                               "source_revision": REVISION, "source_sha256": geo_hash,
+                               "metadata_sha256": meta_hash})
+            credits.append({"iso": iso, "name": seed[iso]["name"], "source": meta["boundarySource"],
+                            "year": meta.get("boundaryYear", ""), "license": license_name,
+                            "license_url": LICENSES[license_name], "metadata_url": source_url(code, "-metaData.json"),
+                            "geometry_url": source_url(code, ".geojson")})
+        else:
+            # For the existing full Natural Earth shapes, keep the source
+            # geometry untouched when small enough; no new political data.
+            if count_vertices(geom) > MAX_VERTICES or len(polygons(geom)) > MAX_COMPONENTS:
+                continue
+        if not geom.is_valid or count_vertices(geom) <= count_vertices(simple):
+            continue
+        features.append({"type": "Feature", "properties": properties, "geometry": rounded_geometry(geom)})
+    assert set(HIGH_RES).issubset({c["iso"] for c in credits}), "High resolution candidates missing"
+    OUTPUT.write_text(json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
+    CREDITS.write_text(credits_html(credits), encoding="utf-8")
+    print(f"{len(features)} compact country previews ({len(credits)} higher-resolution geoBoundaries); {OUTPUT.stat().st_size:,} bytes")
+    for f in features:
+        iso = f["properties"]["ISO_A2"]
+        print(f"{iso}: {count_vertices(shape(simplified[iso]['geometry']))} → {count_vertices(shape(f['geometry']))} vertices ({f['properties']['source']})")
+
+if __name__ == "__main__":
+    main()

@@ -2110,13 +2110,25 @@ private struct CountryOverviewCard: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            CountryStaticMapView(country: country)
-                .frame(height: 220)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.black.opacity(0.08), lineWidth: 1)
-                )
+            VStack(alignment: .trailing, spacing: 3) {
+                CountryStaticMapView(country: country)
+                    .frame(height: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.black.opacity(0.08), lineWidth: 1)
+                    )
+
+                if WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.usesGeoBoundaries == true,
+                   let creditsURL = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
+                    Link(destination: creditsURL) {
+                        Text(verbatim: "geoBoundaries")
+                            .font(.caption2)
+                            .underline()
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2368,11 +2380,19 @@ private struct CountryStaticMapView: UIViewRepresentable {
         var currentISO: String?
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            guard let polygon = overlay as? CountryPolygon else {
+            let renderer: MKOverlayPathRenderer
+            if let polygon = overlay as? MKPolygon {
+                // Draw each detail island/landmass separately, keeping its
+                // interior rings. Avoid a dense multi-polygon fill path at
+                // the high zoom of a small country preview.
+                renderer = MKPolygonRenderer(polygon: polygon)
+            } else if let polygon = overlay as? CountryPolygon {
+                // Unchanged legacy renderer for countries using the
+                // existing generalized outline.
+                renderer = MKMultiPolygonRenderer(overlay: polygon)
+            } else {
                 return MKOverlayRenderer(overlay: overlay)
             }
-
-            let renderer = MKMultiPolygonRenderer(overlay: polygon)
             renderer.fillColor = UIColor(red: 1.0, green: 0.82, blue: 0.0, alpha: 0.32)
             renderer.strokeColor = UIColor(red: 1.0, green: 0.45, blue: 0.0, alpha: 0.92)
             renderer.lineWidth = 1.6
@@ -2386,10 +2406,17 @@ private struct CountryStaticMapView: UIViewRepresentable {
 private enum CountryMapRegionResolver {
     private static let fullDetailOverlayISOs: Set<String> = ["AD"]
 
-    static func overlays(for iso: String) -> [CountryPolygon] {
-        // The full-resolution dataset produces a broken partial fill for a few small countries
-        // in the static detail card map (notably Albania). The simplified geometry is more stable
-        // for this non-interactive preview while still preserving the country silhouette well.
+    static func overlays(for iso: String) -> [MKOverlay] {
+        // Prefer the precision appropriate for this compact preview. When
+        // there is no safe detail override, preserve the exact old behavior,
+        // including the existing Andorra and Albania rendering workarounds.
+        if let detail = WorldGeoJSONLoader.detailBoundary(for: iso) {
+            return detail.polygons
+        }
+
+        // The full-resolution world dataset produced a broken partial fill
+        // in a few detail cards (notably Albania); do not switch every
+        // remaining country to that expensive world-wide geometry.
         let polygons = fullDetailOverlayISOs.contains(iso)
             ? WorldGeoJSONLoader.loadPolygons(selectedIso: iso)
             : WorldGeoJSONLoader.loadPolygons()
