@@ -4,6 +4,7 @@
 Run in a Python environment containing shapely==2.1.2; the Swift executable
 uses the real production loader and Apple MapKit, not mock polygons.
 """
+import importlib.util
 import json
 import math
 import plistlib
@@ -23,17 +24,26 @@ SIMPLE = GEO / "travelaf.world.simplified.geo.json"
 document = json.loads(RESOURCE.read_text())
 features = {f["properties"]["ISO_A2"]: f for f in document["features"]}
 seeds = {s["iso2"] for s in json.loads((ROOT / "apps/web/data/seeds/countries.json").read_text())}
-simple = {f["properties"].get("ISO_A2"): f for f in json.loads(SIMPLE.read_text())["features"]}
-full = {f["properties"].get("ISO_A2"): f for f in json.loads(FULL.read_text())["features"]}
+# Use the generator's ISO grouping, then independently measure every
+# candidate geometry and the real MapKit runtime against the app catalog.
+spec = importlib.util.spec_from_file_location("generator", ROOT / "scripts/generate-swift-detail-boundaries.py")
+generator = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(generator)
+simple = generator.natural_earth_features(SIMPLE)
+full = generator.natural_earth_features(FULL)
+bootstrap = {s["iso2"] for s in json.loads((IOS / "App/Resources/country_bootstrap.json").read_text())}
+assert seeds == bootstrap and len(seeds) == 250
+assert seeds <= full.keys(), "missing full dataset country"
+assert seeds <= simple.keys(), "missing simplified dataset country"
 
 def vertex_count(g):
     polys = [g] if g.geom_type == "Polygon" else list(g.geoms)
     return sum(len(p.exterior.coords) + sum(len(r.coords) for r in p.interiors) for p in polys)
 
 assert document["type"] == "FeatureCollection"
-assert len(features) == len(document["features"]) == 63
+assert len(features) == len(document["features"]) >= 160
 assert set(features) <= seeds
-assert RESOURCE.stat().st_size < 500_000
+assert RESOURCE.stat().st_size < 3_000_000
 assert {"AL", "US", "NZ", "CN", "FR", "RU", "CY"}.isdisjoint(features), "legacy map behavior must remain"
 attributed = {iso for iso, f in features.items() if f["properties"]["source"] == "geoBoundaries"}
 assert len(attributed) == 13 and {"AW", "AD", "MT", "VA"} <= attributed
@@ -44,20 +54,27 @@ for iso, f in features.items():
     assert g.geom_type in {"Polygon", "MultiPolygon"} and g.is_valid and not g.is_empty, iso
     x0, y0, x1, y1 = g.bounds
     assert -180 <= x0 <= x1 <= 180 and -90 <= y0 <= y1 <= 90, iso
-    assert vertex_count(s) < vertex_count(g) <= 2500, iso
+    assert vertex_count(s) < vertex_count(g) <= (4000 if iso in generator.ISLAND_GROUPS else 2500), iso
     if iso not in attributed:
-        # Same original source, no political boundary or coastline changes
-        # apart from sub-meter rounding of the bundled coordinates.
+        # Same original source, with only bounded screen-level simplification.
         o = shape(full[iso]["geometry"])
-        assert math.isclose(g.area, o.area, rel_tol=.0005), iso
-        assert g.hausdorff_distance(o) < .000002, iso
+        assert math.isclose(g.area, o.area, rel_tol=.036), iso
+        assert g.symmetric_difference(o).area / o.area < .09, iso
     else:
         assert f'({iso})' in credits and f["properties"]["source_sha256"], iso
+    if (focus := f["properties"].get("preview_focus")):
+        assert len(focus) == 4 and focus[0] < focus[2] and focus[1] < focus[3], iso
 
 assert vertex_count(shape(features["AW"]["geometry"])) > 400
 assert vertex_count(shape(features["AD"]["geometry"])) > 200
 assert len(shape(features["MT"]["geometry"]).geoms) >= 2, "Gozo and Malta must both remain"
-print(f"PASS: {len(features)} valid compact country geometries; {len(attributed)} attributed higher-resolution sources")
+assert len(shape(features["UM"]["geometry"]).geoms) == len(shape(full["UM"]["geometry"]).geoms)
+assert len(shape(features["MV"]["geometry"]).geoms) >= 150
+assert len(shape(features["AG"]["geometry"]).geoms) >= 3
+assert len(shape(features["TV"]["geometry"]).geoms) >= 9
+assert len(shape(features["ID"]["geometry"]).geoms) >= 190
+print(f"PASS: {len(features)} valid higher-precision country geometries; {len(attributed)} attributed higher-resolution sources")
+print(f"PASS: {len(seeds)} catalog countries covered by both original datasets with explicit UM separation")
 
 harness = r'''
 import Foundation
@@ -74,13 +91,53 @@ import MapKit
             return
         }
         let overview = WorldGeoJSONLoader.loadPolygons()
+        let fullWorld = WorldGeoJSONLoader.loadPolygons(selectedIso: "UM")
+        for world in [overview, fullWorld] {
+            let um = world.first { $0.isoCode == "UM" }!
+            let us = world.first { $0.isoCode == "US" }!
+            precondition(um.polygons.count >= 9, "UM missing islands")
+            for island in um.polygons {
+                precondition(!us.polygons.contains { $0.boundingMapRect.intersects(island.boundingMapRect) }, "UM geometry duplicated under USA")
+            }
+        }
+        let start = Date()
+        precondition(WorldGeoJSONLoader.detailBoundary(for: "AW") != nil)
+        print("Detail resource first decode: \(Int(Date().timeIntervalSince(start) * 1000)) ms on this Mac")
         var count = 0
+        var legacyCount = 0
         for arg in args {
             let parts = arg.split(separator: ":")
             let iso = String(parts[0])
             let expected = Int(parts[1])!
+            precondition(overview.contains { $0.isoCode == iso }, "No overview for \(iso)")
+            precondition(fullWorld.contains { $0.isoCode == iso }, "No full world geometry for \(iso)")
+            let overlays = CountryMapRegionResolver.overlays(for: iso)
+            precondition(!overlays.isEmpty, "Missing detail overlay for \(iso)")
+            for overlay in overlays {
+                let rect = overlay.boundingMapRect
+                precondition(!rect.isEmpty && !rect.isNull && rect.width.isFinite && rect.height.isFinite, iso)
+                let renderer: MKOverlayPathRenderer
+                if let polygon = overlay as? MKPolygon {
+                    renderer = MKPolygonRenderer(polygon: polygon)
+                } else if let polygon = overlay as? MKMultiPolygon {
+                    renderer = MKMultiPolygonRenderer(multiPolygon: polygon)
+                } else { fatalError("Unknown overlay for \(iso)") }
+                renderer.createPath()
+                precondition(renderer.path != nil && !renderer.path.isEmpty, "Empty render path: \(iso)")
+            }
+            if let region = CountryMapRegionResolver.regionOverride(for: iso) {
+                precondition(CLLocationCoordinate2DIsValid(region.center) && region.span.latitudeDelta > 0 && region.span.longitudeDelta > 0, iso)
+            }
+            if expected == 0 {
+                precondition(WorldGeoJSONLoader.detailBoundary(for: iso) == nil, iso)
+                legacyCount += 1
+                continue
+            }
             guard let boundary = WorldGeoJSONLoader.detailBoundary(for: iso.lowercased()) else {
                 fatalError("Missing detailed polygon for \(iso)")
+            }
+            if let rect = boundary.previewRect {
+                precondition(!rect.isEmpty && !rect.isNull && overlays.contains { $0.boundingMapRect.intersects(rect) }, "Empty map focus: \(iso)")
             }
             precondition(boundary.usesGeoBoundaries == (parts[2] == "1"), iso)
             let detailPoints = boundary.polygons.reduce(0) {
@@ -104,7 +161,8 @@ import MapKit
         precondition(WorldGeoJSONLoader.detailBoundary(for: "AL") == nil)
         precondition(WorldGeoJSONLoader.detailBoundary(for: "NZ") == nil)
         precondition(WorldGeoJSONLoader.detailBoundary(for: "zz") == nil)
-        print("PASS: real MapKit decoded and produced render paths for \(count) countries")
+        print("PASS: real MapKit decoded and rendered all \(count + legacyCount) country detail overlays (\(count) precise; \(legacyCount) legacy)")
+        print("PASS: UM appears separately in both shared world map resolutions; no duplicated USA polygons")
     }
 }
 '''
@@ -122,10 +180,11 @@ with tempfile.TemporaryDirectory(prefix="taf-map-qa-") as directory:
     for path in [RESOURCE, FULL, SIMPLE]:
         shutil.copy2(path, resources / path.name)
     test = tmp / "main.swift"
-    test.write_text(harness)
+    resolver = (IOS / "Features/CountryDetail/Views/CountryDetailView.swift").read_text().split("private enum CountryMapRegionResolver", 1)[1]
+    test.write_text(harness + "\nenum CountryMapRegionResolver" + resolver)
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(tmp / "ModuleCache"),
                     "-framework", "MapKit", str(SOURCE), str(test), "-o", str(executable)], check=True)
-    args = [f"{iso}:{vertex_count(shape(f['geometry']))}:{int(iso in attributed)}" for iso, f in features.items()]
+    args = [f"{iso}:{vertex_count(shape(features[iso]['geometry'])) if iso in features else 0}:{int(iso in attributed)}" for iso in sorted(seeds)]
     subprocess.run([str(executable), *args], check=True)
     (resources / RESOURCE.name).unlink()
     subprocess.run([str(executable), "--missing"], check=True)

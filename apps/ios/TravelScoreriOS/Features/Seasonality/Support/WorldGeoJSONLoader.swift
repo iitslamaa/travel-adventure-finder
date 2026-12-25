@@ -20,6 +20,7 @@ struct WorldGeoJSONLoader {
     struct DetailBoundary {
         let polygons: [MKPolygon]
         let source: String
+        let previewRect: MKMapRect?
 
         var usesGeoBoundaries: Bool { source == "geoBoundaries" }
     }
@@ -27,6 +28,7 @@ struct WorldGeoJSONLoader {
     private struct DetailProperties: Decodable {
         let ISO_A2: String
         let source: String
+        let preview_focus: [Double]?
     }
 
     private static let cachedDetailBoundaries: [String: DetailBoundary] = {
@@ -57,7 +59,16 @@ struct WorldGeoJSONLoader {
                   polygons.allSatisfy({ $0.pointCount >= 3 && !$0.boundingMapRect.isNull && !$0.boundingMapRect.isEmpty })
             else { continue }
 
-            boundaries[iso] = DetailBoundary(polygons: polygons, source: properties.source)
+            var previewRect: MKMapRect?
+            if let bounds = properties.preview_focus, bounds.count == 4,
+               bounds.allSatisfy({ $0.isFinite }), bounds[0] < bounds[2], bounds[1] < bounds[3] {
+                let topLeft = MKMapPoint(CLLocationCoordinate2D(latitude: bounds[3], longitude: bounds[0]))
+                let bottomRight = MKMapPoint(CLLocationCoordinate2D(latitude: bounds[1], longitude: bounds[2]))
+                previewRect = MKMapRect(x: topLeft.x, y: topLeft.y,
+                                        width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
+            }
+
+            boundaries[iso] = DetailBoundary(polygons: polygons, source: properties.source, previewRect: previewRect)
         }
         return boundaries
     }()
@@ -90,7 +101,7 @@ struct WorldGeoJSONLoader {
         else { return nil }
 
         if raw == "UK" { return "GB" }
-        if raw.count == 2 { return raw }
+        if raw.count == 2, raw.unicodeScalars.allSatisfy({ (65...90).contains(Int($0.value)) }) { return raw }
         return nil
     }
 
@@ -151,9 +162,24 @@ struct WorldGeoJSONLoader {
                 ]
 
                 let featureName = name?.uppercased()
+                let adminCode = jsonObject["ADM0_A3"] as? String
+                // Natural Earth uses USA/US as its fallback ISO for the
+                // individually named Minor Outlying Islands. Their ADM0
+                // code UMI identifies the separate UM catalog territory.
+                if adminCode == "UMI" {
+                    iso = "UM"
+                    name = "United States Minor Outlying Islands"
+                }
                 let isoA2 = jsonObject["ISO_A2"] as? String
                 let isoA2EH = jsonObject["ISO_A2_EH"] as? String
-                let postal = jsonObject["POSTAL"] as? String
+                // These non-ISO geographic postal aliases otherwise put
+                // Korean DMZ polygons in Algeria, Siachen in Singapore,
+                // Serranilla in Solomon Islands, Scarborough in Suriname,
+                // or Guantanamo Bay in the United Kingdom. Keep such
+                // features unassigned rather than inventing sovereignty.
+                let ambiguousPostalAdmins: Set<String> = ["KNX", "KNZ", "KAS", "SER", "SCR", "USG"]
+                let geounitCode = jsonObject["GU_A3"] as? String ?? ""
+                let postal = ambiguousPostalAdmins.contains(geounitCode) ? nil : jsonObject["POSTAL"] as? String
                 let isoA3EH = jsonObject["ISO_A3_EH"] as? String
                 let isoA3 = jsonObject["ISO_A3"] as? String
                 let shapeGroup = jsonObject["shapeGroup"] as? String

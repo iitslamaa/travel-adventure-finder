@@ -2354,6 +2354,7 @@ private struct CountryStaticMapView: UIViewRepresentable {
 
         if let override = CountryMapRegionResolver.regionOverride(for: iso) {
             mapView.setRegion(override, animated: false)
+            context.coordinator.updateIslandLocators(on: mapView)
             CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=override")
             return
         }
@@ -2367,17 +2368,81 @@ private struct CountryStaticMapView: UIViewRepresentable {
         let combinedRect = overlays.dropFirst().reduce(firstOverlay.boundingMapRect) { partial, overlay in
             partial.union(overlay.boundingMapRect)
         }
+        let previewRect = WorldGeoJSONLoader.detailBoundary(for: iso)?.previewRect ?? combinedRect
 
         mapView.setVisibleMapRect(
-            combinedRect,
+            previewRect,
             edgePadding: UIEdgeInsets(top: 28, left: 28, bottom: 28, right: 28),
             animated: false
         )
+        context.coordinator.updateIslandLocators(on: mapView)
         CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=visible_rect overlays=\(overlays.count)")
     }
 
+    private final class IslandLocator: MKPointAnnotation {}
+
     final class Coordinator: NSObject, MKMapViewDelegate {
         var currentISO: String?
+        private var locatorCoordinates: [CLLocationCoordinate2D] = []
+
+        // These two territories are so widely scattered that some genuine
+        // island polygons are smaller than a screen point in the overview.
+        // Show a tiny locator dot, not a larger (and misleading) land fill.
+        func updateIslandLocators(on mapView: MKMapView) {
+            var coordinates: [CLLocationCoordinate2D] = []
+            let viewport = mapView.visibleMapRect
+            if ["UM", "KI"].contains(currentISO ?? ""),
+               mapView.bounds.width > 0, mapView.bounds.height > 0,
+               viewport.width > 0, viewport.height > 0 {
+                var placed: [CGPoint] = []
+                for case let polygon as MKPolygon in mapView.overlays {
+                    let rect = polygon.boundingMapRect
+                    let width = rect.width / viewport.width * mapView.bounds.width
+                    let height = rect.height / viewport.height * mapView.bounds.height
+                    guard max(width, height) < 5 else { continue }
+                    let coordinate = polygon.coordinate
+                    let point = mapView.convert(coordinate, toPointTo: mapView)
+                    guard mapView.bounds.insetBy(dx: 5, dy: 5).contains(point),
+                          !placed.contains(where: { hypot($0.x - point.x, $0.y - point.y) < 10 })
+                    else { continue }
+                    coordinates.append(coordinate)
+                    placed.append(point)
+                }
+            }
+            guard coordinates.count != locatorCoordinates.count ||
+                !zip(coordinates, locatorCoordinates).allSatisfy({
+                    $0.0.latitude == $0.1.latitude && $0.0.longitude == $0.1.longitude
+                }) else { return }
+            locatorCoordinates = coordinates
+            mapView.removeAnnotations(mapView.annotations.compactMap { $0 as? IslandLocator })
+            let annotations = coordinates.map { coordinate in
+                let locator = IslandLocator()
+                locator.coordinate = coordinate
+                return locator
+            }
+            mapView.addAnnotations(annotations)
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            updateIslandLocators(on: mapView)
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            guard annotation is IslandLocator else { return nil }
+            let id = "detail-island-locator"
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: id)
+                ?? MKAnnotationView(annotation: annotation, reuseIdentifier: id)
+            view.annotation = annotation
+            view.frame.size = CGSize(width: 8, height: 8)
+            view.backgroundColor = UIColor(red: 1.0, green: 0.45, blue: 0.0, alpha: 0.95)
+            view.layer.cornerRadius = 4
+            view.layer.borderColor = UIColor.white.cgColor
+            view.layer.borderWidth = 1
+            view.canShowCallout = false
+            view.collisionMode = .circle
+            view.displayPriority = .required
+            return view
+        }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             let renderer: MKOverlayPathRenderer
@@ -2469,8 +2534,8 @@ private enum CountryMapRegionResolver {
             )
         case "KI":
             return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 1.9, longitude: -157.4),
-                span: MKCoordinateSpan(latitudeDelta: 30.0, longitudeDelta: 30.0)
+                center: CLLocationCoordinate2D(latitude: -3.5, longitude: -168.0),
+                span: MKCoordinateSpan(latitudeDelta: 22.0, longitudeDelta: 46.0)
             )
         case "NZ":
             return MKCoordinateRegion(
@@ -2511,6 +2576,14 @@ private enum CountryMapRegionResolver {
             return MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: -49.3, longitude: 69.2),
                 span: MKCoordinateSpan(latitudeDelta: 8.0, longitudeDelta: 8.0)
+            )
+        case "UM":
+            // Most of these widely dispersed islands lie in the Pacific;
+            // center this preview on them, not the mainland United States.
+            // Navassa remains in the territory geometry on the world map.
+            return MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 13.0, longitude: -170.0),
+                span: MKCoordinateSpan(latitudeDelta: 35.0, longitudeDelta: 55.0)
             )
         case "US":
             return MKCoordinateRegion(

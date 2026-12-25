@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build a small, detail-card-only GeoJSON. Requires shapely==2.1.2.
 
-The world overview resources stay byte-for-byte unchanged. Only compact
-countries with a reliable source get an override; everything else keeps the
+The world overview resources stay byte-for-byte unchanged. Countries with
+visibly distorted or incomplete outlines and a reliable source get an override; everything else keeps the
 existing detail-map behavior. Fetch optional, pinned geoBoundaries gbOpen
 sources into a local cache (not the app) with --fetch if needed.
 """
@@ -13,6 +13,7 @@ import json
 import math
 from pathlib import Path
 import urllib.request
+from collections import defaultdict
 
 from shapely import make_valid
 from shapely.affinity import scale
@@ -49,11 +50,19 @@ SOURCE_SHA256 = {
     "VAT": ("5828e68d2802924eb235888b2fbcd59c46f17f0e6de379bf6aca6bb76da124f5", "7deb521dbc378d5bce40dda500caca3addc1adcaea0d56658f4121a13bad7def"),
     "VGB": ("2c8db67172afb7f0313833ad1f9e08e56fd00a216c547a20992a241a6f32092e", "e20fb152ad0c1a7a8d940088938973a208b4cc08c8a3121dc885db2ac014e8e6"),
 }
-# Preserve existing special handling and the prior Albania rendering workaround.
-EXCLUDED = {"AL", "CY", "PS", "XK"}
+# Keep disputed/combined boundary presentation unchanged. The detail map
+# uses the same dataset, never substitutes new political claims.
+EXCLUDED = {"CY", "SO"}
+# Keep specific larger-map framing/rendering stable unless there is a known
+# missing island or wrong geometry issue.
+LEGACY_STABLE = {"US", "NZ", "CN", "FR", "RU", "AQ", "CA"}
+# Use the original geometry for archipelagos even when widely dispersed;
+# the world resource has discarded many islands.
+ISLAND_GROUPS = set("AS BQ BS CK CV FJ FM GS ID KI MH MP MU MV NC PF PN PW SC SH SJ TF TO TV UM VU".split())
 MAX_SPAN_DEGREES = 2.5
 MAX_VERTICES = 2_500
-MAX_COMPONENTS = 120
+MAX_COMPONENTS = 200
+MAX_ISLAND_VERTICES = 4_000
 LICENSES = {
     "Public Domain": "https://creativecommons.org/publicdomain/mark/1.0/",
     "Creative Commons Attribution 4.0 (CC BY 4.0)": "https://creativecommons.org/licenses/by/4.0/",
@@ -78,10 +87,43 @@ def span(geom):
     return max(x1 - x0, y1 - y0)
 
 def natural_earth_features(path):
-    # The bundled files have identical ISO_A2 identifiers for these compact
-    # entries. Do not reinterpret any ambiguous or disputed identifiers.
-    return {f["properties"].get("ISO_A2"): f for f in load(path)["features"]
-            if f.get("geometry", {}).get("type") in {"Polygon", "MultiPolygon"}}
+    # Group land by the unambiguous ISO fields of the original dataset.
+    # Postal codes aren't ISO identifiers (e.g. DZ = Korean DMZ, SG =
+    # Siachen Glacier, SB = Serranilla Bank); never use them for detail cards.
+    # Preserve the separate catalog entry for United States Minor Outlying Islands.
+    groups = defaultdict(list)
+    for f in load(path)["features"]:
+        if f.get("geometry", {}).get("type") not in {"Polygon", "MultiPolygon"}:
+            continue
+        p = f["properties"]
+        iso = next((v for v in (p.get("ISO_A2"), p.get("ISO_A2_EH"))
+                    if isinstance(v, str) and len(v) == 2 and v.isalpha()), None)
+        if p.get("ADM0_A3") == "UMI":
+            iso = "UM"
+        if iso:
+            groups[iso].append(f)
+    result = {}
+    for iso, group in groups.items():
+        merged = unary_union([p for f in group for p in polygons(make_valid(shape(f["geometry"])))])
+        if not merged.is_empty:
+            result[iso] = {"geometry": mapping(merged)}
+    return result
+
+def material_distortion(original, simple):
+    if original.is_empty or simple.is_empty or not original.area:
+        return True
+    if original.bounds[2] - original.bounds[0] > 180:
+        # Dateline-spanning shapes have misleading longitude extent; use an
+        # explicit audited island list instead of this planar metric.
+        return False
+    lon_scale = max(0.15, math.cos(math.radians(original.centroid.y)))
+    a = scale(original, xfact=lon_scale, yfact=1, origin=(0,0))
+    b = scale(simple, xfact=lon_scale, yfact=1, origin=(0,0))
+    # Symmetric area error and outline distance in approximate points on a
+    # standard 220pt map preview. Outlying islands also count toward error.
+    return (a.symmetric_difference(b).area / a.area > .08 or
+            a.hausdorff_distance(b) / span(a) * 220 > 10)
+
 
 def source_url(code, suffix):
     return (f"https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/{REVISION}"
@@ -204,15 +246,17 @@ def main():
     simplified = natural_earth_features(SIMPLE)
     features, credits = [], []
     for iso in sorted(seed):
-        if iso in EXCLUDED or iso not in originals or iso not in simplified:
+        if iso in EXCLUDED or iso in LEGACY_STABLE or iso not in originals or iso not in simplified:
             continue
         original = shape(originals[iso]["geometry"])
         simple = shape(simplified[iso]["geometry"])
-        # Small geographic extent means world-level simplification visibly
-        # damages the silhouette at the card's zoom. Larger countries keep
-        # their original map and framing, which already look appropriate.
-        if (original.is_empty or not original.is_valid or span(original) > MAX_SPAN_DEGREES
-                or original.area <= 0 or count_vertices(original) <= count_vertices(simple)):
+        # Evaluate every country, not just small ones. Use precision for
+        # compact countries, material distortion, or lost island coverage.
+        if (original.is_empty or not original.is_valid or original.area <= 0 or
+                count_vertices(original) <= count_vertices(simple)):
+            continue
+        if (span(original) > MAX_SPAN_DEGREES and iso not in ISLAND_GROUPS
+                and not material_distortion(original, simple)):
             continue
         geom = original
         source = "Natural Earth"
@@ -240,17 +284,51 @@ def main():
                             "license_url": LICENSES[license_name], "metadata_url": source_url(code, "-metaData.json"),
                             "geometry_url": source_url(code, ".geojson")})
         else:
-            # For the existing full Natural Earth shapes, keep the source
-            # geometry untouched when small enough; no new political data.
+            # Keep the source geometry unchanged when within budget. For
+            # complex countries simplify individual landmasses in proportion
+            # to the preview, not the world; preserve topology and area.
             if count_vertices(geom) > MAX_VERTICES or len(polygons(geom)) > MAX_COMPONENTS:
-                continue
+                if iso == "ID":
+                    # Dense Indonesian archipelago: simplify each landmass
+                    # independently and retain the largest 200. Whole-country
+                    # simplification lost too many pieces for this scale.
+                    parts = sorted(polygons(geom), key=lambda p: p.area, reverse=True)[:MAX_COMPONENTS]
+                    for tolerance in (.02, .03, .04, .05):
+                        candidate = unary_union([p.simplify(tolerance, preserve_topology=True) for p in parts])
+                        if (candidate.is_valid and count_vertices(candidate) <= MAX_ISLAND_VERTICES
+                                and geom.symmetric_difference(candidate).area / geom.area < .04):
+                            geom = candidate
+                            break
+                    else:
+                        continue
+                elif iso in ISLAND_GROUPS and count_vertices(geom) <= MAX_ISLAND_VERTICES and len(polygons(geom)) <= MAX_COMPONENTS:
+                    pass  # preserve widely scattered tiny but real islands
+                elif geom.bounds[2] - geom.bounds[0] > 180:
+                    continue  # do not simplify across the antimeridian
+                else:
+                    detail = screen_detail(geom)
+                    if detail is None or (iso in ISLAND_GROUPS and len(polygons(detail)) < len(polygons(geom)) * .75):
+                        continue
+                    geom = detail
         if not geom.is_valid or count_vertices(geom) <= count_vertices(simple):
             continue
+        # For an archipelago whose previous map displayed just its main
+        # community, keep the main-island zoom rather than replacing a useful
+        # coastline preview with a nearly empty ocean. All component polygons
+        # remain in the actual geometry, including distant islands.
+        if (iso not in {"BQ", "AS", "FJ", "KI", "SH", "TF", "UM"} and
+                len(polygons(geom)) > 1 and span(geom) > 8 * span(simple) and
+                geom.area / ((geom.bounds[2]-geom.bounds[0]) * (geom.bounds[3]-geom.bounds[1])) < .01):
+            anchor = max(polygons(simple), key=lambda p: p.area)
+            nearby = [p for p in polygons(geom) if p.distance(anchor) <= max(.025, span(anchor) * 1.5)]
+            if nearby:
+                focus = unary_union(nearby)
+                properties["preview_focus"] = [round(x, 7) for x in focus.bounds]
         features.append({"type": "Feature", "properties": properties, "geometry": rounded_geometry(geom)})
     assert set(HIGH_RES).issubset({c["iso"] for c in credits}), "High resolution candidates missing"
     OUTPUT.write_text(json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
     CREDITS.write_text(credits_html(credits), encoding="utf-8")
-    print(f"{len(features)} compact country previews ({len(credits)} higher-resolution geoBoundaries); {OUTPUT.stat().st_size:,} bytes")
+    print(f"{len(features)} higher-precision country previews ({len(credits)} higher-resolution geoBoundaries); {OUTPUT.stat().st_size:,} bytes")
     for f in features:
         iso = f["properties"]["ISO_A2"]
         print(f"{iso}: {count_vertices(shape(simplified[iso]['geometry']))} → {count_vertices(shape(f['geometry']))} vertices ({f['properties']['source']})")
