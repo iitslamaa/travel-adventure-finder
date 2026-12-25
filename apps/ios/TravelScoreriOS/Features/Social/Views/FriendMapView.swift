@@ -487,6 +487,8 @@ private struct FriendTravelMap: UIViewRepresentable {
         private var coordinates: [String: CLLocationCoordinate2D] = [:]
         private var displayedMarkers: [MKAnnotation] = []
         private var markerKeys: Set<String>?
+        private weak var lastActivatedMarker: NSObject?
+        private var lastMarkerActivation: TimeInterval = 0
         private var layer: FriendMapLayer = .visited
         private var people: [String: [Profile]] = [:]
         private var signature: [String: [String]] = [:]
@@ -611,29 +613,55 @@ private struct FriendTravelMap: UIViewRepresentable {
             DispatchQueue.main.async { [weak self, weak mapView] in
                 guard let self, let mapView else { return }
                 mapView.deselectAnnotation(annotation, animated: false)
-                if let country = annotation as? FriendCountryAnnotation {
-                    self.onSelect?(country.code)
-                } else if let cluster = annotation as? FriendRegionAnnotation {
-                    let points = cluster.members.map { MKMapPoint($0.coordinate) }
-                    guard let first = points.first else { return }
-                    var rect = MKMapRect(x: first.x, y: first.y, width: 1, height: 1)
-                    for point in points.dropFirst() {
-                        rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 1, height: 1))
-                    }
-                    // Clusters can include microstates very close together.
-                    // A minimum fit rect avoids a zero-sized camera request.
-                    let minimum: Double = 1500
-                    rect = MKMapRect(x: rect.midX - max(rect.width, minimum) / 2,
-                                     y: rect.midY - max(rect.height, minimum) / 2,
-                                     width: max(rect.width, minimum), height: max(rect.height, minimum))
-                    mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 72, left: 72, bottom: 72, right: 72), animated: true)
+                self.activate(annotation, on: mapView)
+            }
+        }
+
+        private func activate(_ annotation: MKAnnotation, on mapView: MKMapView) {
+            // A MapKit selection and our map tap can be delivered for the
+            // same touch. Handle that marker once rather than route twice.
+            let now = ProcessInfo.processInfo.systemUptime
+            if let marker = annotation as? NSObject {
+                if lastActivatedMarker === marker, now - lastMarkerActivation < 0.3 { return }
+                lastActivatedMarker = marker
+                lastMarkerActivation = now
+            }
+            if let country = annotation as? FriendCountryAnnotation {
+                onSelect?(country.code)
+            } else if let cluster = annotation as? FriendRegionAnnotation {
+                let points = cluster.members.map { MKMapPoint($0.coordinate) }
+                guard let first = points.first else { return }
+                var rect = MKMapRect(x: first.x, y: first.y, width: 1, height: 1)
+                for point in points.dropFirst() {
+                    rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 1, height: 1))
                 }
+                // Clusters can include microstates very close together.
+                // A minimum fit rect avoids a zero-sized camera request.
+                let minimum: Double = 1500
+                rect = MKMapRect(x: rect.midX - max(rect.width, minimum) / 2,
+                                 y: rect.midY - max(rect.height, minimum) / 2,
+                                 width: max(rect.width, minimum), height: max(rect.height, minimum))
+                mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 72, left: 72, bottom: 72, right: 72), animated: true)
             }
         }
 
         @objc func tap(_ gesture: UITapGestureRecognizer) {
             guard gesture.state == .ended, let map else { return }
-            let point = MKMapPoint(map.convert(gesture.location(in: map), toCoordinateFrom: map))
+            let location = gesture.location(in: map)
+            // Marker views can include an internal glyph view which is not
+            // reported as a descendant of MKAnnotationView. Prioritize the
+            // visible marker over any country polygon behind its badge.
+            let marker = displayedMarkers.compactMap { annotation -> (MKAnnotation, CGFloat)? in
+                guard let view = map.view(for: annotation), !view.isHidden, view.alpha > 0 else { return nil }
+                let rect = view.convert(view.bounds, to: map)
+                guard rect.insetBy(dx: -4, dy: -4).contains(location) else { return nil }
+                return (annotation, hypot(rect.midX - location.x, rect.midY - location.y))
+            }.min(by: { $0.1 < $1.1 })?.0
+            if let marker {
+                activate(marker, on: map)
+                return
+            }
+            let point = MKMapPoint(map.convert(location, toCoordinateFrom: map))
             for polygon in geometry.reversed() {
                 guard polygon.boundingMapRect.contains(point), let code = polygon.isoCode else { continue }
                 if polygon.polygons.contains(where: { contains(point, polygon: $0) }) {

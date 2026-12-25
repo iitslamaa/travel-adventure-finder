@@ -8,7 +8,7 @@ import SwiftUI
 struct ProfileSettingsLanguagesSection: View {
     @Binding var languages: [LanguageEntry]
     @Binding var showAddLanguage: Bool
-    @State private var editingLanguage: LanguageEntry?
+    let onEditLanguage: (UUID) -> Void
 
     private func displayName(for entry: LanguageEntry) -> String {
         LanguageRepository.shared.localizedDisplayName(for: entry.canonicalCode)
@@ -25,7 +25,7 @@ struct ProfileSettingsLanguagesSection: View {
                 }
                 ForEach(languages) { entry in
                     Button {
-                        editingLanguage = entry
+                        onEditLanguage(entry.id)
                     } label: {
                         HStack(spacing: 10) {
                             Text(displayName(for: entry))
@@ -62,34 +62,6 @@ struct ProfileSettingsLanguagesSection: View {
                 }
                 .buttonStyle(.plain)
             }
-        }
-        .sheet(item: $editingLanguage) { entry in
-            ProfileSelectionSheet(
-                title: displayName(for: entry),
-                subtitle: String(localized: "profile.settings.languages.proficiency"),
-                onCancel: { editingLanguage = nil }
-            ) {
-                ForEach(LanguageProficiency.allCases) { proficiency in
-                    ProfileSelectionRow(title: proficiency.label, isSelected: entry.normalizedProficiency == proficiency) {
-                        if let index = languages.firstIndex(where: { $0.id == entry.id }) {
-                            languages[index].proficiency = proficiency.storageValue
-                        }
-                        editingLanguage = nil
-                    }
-                }
-                Section {
-                    Button(role: .destructive) {
-                        languages.removeAll { $0.id == entry.id }
-                        editingLanguage = nil
-                    } label: {
-                        Label(String(localized: "common.delete"), systemImage: "trash")
-                            .frame(minHeight: 40)
-                    }
-                    .tint(.red)
-                    .listRowBackground(Theme.controlPaper)
-                }
-            }
-            .presentationDetents([.medium, .large])
         }
     }
 }

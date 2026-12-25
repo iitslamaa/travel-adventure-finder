@@ -46,18 +46,19 @@ struct ProfileSettingsView: View {
 
     // Sheets / dialogs
 
-    private enum ActiveSheet: Identifiable {
+    private enum ActiveSheet: Identifiable, Hashable {
         case home
         case currentCountry
         case favoriteCountries
         case nextDestination
         case addLanguage
+        case editLanguage(UUID)
         case travelMode
         case travelStyle
         case defaultCurrency
         case passportNationalities
 
-        var id: Int { hashValue }
+        var id: Self { self }
     }
 
     @State private var activeSheet: ActiveSheet?
@@ -253,6 +254,36 @@ struct ProfileSettingsView: View {
                     if !languages.contains(where: { $0.name == entry.name }) {
                         languages.append(entry)
                     }
+                }
+
+            case .editLanguage(let id):
+                if let entry = languages.first(where: { $0.id == id }) {
+                    ProfileSelectionSheet(
+                        title: LanguageRepository.shared.localizedDisplayName(for: entry.canonicalCode),
+                        subtitle: String(localized: "profile.settings.languages.proficiency"),
+                        onCancel: { activeSheet = nil }
+                    ) {
+                        ForEach(LanguageProficiency.allCases) { proficiency in
+                            ProfileSelectionRow(title: proficiency.label, isSelected: entry.normalizedProficiency == proficiency) {
+                                if let index = languages.firstIndex(where: { $0.id == id }) {
+                                    languages[index].proficiency = proficiency.storageValue
+                                }
+                                activeSheet = nil
+                            }
+                        }
+                        Section {
+                            Button(role: .destructive) {
+                                languages.removeAll { $0.id == id }
+                                activeSheet = nil
+                            } label: {
+                                Label(String(localized: "common.delete"), systemImage: "trash")
+                                    .frame(minHeight: 40)
+                            }
+                            .tint(.red)
+                            .listRowBackground(Theme.controlPaper)
+                        }
+                    }
+                    .presentationDetents([.medium, .large])
                 }
 
             case .travelMode:
@@ -499,6 +530,7 @@ struct ProfileSettingsView: View {
                 get: { false },
                 set: { if $0 { activeSheet = .addLanguage } }
             ),
+            onEditLanguage: { activeSheet = .editLanguage($0) },
             selectedUIImage: $selectedUIImage,
             selectedPhotoItem: $selectedPhotoItem,
             isUploadingAvatar: isUploadingAvatar,
@@ -619,6 +651,7 @@ struct SettingsScrollContent: View {
     @Binding var showPassportNationalitiesPicker: Bool
     @Binding var showNextDestinationPicker: Bool
     @Binding var showAddLanguage: Bool
+    let onEditLanguage: (UUID) -> Void
 
     @Binding var selectedUIImage: UIImage?
     @Binding var selectedPhotoItem: PhotosPickerItem?
@@ -686,7 +719,8 @@ struct SettingsScrollContent: View {
 
                 ProfileSettingsLanguagesSection(
                     languages: $languages,
-                    showAddLanguage: $showAddLanguage
+                    showAddLanguage: $showAddLanguage,
+                    onEditLanguage: onEditLanguage
                 )
 
                 ProfileSettingsPassportSection(
