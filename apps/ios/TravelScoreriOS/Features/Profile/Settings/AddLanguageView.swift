@@ -35,7 +35,11 @@ struct AddLanguageView: View {
     }
 
     private var selectedLanguageEntries: [LanguageEntry] {
-        selectedLanguages.sorted {
+        selectedLanguages.filter { entry in
+            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).normalizedSearchKey
+            return query.isEmpty || LanguageRepository.shared.localizedDisplayName(for: entry.canonicalCode).normalizedSearchKey.contains(query)
+                || entry.canonicalCode.normalizedSearchKey.contains(query)
+        }.sorted {
             LanguageRepository.shared.localizedDisplayName(for: $0.canonicalCode)
                 < LanguageRepository.shared.localizedDisplayName(for: $1.canonicalCode)
         }

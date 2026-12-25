@@ -46,7 +46,7 @@ struct CountrySingleSelectView: View {
 
     private var selectedCountry: (code: String, name: String)? {
         guard let draftSelection else { return nil }
-        return countries.first { $0.code == draftSelection }
+        return countries.first { $0.code == draftSelection && matchesSearch($0) }
     }
 
     var body: some View {
@@ -145,11 +145,12 @@ struct CountrySingleSelectView: View {
         }()
         let unselectedCountries = baseCountries.filter { $0.code != draftSelection }
 
-        guard !searchText.isEmpty else { return unselectedCountries }
-        let normalizedSearch = searchText.normalizedSearchKey
-        return unselectedCountries.filter {
-            $0.name.normalizedSearchKey.contains(normalizedSearch) || $0.code.normalizedSearchKey.contains(normalizedSearch)
-        }
+        return unselectedCountries.filter(matchesSearch)
+    }
+
+    private func matchesSearch(_ country: (code: String, name: String)) -> Bool {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).normalizedSearchKey
+        return query.isEmpty || country.name.normalizedSearchKey.contains(query) || country.code.normalizedSearchKey.contains(query)
     }
 
     private func toggleSelection(_ code: String) {

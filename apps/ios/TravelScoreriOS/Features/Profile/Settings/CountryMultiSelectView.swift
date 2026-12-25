@@ -44,7 +44,7 @@ struct CountryMultiSelectView: View {
 
     private var selectedCountries: [(code: String, name: String)] {
         countries
-            .filter { draftSelection.contains($0.code) && !excludedCodes.contains($0.code.uppercased()) }
+            .filter { draftSelection.contains($0.code) && !excludedCodes.contains($0.code.uppercased()) && matchesSearch($0) }
             .sorted { $0.name < $1.name }
     }
 
@@ -155,11 +155,12 @@ struct CountryMultiSelectView: View {
         let visibleCountries = countries.filter { !excludedCodes.contains($0.code.uppercased()) }
         let unselectedCountries = visibleCountries.filter { !draftSelection.contains($0.code) }
 
-        guard !searchText.isEmpty else { return unselectedCountries }
-        let normalizedSearch = searchText.normalizedSearchKey
-        return unselectedCountries.filter {
-            $0.name.normalizedSearchKey.contains(normalizedSearch) || $0.code.normalizedSearchKey.contains(normalizedSearch)
-        }
+        return unselectedCountries.filter(matchesSearch)
+    }
+
+    private func matchesSearch(_ country: (code: String, name: String)) -> Bool {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).normalizedSearchKey
+        return query.isEmpty || country.name.normalizedSearchKey.contains(query) || country.code.normalizedSearchKey.contains(query)
     }
 
     private func toggleSelection(_ code: String) {
