@@ -127,6 +127,15 @@ import MapKit
             }
             if let region = CountryMapRegionResolver.regionOverride(for: iso) {
                 precondition(CLLocationCoordinate2DIsValid(region.center) && region.span.latitudeDelta > 0 && region.span.longitudeDelta > 0, iso)
+            } else {
+                let fitted = CountryMapRegionResolver.fittedRect(for: iso, overlays: overlays)!
+                precondition(!fitted.isNull && !fitted.isEmpty && fitted.width.isFinite && fitted.height.isFinite, "Invalid camera rect: \(iso)")
+                if ["NZ", "FJ"].contains(iso) {
+                    precondition(fitted.width < MKMapRect.world.width / 8, "Dateline zoomed out to world: \(iso)")
+                }
+                if !["US", "FR", "NZ", "FJ", "RU"].contains(iso) && WorldGeoJSONLoader.detailBoundary(for: iso)?.previewRect == nil {
+                    precondition(overlays.allSatisfy { fitted.contains($0.boundingMapRect) }, "Clipped unwrapped geometry: \(iso)")
+                }
             }
             if expected == 0 {
                 precondition(WorldGeoJSONLoader.detailBoundary(for: iso) == nil, iso)

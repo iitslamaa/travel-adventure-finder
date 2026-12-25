@@ -2360,15 +2360,10 @@ private struct CountryStaticMapView: UIViewRepresentable {
         }
 
         let overlays = mapView.overlays
-        guard let firstOverlay = overlays.first else {
+        guard let previewRect = CountryMapRegionResolver.fittedRect(for: iso, overlays: overlays) else {
             CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=missing_overlays")
             return
         }
-
-        let combinedRect = overlays.dropFirst().reduce(firstOverlay.boundingMapRect) { partial, overlay in
-            partial.union(overlay.boundingMapRect)
-        }
-        let previewRect = WorldGeoJSONLoader.detailBoundary(for: iso)?.previewRect ?? combinedRect
 
         mapView.setVisibleMapRect(
             previewRect,
@@ -2490,7 +2485,63 @@ private enum CountryMapRegionResolver {
             .filter { $0.isoCode?.uppercased() == iso }
     }
 
+    static func fittedRect(for iso: String, overlays: [MKOverlay]) -> MKMapRect? {
+        if let focus = WorldGeoJSONLoader.detailBoundary(for: iso)?.previewRect {
+            return focus
+        }
+        let polygons: [MKPolygon] = overlays.flatMap { overlay in
+            if let polygon = overlay as? MKPolygon { return [polygon] }
+            if let multi = overlay as? MKMultiPolygon { return multi.polygons }
+            return []
+        }
+        // For these two countries preserve the familiar mainland/metropolitan
+        // preview instead of zooming out across distant possessions. Fit the
+        // real land extent with padding (no hard-coded, clipping span).
+        let focused: [MKPolygon]
+        switch iso {
+        case "FR":
+            focused = polygons.filter {
+                (-10.0...15.0).contains($0.coordinate.longitude) &&
+                (35.0...55.0).contains($0.coordinate.latitude)
+            }
+        case "US":
+            focused = polygons.filter {
+                (-135.0 ... -60.0).contains($0.coordinate.longitude) &&
+                (23.0...51.0).contains($0.coordinate.latitude)
+            }
+        default:
+            focused = polygons
+        }
+        guard !focused.isEmpty else { return nil }
+        // Some territories straddle the international date line. Unwrap
+        // individual landmasses around the country's natural central
+        // meridian before taking the union; never fit an almost-global rect
+        // for two islands that are actually close together.
+        let meridian: Double?
+        switch iso {
+        case "NZ": meridian = 175
+        case "FJ": meridian = 180
+        case "RU": meridian = 100
+        default: meridian = nil
+        }
+        let rects = focused.map { polygon -> MKMapRect in
+            let rect = polygon.boundingMapRect
+            guard let meridian else { return rect }
+            let center = MKMapPoint(CLLocationCoordinate2D(latitude: 0, longitude: meridian)).x
+            let worldWidth = MKMapRect.world.width
+            var x = rect.origin.x
+            let midpoint = rect.midX
+            if midpoint - center > worldWidth / 2 { x -= worldWidth }
+            if center - midpoint > worldWidth / 2 { x += worldWidth }
+            return MKMapRect(x: x, y: rect.origin.y, width: rect.width, height: rect.height)
+        }
+        return rects.dropFirst().reduce(rects[0]) { $0.union($1) }
+    }
+
     static func regionOverride(for iso: String) -> MKCoordinateRegion? {
+        // Retain intentional geographic focus only for widely separated
+        // island groups. All other countries fit the actual geometry with
+        // edge padding, so their coastline cannot be cut by a fixed span.
         switch iso {
         case "BQ":
             return MKCoordinateRegion(
@@ -2502,75 +2553,15 @@ private enum CountryMapRegionResolver {
                 center: CLLocationCoordinate2D(latitude: -14.27, longitude: -170.70),
                 span: MKCoordinateSpan(latitudeDelta: 3.0, longitudeDelta: 3.0)
             )
-        case "AI":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 18.22, longitude: -63.06),
-                span: MKCoordinateSpan(latitudeDelta: 0.55, longitudeDelta: 0.75)
-            )
-        case "CN":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 35.0, longitude: 103.0),
-                span: MKCoordinateSpan(latitudeDelta: 28.0, longitudeDelta: 28.0)
-            )
-        case "DZ":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 28.0, longitude: 2.6),
-                span: MKCoordinateSpan(latitudeDelta: 20.0, longitudeDelta: 20.0)
-            )
-        case "FJ":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: -17.8, longitude: 178.0),
-                span: MKCoordinateSpan(latitudeDelta: 8.0, longitudeDelta: 8.0)
-            )
-        case "FR":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 46.5, longitude: 2.5),
-                span: MKCoordinateSpan(latitudeDelta: 11.0, longitudeDelta: 11.0)
-            )
-        case "GB":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 54.5, longitude: -3.0),
-                span: MKCoordinateSpan(latitudeDelta: 10.0, longitudeDelta: 10.0)
-            )
         case "KI":
             return MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: -3.5, longitude: -168.0),
                 span: MKCoordinateSpan(latitudeDelta: 22.0, longitudeDelta: 46.0)
             )
-        case "NZ":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: -41.0, longitude: 173.0),
-                span: MKCoordinateSpan(latitudeDelta: 12.0, longitudeDelta: 12.0)
-            )
-        case "RU":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 60.0, longitude: 100.0),
-                span: MKCoordinateSpan(latitudeDelta: 50.0, longitudeDelta: 100.0)
-            )
-        case "SB":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: -9.6, longitude: 160.2),
-                span: MKCoordinateSpan(latitudeDelta: 10.0, longitudeDelta: 10.0)
-            )
-        case "SG":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 1.35, longitude: 103.82),
-                span: MKCoordinateSpan(latitudeDelta: 0.3, longitudeDelta: 0.3)
-            )
         case "SH":
             return MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: -15.96, longitude: -5.72),
                 span: MKCoordinateSpan(latitudeDelta: 2.5, longitudeDelta: 2.5)
-            )
-        case "SL":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 8.6, longitude: -11.8),
-                span: MKCoordinateSpan(latitudeDelta: 4.0, longitudeDelta: 4.0)
-            )
-        case "SR":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 4.0, longitude: -56.0),
-                span: MKCoordinateSpan(latitudeDelta: 7.0, longitudeDelta: 7.0)
             )
         case "TF":
             return MKCoordinateRegion(
@@ -2578,17 +2569,9 @@ private enum CountryMapRegionResolver {
                 span: MKCoordinateSpan(latitudeDelta: 8.0, longitudeDelta: 8.0)
             )
         case "UM":
-            // Most of these widely dispersed islands lie in the Pacific;
-            // center this preview on them, not the mainland United States.
-            // Navassa remains in the territory geometry on the world map.
             return MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: 13.0, longitude: -170.0),
                 span: MKCoordinateSpan(latitudeDelta: 35.0, longitudeDelta: 55.0)
-            )
-        case "US":
-            return MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 39.8, longitude: -98.6),
-                span: MKCoordinateSpan(latitudeDelta: 40.0, longitudeDelta: 70.0)
             )
         default:
             return nil
