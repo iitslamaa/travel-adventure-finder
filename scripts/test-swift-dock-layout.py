@@ -52,7 +52,7 @@ for path in paths:
     assert "floatingTabBarInset +" not in body, path
 planner = (IOS / "Features/Planning/PlanningView.swift").read_text()
 for name in ["ListsView", "TripPlannerView", "TripPlannerComposerView", "TripPlannerDetailView",
-             "TripPlannerBasicsEditorView", "TripPlannerFriendsEditorView", "TripPlannerAvailabilityEditorView",
+             "TripPlannerBasicsEditorView", "TripPlannerAvailabilityEditorView",
              "TripPlannerCountriesEditorView", "TripPlannerItineraryEditorView", "TripPlannerAppsToDownloadView",
              "TripPlannerChecklistEditorView", "TripPlannerVisaChecklistView", "TripPlannerPackingListView",
              "TripPlannerExpensesEditorView", "TripPlannerTripScoreBreakdownView"]:
@@ -60,6 +60,12 @@ for name in ["ListsView", "TripPlannerView", "TripPlannerComposerView", "TripPla
     end = planner.find("\nprivate struct ", start + 1)
     body = planner[start:end if end != -1 else None]
     assert ".floatingDockViewport()" in body, name
+# The inline traveler/date editors share a single dock-aware collection container.
+collection = planner.split("private struct TripPlannerOverviewCollectionPage<", 1)[1].split("private struct TripPlannerDatesDetailPage:", 1)[0]
+assert ".floatingDockViewport()" in collection
+for name in ("TripPlannerFriendsEditorView", "TripPlannerDatesDetailPage"):
+    editor = planner.split("private struct " + name + ": View", 1)[1].split("\nprivate struct ", 1)[0]
+    assert "TripPlannerOverviewCollectionPage(" in editor, name
 assert ".environment(\\.floatingDockTop, nil)" in planner
 requests = (IOS / paths[1]).read_text()
 assert "searchResultsMaxHeight" not in requests
