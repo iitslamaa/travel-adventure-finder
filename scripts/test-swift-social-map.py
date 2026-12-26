@@ -22,12 +22,16 @@ view = VIEW.read_text()
 assert "@State private var includeSelf = true" in view
 assert "ids.union([userID])" in view
 assert "includeSelf: includeSelf" in view
-assert "regionDidChangeAnimated" not in view
+settled = view.split("func mapView(_ mapView: MKMapView, regionDidChangeAnimated",1)[1].split("func mapView(",1)[0]
+assert "abs(log(width / previous)) > 0.08" in settled
+assert "setNeedsDisplay()" in settled
+assert not any(action in settled for action in ("removeOverlays", "addOverlays", "removeAnnotations", "addAnnotations", "setRegion", "updateOverlays", "updateMarkers"))
+assert "renderer.createPath()" in view
 assert "map.removeOverlays(map.overlays)" not in view
 assert "map.removeAnnotations(displayedMarkers)" not in view
 assert 'clusteringIdentifier = "friend-country"' in view
 assert "MKClusterAnnotation" in view
-assert "SocialCountryOverlayRenderer(overlay: polygon)" in view
+assert "CountryLandOverlayRenderer(overlay: polygon)" in view
 assert "MKMapRect.world.width * 0.005" not in view
 print("PASS: localized default-on self filter, stable annotations, native clusters, no size-based highlight exclusion", flush=True)
 
@@ -75,7 +79,7 @@ private struct Profile { let id: UUID }
                 WorldGeoJSONLoader.contains(point, polygon: $0)
             }, "Anchor not inside country: \(code)")
             for polygon in shapes {
-                let renderer = SocialCountryOverlayRenderer(overlay: polygon)
+                let renderer = CountryLandOverlayRenderer(overlay: polygon)
                 renderer.createPath()
                 precondition(renderer.path != nil && !renderer.path.isEmpty, "No rendered path for \(code)")
                 // Check actual fill containment, not just a nonempty path.
@@ -90,6 +94,48 @@ private struct Profile { let id: UUID }
                              detail.polygons.reduce(0) { $0 + $1.pointCount }, code)
             }
         }
+        // Every individual land component (not just each country's main
+        // anchor) must remain fillable, including the tiny atolls.
+        var components = 0
+        var rasterTested = 0
+        for country in geometry {
+            let renderer = CountryLandOverlayRenderer(overlay: country)
+            renderer.createPath()
+            renderer.fillColor = .white
+            for polygon in country.polygons {
+                let single = CountryPolygon([polygon]); single.isoCode = "ZZ"
+                let code = country.isoCode ?? "?"
+                guard let location = WorldGeoJSONLoader.socialMapAnchors(for: [single])["ZZ"] else {
+                    fatalError("No interior for \(code)")
+                }
+                let p = renderer.point(for: MKMapPoint(location))
+                precondition(renderer.path.contains(p, using: .evenOdd), "Missing land component for \(code)")
+                components += 1
+                let extent = polygon.boundingMapRect
+                for span in [MKMapRect.world.width, MKMapRect.world.width / 12, max(extent.width, extent.height) * 1.5] {
+                    let zoom = 400 / span
+                    // At this scale a subpixel island is located by its
+                    // photo/cluster rather than an artificial larger polygon.
+                    guard min(extent.width, extent.height) * zoom >= 3 else { continue }
+                    let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                        bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+                    ctx.setFillColor(gray: 0, alpha: 1)
+                    ctx.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+                    ctx.setShouldAntialias(false)
+                    ctx.translateBy(x: 0.5, y: 0.5)
+                    ctx.scaleBy(x: zoom, y: zoom)
+                    ctx.translateBy(x: -p.x, y: -p.y)
+                    ctx.setFillColor(gray: 1, alpha: 1)
+                    let mp = MKMapPoint(location)
+                    let tile = MKMapRect(x: mp.x - 0.5 / zoom, y: mp.y - 0.5 / zoom, width: 1 / zoom, height: 1 / zoom)
+                    precondition(renderer.canDraw(tile, zoomScale: zoom))
+                    renderer.draw(tile, zoomScale: zoom, in: ctx)
+                    precondition(ctx.data!.load(as: UInt8.self) != 0, "Missing rendered interior for \(code) at span \(span)")
+                    rasterTested += 1
+                }
+            }
+        }
+        print("PASS: \(components) independent land components, \(rasterTested) visible-scale raster fills")
         let qatar = byCode["QA"]!
         precondition(qatar.allSatisfy(\.isFocusedDetail), "Qatar used coarse geometry")
         precondition(qatar.contains { max($0.boundingMapRect.width, $0.boundingMapRect.height) < MKMapRect.world.width * 0.005 },
@@ -110,7 +156,7 @@ private struct Profile { let id: UUID }
         let fakeAnchor = WorldGeoJSONLoader.socialMapAnchors(for: [fake])["ZZ"]!
         precondition(WorldGeoJSONLoader.contains(MKMapPoint(fakeAnchor), polygon: land))
         precondition(!WorldGeoJSONLoader.contains(p(15000, 15000), polygon: land))
-        let holeRenderer = SocialCountryOverlayRenderer(overlay: fake)
+        let holeRenderer = CountryLandOverlayRenderer(overlay: fake)
         holeRenderer.createPath()
         precondition(!holeRenderer.path.contains(holeRenderer.point(for: p(15000, 15000)), using: .evenOdd))
         precondition(holeRenderer.path.contains(holeRenderer.point(for: p(11000, 11000)), using: .evenOdd))
@@ -128,7 +174,7 @@ with tempfile.TemporaryDirectory(prefix="taf-social-map-qa-") as root:
     with (app / "Info.plist").open("wb") as f:
         plistlib.dump({"CFBundleIdentifier": "com.travelaf.socialmapqa", "CFBundleExecutable": "MapQA",
                        "CFBundleName": "MapQA", "CFBundlePackageType": "APPL"}, f)
-    for source in [RES / "country_detail_boundaries.geo.json", GEO / "travelaf.world.simplified.geo.json"]:
+    for source in [*sorted(RES.glob("country_detail_boundaries*.geo.json")), GEO / "travelaf.world.simplified.geo.json"]:
         shutil.copy2(source, resources / source.name)
     test = tmp / "main.swift"
     snapshot_source = view.split("private struct FriendMapSnapshot {", 1)[1].split("\n@MainActor", 1)[0]

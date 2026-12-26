@@ -90,13 +90,13 @@ final class DiscoveryMapCoordinator: NSObject, MKMapViewDelegate {
         for overlay in mapView.overlays.reversed() {
             guard let polygon = overlay as? CountryPolygon else { continue }
             guard !RestrictedTerritoryCatalog.contains(polygon.isoCode ?? "") else { continue }
-            guard let renderer = mapView.renderer(for: overlay) as? MKMultiPolygonRenderer else { continue }
+            guard let renderer = mapView.renderer(for: overlay) as? CountryLandOverlayRenderer else { continue }
             
             if renderer.path == nil { renderer.createPath() }
             let point = renderer.point(for: mapPoint)
             
             if let path = renderer.path,
-               path.contains(point) {
+               path.contains(point, using: .evenOdd) {
                 
                 let identifier: String? = {
                     if let iso = polygon.isoCode, iso != "-99" {

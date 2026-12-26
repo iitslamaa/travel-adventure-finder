@@ -12,14 +12,17 @@ class CountryPolygon: MKMultiPolygon {
     var isFocusedDetail = false
 }
 
-/// Keep the social overlay path independent of MapKit's multipolygon
-/// level-of-detail simplification. The native renderer can omit an entire
-/// mainland in a multi-island country at regional zoom (e.g. Germany on
-/// iOS 17.5), then draw it when the camera moves closer. Build one immutable
-/// path in renderer coordinates; MapKit can reuse it as the camera moves.
-final class SocialCountryOverlayRenderer: MKOverlayPathRenderer {
+/// Keep land overlays independent of MapKit's polygon level-of-detail
+/// simplification and cached tile fills. Reuse one immutable renderer-space
+/// path for each overlay at all zooms, preserving interior holes and islands.
+final class CountryLandOverlayRenderer: MKOverlayPathRenderer {
     override func createPath() {
-        guard let country = overlay as? CountryPolygon else {
+        let polygons: [MKPolygon]
+        if let polygon = overlay as? MKPolygon {
+            polygons = [polygon]
+        } else if let multi = overlay as? MKMultiPolygon {
+            polygons = multi.polygons
+        } else {
             path = CGMutablePath()
             return
         }
@@ -33,11 +36,11 @@ final class SocialCountryOverlayRenderer: MKOverlayPathRenderer {
             }
             outline.closeSubpath()
         }
-        for polygon in country.polygons {
+        for polygon in polygons {
             addRing(polygon)
             for hole in polygon.interiorPolygons ?? [] { addRing(hole) }
         }
-        path = outline
+        path = outline.copy()
     }
 
     override func fillPath(_ path: CGPath, in context: CGContext) {
@@ -46,6 +49,33 @@ final class SocialCountryOverlayRenderer: MKOverlayPathRenderer {
         context.addPath(path)
         context.drawPath(using: .eoFill)
     }
+
+    // MapKit's inherited path renderer can cache an incomplete tile at a
+    // world/region boundary. Draw the same immutable path in every requested
+    // tile, using the tile's context transform and clip supplied by MapKit.
+    // This avoids its internal path simplification and tile culling.
+    override func canDraw(_ mapRect: MKMapRect, zoomScale: MKZoomScale) -> Bool {
+        path != nil && !path.isEmpty
+    }
+
+    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
+        guard let path, !path.isEmpty, zoomScale > 0 else { return }
+        context.saveGState()
+        if let fillColor, fillColor.cgColor.alpha > 0 {
+            context.setFillColor(fillColor.cgColor)
+            fillPath(path, in: context)
+        }
+        if let strokeColor, strokeColor.cgColor.alpha > 0, lineWidth > 0 {
+            context.setStrokeColor(strokeColor.cgColor)
+            context.setLineWidth(lineWidth / zoomScale)
+            context.setLineJoin(lineJoin)
+            context.setLineCap(lineCap)
+            context.addPath(path)
+            context.strokePath()
+        }
+        context.restoreGState()
+    }
+
 }
 
 struct WorldGeoJSONLoader {
@@ -71,10 +101,17 @@ struct WorldGeoJSONLoader {
     }
 
     private static let cachedDetailBoundaries: [String: DetailBoundary] = {
-        guard let url = Bundle.main.url(forResource: "country_detail_boundaries", withExtension: "geo.json"),
-              let data = try? Data(contentsOf: url),
-              let objects = try? MKGeoJSONDecoder().decode(data) else {
-            return [:]
+        // Keep the independently licensed overrides separate on disk.
+        // Decode in priority order so a missing or invalid supplemental
+        // resource safely retains the previously bundled country geometry.
+        let resources = ["country_detail_boundaries",
+                         "country_detail_boundaries_extra",
+                         "country_detail_boundaries_odbl"]
+        let objects: [MKGeoJSONObject] = resources.flatMap { name -> [MKGeoJSONObject] in
+            guard let url = Bundle.main.url(forResource: name, withExtension: "geo.json"),
+                  let data = try? Data(contentsOf: url),
+                  let decoded = try? MKGeoJSONDecoder().decode(data) else { return [] }
+            return decoded
         }
 
         var boundaries: [String: DetailBoundary] = [:]

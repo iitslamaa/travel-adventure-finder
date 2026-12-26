@@ -249,7 +249,9 @@ struct FriendMapView: View {
                     Spacer(minLength: 0)
                     HStack {
                         Spacer(minLength: 0)
-                        Link("geoBoundaries · ABS", destination: URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html")!)
+                        Link(destination: URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html")!) {
+                            Text(verbatim: "© OpenStreetMap · geoBoundaries · ABS")
+                        }
                             .font(.caption2)
                             .foregroundStyle(Theme.ink)
                             .padding(5)
@@ -567,6 +569,7 @@ private struct FriendTravelMap: UIViewRepresentable {
         private var layer: FriendMapLayer = .visited
         private var people: [String: [Profile]] = [:]
         private var signature: [String: [String]] = [:]
+        private var lastSettledMapWidth: Double?
 
         func install(_ polygons: [CountryPolygon], anchors: [String: CLLocationCoordinate2D], on map: MKMapView) {
             geometry = polygons
@@ -578,6 +581,7 @@ private struct FriendTravelMap: UIViewRepresentable {
                 center: CLLocationCoordinate2D(latitude: 13, longitude: 0),
                 span: MKCoordinateSpan(latitudeDelta: 146, longitudeDelta: 360)
             ), animated: false)
+            lastSettledMapWidth = map.visibleMapRect.width
             updateOverlays(on: map, restyle: false)
             updateMarkers(on: map)
         }
@@ -603,7 +607,7 @@ private struct FriendTravelMap: UIViewRepresentable {
                 if let existing = displayedOverlays[code] {
                     if restyle {
                         for polygon in existing {
-                            if let renderer = map.renderer(for: polygon) as? SocialCountryOverlayRenderer {
+                            if let renderer = map.renderer(for: polygon) as? CountryLandOverlayRenderer {
                                 style(renderer, polygon: polygon)
                                 renderer.setNeedsDisplay()
                             }
@@ -663,7 +667,7 @@ private struct FriendTravelMap: UIViewRepresentable {
             view.canShowCallout = false
         }
 
-        private func style(_ renderer: SocialCountryOverlayRenderer, polygon: CountryPolygon) {
+        private func style(_ renderer: CountryLandOverlayRenderer, polygon: CountryPolygon) {
             let highlighted = polygon.isoCode.flatMap { people[$0] }?.isEmpty == false
             renderer.fillColor = highlighted ? layer.tint.withAlphaComponent(0.34) : UIColor.clear
             renderer.strokeColor = highlighted ? layer.tint.withAlphaComponent(0.8) : UIColor.clear
@@ -675,9 +679,28 @@ private struct FriendTravelMap: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             guard let polygon = overlay as? CountryPolygon else { return MKOverlayRenderer(overlay: overlay) }
-            let renderer = SocialCountryOverlayRenderer(overlay: polygon)
+            let renderer = CountryLandOverlayRenderer(overlay: polygon)
+            // Prepare the immutable path before MapKit can request tiles on
+            // background rendering threads. Avoid lazy creation during draw.
+            renderer.createPath()
             style(renderer, polygon: polygon)
             return renderer
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            let visible = mapView.visibleMapRect
+            let width = visible.width
+            guard width.isFinite, width > 0 else { return }
+            let previous = lastSettledMapWidth
+            lastSettledMapWidth = width
+            // MapKit can retain a partially rasterized tile when the camera
+            // changes zoom levels. Repaint existing visible paths once after
+            // a meaningful zoom settles, never during a drag or ordinary pan.
+            // Do not remove overlays, annotations, or touch the camera.
+            guard let previous, abs(log(width / previous)) > 0.08 else { return }
+            for polygon in displayedOverlays.values.joined() where polygon.boundingMapRect.intersects(visible) {
+                mapView.renderer(for: polygon)?.setNeedsDisplay()
+            }
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {

@@ -383,7 +383,15 @@ def main():
         features.append({"type": "Feature", "properties": properties, "geometry": rounded_geometry(geom)})
     assert (set(HIGH_RES) | set(ABS_NAMES)).issubset({c["iso"] for c in credits}), "High resolution candidates missing"
     OUTPUT.write_text(json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
-    CREDITS.write_text(credits_html(credits), encoding="utf-8")
+    document = credits_html(credits)
+    # Regenerating the base resource must not silently drop the independently
+    # licensed supplemental data's attribution and download link.
+    marker = "<!-- EXTRA BOUNDARIES START -->"
+    if CREDITS.exists():
+        existing = CREDITS.read_text(encoding="utf-8")
+        if marker in existing:
+            document = document.split("</body>", 1)[0] + marker + existing.split(marker, 1)[1]
+    CREDITS.write_text(document, encoding="utf-8")
     print(f"{len(features)} higher-precision country previews ({len(credits)} higher-resolution attributed sources); {OUTPUT.stat().st_size:,} bytes")
     for f in features:
         iso = f["properties"]["ISO_A2"]

@@ -2857,19 +2857,11 @@ private struct CountryStaticMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            let renderer: MKOverlayPathRenderer
-            if let polygon = overlay as? MKPolygon {
-                // Draw each detail island/landmass separately, keeping its
-                // interior rings. Avoid a dense multi-polygon fill path at
-                // the high zoom of a small country preview.
-                renderer = MKPolygonRenderer(polygon: polygon)
-            } else if let polygon = overlay as? CountryPolygon {
-                // Unchanged legacy renderer for countries using the
-                // existing generalized outline.
-                renderer = MKMultiPolygonRenderer(overlay: polygon)
-            } else {
+            guard overlay is MKPolygon || overlay is CountryPolygon else {
                 return MKOverlayRenderer(overlay: overlay)
             }
+            let renderer = CountryLandOverlayRenderer(overlay: overlay)
+            renderer.createPath()
             renderer.fillColor = UIColor(red: 1.0, green: 0.82, blue: 0.0, alpha: 0.32)
             renderer.strokeColor = UIColor(red: 1.0, green: 0.45, blue: 0.0, alpha: 0.92)
             renderer.lineWidth = 1.6

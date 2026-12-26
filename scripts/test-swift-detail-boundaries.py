@@ -85,6 +85,38 @@ assert len(shape(features["ID"]["geometry"]).geoms) >= 190
 print(f"PASS: {len(features)} valid higher-precision country geometries; {len(attributed)} attributed higher-resolution sources")
 print(f"PASS: {len(seeds)} catalog countries covered by both original datasets with explicit UM separation")
 
+# Supplemental datasets must stay separate and override only the audited locations.
+extras = [RES for RES in (RESOURCE.with_name("country_detail_boundaries_extra.geo.json"),
+                          RESOURCE.with_name("country_detail_boundaries_odbl.geo.json"))]
+override_features = {}
+for path in extras:
+    collection = json.loads(path.read_text())
+    for f in collection["features"]:
+        iso = f["properties"]["ISO_A2"]
+        assert iso not in override_features and iso in features, iso
+        g = shape(f["geometry"])
+        assert g.is_valid and not g.is_empty, iso
+        assert vertex_count(g) > vertex_count(shape(features[iso]["geometry"])), iso
+        assert f["properties"]["source_sha256"] and f["properties"]["license"], iso
+        if path.name.endswith("_odbl.geo.json"):
+            assert "ODbL" in collection["license"] and "Open Database License" in f["properties"]["license"], iso
+        else:
+            assert "Open Database License" not in f["properties"]["license"], iso
+        assert f"({iso})" in credits, iso
+        override_features[iso] = f
+assert set(override_features) == set("BH BV GD GG GP HM JE KM LI MC MF MO NR NU SG SM SX TC TK VC VI WS".split())
+assert shape(override_features["MF"]["geometry"]).intersection(shape(override_features["SX"]["geometry"])).area < 1e-9
+for iso, coords in {"VI":[(-64.75,17.73),(-64.93,18.34),(-64.73,18.34)],
+                    "HM":[(73.50,-53.10),(72.60,-53.04)],
+                    "TK":[(-172.50,-8.55),(-171.85,-9.17),(-171.22,-9.39)]}.items():
+    # All major island groups remain represented within a small local radius.
+    from shapely.geometry import Point
+    geometry = shape(override_features[iso]["geometry"])
+    for lon,lat in coords:
+        assert geometry.distance(Point(lon,lat)) < .12, (iso,lon,lat)
+effective = features | override_features
+print(f"PASS: {len(override_features)} additional higher-precision destinations; separate attribution and land coverage")
+
 harness = r'''
 import Foundation
 import MapKit
@@ -133,7 +165,7 @@ import MapKit
                 let detailPoints = detail.polygons.reduce(0) { $0 + $1.pointCount }
                 precondition(worldPoints == detailPoints, "World and detail geometry diverged: \(iso)")
                 for polygon in focused {
-                    let renderer = MKMultiPolygonRenderer(multiPolygon: polygon)
+                    let renderer = CountryLandOverlayRenderer(overlay: polygon)
                     renderer.createPath()
                     precondition(renderer.path != nil && !renderer.path.isEmpty, iso)
                 }
@@ -144,9 +176,9 @@ import MapKit
                 precondition(!rect.isEmpty && !rect.isNull && rect.width.isFinite && rect.height.isFinite, iso)
                 let renderer: MKOverlayPathRenderer
                 if let polygon = overlay as? MKPolygon {
-                    renderer = MKPolygonRenderer(polygon: polygon)
+                    renderer = CountryLandOverlayRenderer(overlay: polygon)
                 } else if let polygon = overlay as? MKMultiPolygon {
-                    renderer = MKMultiPolygonRenderer(multiPolygon: polygon)
+                    renderer = CountryLandOverlayRenderer(overlay: polygon)
                 } else { fatalError("Unknown overlay for \(iso)") }
                 renderer.createPath()
                 precondition(renderer.path != nil && !renderer.path.isEmpty, "Empty render path: \(iso)")
@@ -187,7 +219,7 @@ import MapKit
             for polygon in boundary.polygons {
                 let rect = polygon.boundingMapRect
                 precondition(!rect.isEmpty && !rect.isNull, iso)
-                let renderer = MKPolygonRenderer(polygon: polygon)
+                let renderer = CountryLandOverlayRenderer(overlay: polygon)
                 renderer.createPath()
                 precondition(renderer.path != nil && !renderer.path.isEmpty, "Empty render path: \(iso)")
             }
@@ -196,8 +228,8 @@ import MapKit
         precondition(WorldGeoJSONLoader.detailBoundary(for: "AL") == nil)
         precondition(WorldGeoJSONLoader.detailBoundary(for: "NZ") == nil)
         precondition(WorldGeoJSONLoader.detailBoundary(for: "zz") == nil)
-        for iso in ["MC", "NR", "SX"] {
-            precondition(!WorldGeoJSONLoader.hasReliableCloseUpBoundary(for: iso), "Coarse island should not be shaded: \(iso)")
+        for iso in "BH BV GD GG GP HM JE KM LI MC MF MO NR NU SG SM SX TC TK VC VI WS".split(separator: " ").map(String.init) {
+            precondition(WorldGeoJSONLoader.hasReliableCloseUpBoundary(for: iso), "Vetted boundary should be shaded: \(iso)")
         }
         print("PASS: all selected world map polygons match the detail source; unsafe close-up outlines are suppressed")
         print("PASS: real MapKit decoded and rendered all \(count + legacyCount) country detail overlays (\(count) precise; \(legacyCount) legacy)")
@@ -216,14 +248,15 @@ with tempfile.TemporaryDirectory(prefix="taf-map-qa-") as directory:
     with (app / "Info.plist").open("wb") as f:
         plistlib.dump({"CFBundleIdentifier": "com.travelaf.mapqa", "CFBundleExecutable": "MapQA",
                        "CFBundleName": "MapQA", "CFBundlePackageType": "APPL"}, f)
-    for path in [RESOURCE, FULL, SIMPLE]:
+    for path in [RESOURCE, *extras, FULL, SIMPLE]:
         shutil.copy2(path, resources / path.name)
     test = tmp / "main.swift"
     resolver = (IOS / "Features/CountryDetail/Views/CountryDetailView.swift").read_text().split("enum CountryMapRegionResolver", 1)[1]
     test.write_text(harness + "\nenum CountryMapRegionResolver" + resolver)
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(tmp / "ModuleCache"),
                     "-framework", "MapKit", str(SOURCE), str(test), "-o", str(executable)], check=True)
-    args = [f"{iso}:{vertex_count(shape(features[iso]['geometry'])) if iso in features else 0}:{int(iso in geoboundaries)}" for iso in sorted(seeds)]
+    args = [f"{iso}:{vertex_count(shape(effective[iso]['geometry'])) if iso in effective else 0}:{int(iso in effective and effective[iso]['properties']['source'] == 'geoBoundaries')}" for iso in sorted(seeds)]
     subprocess.run([str(executable), *args], check=True)
-    (resources / RESOURCE.name).unlink()
+    for path in [RESOURCE, *extras]:
+        (resources / path.name).unlink()
     subprocess.run([str(executable), "--missing"], check=True)
