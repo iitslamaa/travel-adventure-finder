@@ -5390,7 +5390,20 @@ private struct TripPlannerComposerView: View {
     }
 }
 
+private enum TripPlannerWorkspaceMode {
+    case itinerary
+    case preparation
+
+    var title: String {
+        switch self {
+        case .itinerary: return String(localized: "trip_planner.itinerary.title")
+        case .preparation: return String(localized: "trip_planner.workspace.preparation")
+        }
+    }
+}
+
 private struct TripPlannerChecklistPresentation {
+    let mode: TripPlannerWorkspaceMode
     let trip: TripPlannerTrip
     let actorId: UUID?
     let actorName: String
@@ -5443,8 +5456,6 @@ private struct TripPlannerDetailView: View {
     @State private var travelerProfiles: [UUID: Profile] = [:]
     @State private var groupLanguageScoresByCountry: [String: Int] = [:]
     @State private var groupVisaNeeds: [TripPlannerTravelerVisaNeed] = []
-    @State private var showingDeleteOptions = false
-    @State private var pendingDeleteChoice: TripPlannerDeleteChoice?
     @State private var checklistPresentation: TripPlannerChecklistPresentation?
     @State private var isShowingChecklistEditor = false
     @State private var selectedCountryForDetail: Country?
@@ -5641,10 +5652,16 @@ private struct TripPlannerDetailView: View {
     // trip name already displayed in the scrapbook title banner.
     private var tripOverviewSection: some View {
         VStack(spacing: 0) {
-            NavigationLink {
-                TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: saveTripChanges)
-            } label: {
-                HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                NavigationLink {
+                    TripPlannerDatesDetailPage(
+                        tripStore: tripStore,
+                        initialTrip: trip,
+                        isGroupTrip: isDisplayedGroupTrip,
+                        onSave: saveTripChanges,
+                        onAddToCalendar: onAddToCalendar
+                    )
+                } label: {
                     TripPlannerOverviewFieldLabel(
                         title: String(localized: "trip_planner.availability.trip_dates"),
                         systemImage: "calendar"
@@ -5654,12 +5671,20 @@ private struct TripPlannerDetailView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.ink)
                     }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("tripPlanner.overview.dates")
+
+                NavigationLink {
+                    TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: saveTripChanges)
+                } label: {
                     TripPlannerOverviewEditGlyph()
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("common.edit"))
+                .accessibilityValue(Text("trip_planner.availability.trip_dates"))
+                .accessibilityIdentifier("tripPlanner.overview.editDates")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("tripPlanner.overview.dates")
 
             TripPlannerOverviewDivider()
 
@@ -5905,9 +5930,26 @@ private struct TripPlannerDetailView: View {
         }
     }
 
+    private var itinerarySection: some View {
+        Button {
+            openChecklistEditor(mode: .itinerary)
+        } label: {
+            TripPlannerOverviewToolRow(
+                title: String(localized: "trip_planner.itinerary.title"),
+                systemImage: "map",
+                subtitle: TripPlannerDateFormatter.rangeText(start: trip.startDate, end: trip.endDate)
+                    ?? String(localized: "trip_planner.stats.add_dates")
+            ) {
+                EmptyView()
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("tripPlanner.overview.itinerary")
+    }
+
     private var checklistSection: some View {
         Button {
-            openChecklistEditor()
+            openChecklistEditor(mode: .preparation)
         } label: {
             TripPlannerChecklistPreviewSection(
                 trip: syncedTrip,
@@ -5972,74 +6014,19 @@ private struct TripPlannerDetailView: View {
         .accessibilityIdentifier("tripPlanner.overview.stats")
     }
 
-    private var availabilitySectionLink: some View {
-        NavigationLink {
-            TripPlannerAvailabilityDetailPage(
-                tripStore: tripStore,
-                initialTrip: syncedTrip,
-                onSave: saveTripChanges
-            )
-        } label: {
-            TripPlannerOverviewToolRow(
-                title: String(localized: "trip_planner.availability.title"),
-                systemImage: "calendar.badge.clock",
-                subtitle: trip.availability.isEmpty
-                    ? String(localized: "trip_planner.availability.no_one_added")
-                    : String(localized: "trip_planner.availability.suggested_windows")
-            ) {
-                EmptyView()
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("tripPlanner.overview.availability")
-    }
-
     private var planningToolsSection: some View {
         VStack(spacing: 0) {
+            itinerarySection
+            TripPlannerOverviewDivider()
             checklistSection
             TripPlannerOverviewDivider()
             expensesSectionLink
             TripPlannerOverviewDivider()
             statsSectionLink
-            if isDisplayedGroupTrip {
-                TripPlannerOverviewDivider()
-                availabilitySectionLink
-            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
         .background(Theme.listCardBackground(corner: 24))
-    }
-
-    private var tripActions: some View {
-        HStack(spacing: 12) {
-            if trip.startDate != nil, trip.endDate != nil {
-                Button {
-                    onAddToCalendar(trip)
-                } label: {
-                    Label("trip_planner.actions.add_to_calendar", systemImage: "calendar.badge.plus")
-                        .font(.footnote.weight(.semibold))
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-            }
-
-            Spacer(minLength: 8)
-
-            Button(role: .destructive) {
-                showingDeleteOptions = true
-            } label: {
-                Label("trip_planner.actions.delete_trip", systemImage: "trash")
-                    .font(.footnote.weight(.semibold))
-                    .frame(minHeight: 44)
-                    .foregroundStyle(Color(red: 0.64, green: 0.20, blue: 0.16))
-            }
-            .buttonStyle(.plain)
-        }
-        .foregroundStyle(Theme.ink)
-        .multilineTextAlignment(.leading)
-        .padding(.horizontal, 14)
-        .background(Theme.listCardBackground(corner: 20))
     }
 
     var body: some View {
@@ -6054,7 +6041,6 @@ private struct TripPlannerDetailView: View {
                     VStack(spacing: 14) {
                         tripOverviewSection
                         planningToolsSection
-                        tripActions
                     }
                     .padding(.horizontal, Theme.pageHorizontalInset)
                     .padding(.top, 18)
@@ -6068,7 +6054,7 @@ private struct TripPlannerDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .tripPlannerNavigationChrome {
             NavigationLink {
-                TripPlannerBasicsEditorView(trip: trip, onSave: saveTripChanges)
+                TripPlannerBasicsEditorView(trip: trip, onDelete: onDelete, onSave: saveTripChanges)
             } label: {
                 TripPlannerOverviewHeaderEditGlyph()
             }
@@ -6076,42 +6062,6 @@ private struct TripPlannerDetailView: View {
             .accessibilityLabel(Text("trip_planner.detail.trip_details"))
             .accessibilityHint(Text("common.edit"))
             .accessibilityIdentifier("tripPlanner.overview.editBasics")
-        }
-        .confirmationDialog(String(localized: "trip_planner.delete.title"), isPresented: $showingDeleteOptions) {
-            Button(String(localized: "trip_planner.delete.for_me"), role: .destructive) {
-                pendingDeleteChoice = .justMe
-            }
-
-            Button(String(localized: "trip_planner.delete.for_everyone"), role: .destructive) {
-                pendingDeleteChoice = .everyone
-            }
-
-            Button(String(localized: "common.cancel"), role: .cancel) {}
-        } message: {
-            Text("trip_planner.delete.options_message")
-        }
-        .alert(
-            pendingDeleteChoice?.confirmationTitle ?? String(localized: "trip_planner.delete.title"),
-            isPresented: Binding(
-                get: { pendingDeleteChoice != nil },
-                set: { newValue in
-                    if !newValue {
-                        pendingDeleteChoice = nil
-                    }
-                }
-            ),
-            presenting: pendingDeleteChoice
-        ) { choice in
-            Button(choice.title, role: .destructive) {
-                onDelete(choice)
-                pendingDeleteChoice = nil
-            }
-
-            Button(String(localized: "common.cancel"), role: .cancel) {
-                pendingDeleteChoice = nil
-            }
-        } message: { choice in
-            Text(choice.confirmationMessage)
         }
         .pageRefresh(scope: trip.id.uuidString) {
             await tripStore.refresh()
@@ -6125,6 +6075,7 @@ private struct TripPlannerDetailView: View {
             if let presentation = checklistPresentation {
                 TripPlannerChecklistEditorView(
                     tripStore: tripStore,
+                    mode: presentation.mode,
                     trip: presentation.trip,
                     actorId: presentation.actorId,
                     actorName: presentation.actorName,
@@ -6145,8 +6096,9 @@ private struct TripPlannerDetailView: View {
         ownerSnapshot = latest.effectiveOwnerSnapshot
     }
 
-    private func openChecklistEditor() {
+    private func openChecklistEditor(mode: TripPlannerWorkspaceMode) {
         checklistPresentation = TripPlannerChecklistPresentation(
+            mode: mode,
             trip: syncedTrip,
             actorId: sessionManager.userId,
             actorName: checklistActorName,
@@ -6470,6 +6422,82 @@ private struct TripPlannerOverviewCollectionPage<Trailing: View, Content: View>:
     }
 }
 
+private struct TripPlannerDatesDetailPage: View {
+    @ObservedObject var tripStore: TripPlannerStore
+    let initialTrip: TripPlannerTrip
+    let isGroupTrip: Bool
+    let onSave: (TripPlannerTrip) -> Void
+    let onAddToCalendar: (TripPlannerTrip) -> Void
+
+    private var trip: TripPlannerTrip {
+        tripStore.trips.first(where: { $0.id == initialTrip.id }) ?? initialTrip
+    }
+
+    var body: some View {
+        TripPlannerOverviewCollectionPage(
+            title: String(localized: "trip_planner.availability.trip_dates"),
+            trailing: {
+                NavigationLink {
+                    TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: onSave)
+                } label: {
+                    TripPlannerOverviewHeaderEditGlyph()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("common.edit"))
+            }
+        ) {
+            VStack(spacing: 0) {
+                NavigationLink {
+                    TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: onSave)
+                } label: {
+                    TripPlannerOverviewToolRow(
+                        title: TripPlannerDateFormatter.rangeText(start: trip.startDate, end: trip.endDate)
+                            ?? String(localized: "trip_planner.stats.add_dates"),
+                        systemImage: "calendar",
+                        subtitle: ""
+                    ) { EmptyView() }
+                }
+                .buttonStyle(.plain)
+
+                if isGroupTrip {
+                    TripPlannerOverviewDivider()
+                    NavigationLink {
+                        TripPlannerAvailabilityDetailPage(tripStore: tripStore, initialTrip: trip, onSave: onSave)
+                    } label: {
+                        TripPlannerOverviewToolRow(
+                            title: String(localized: "trip_planner.availability.title"),
+                            systemImage: "calendar.badge.clock",
+                            subtitle: String(localized: "trip_planner.availability.suggested_windows")
+                        ) { EmptyView() }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tripPlanner.overview.availability")
+                }
+
+                if trip.startDate != nil, trip.endDate != nil {
+                    TripPlannerOverviewDivider()
+                    Button {
+                        onAddToCalendar(trip)
+                    } label: {
+                        TripPlannerOverviewToolRow(
+                            title: String(localized: "trip_planner.actions.add_to_calendar"),
+                            systemImage: "calendar.badge.plus",
+                            subtitle: ""
+                        ) { EmptyView() }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Theme.listCardBackground(corner: 24))
+        }
+        .pageRefresh(scope: initialTrip.id.uuidString) {
+            await tripStore.refresh()
+        }
+    }
+}
+
 private struct TripPlannerAvailabilityDetailPage: View {
     @ObservedObject var tripStore: TripPlannerStore
     let initialTrip: TripPlannerTrip
@@ -6504,6 +6532,9 @@ private struct TripPlannerBasicsEditorView: View {
     let trip: TripPlannerTrip
     let datesOnly: Bool
     let onSave: (TripPlannerTrip) -> Void
+    let onDelete: ((TripPlannerDeleteChoice) -> Void)?
+    @State private var showingDeleteOptions = false
+    @State private var pendingDeleteChoice: TripPlannerDeleteChoice?
 
     @State private var title: String
     @State private var notes: String
@@ -6513,10 +6544,11 @@ private struct TripPlannerBasicsEditorView: View {
 
     private let profileService = ProfileService(supabase: SupabaseManager.shared)
 
-    init(trip: TripPlannerTrip, datesOnly: Bool = false, onSave: @escaping (TripPlannerTrip) -> Void) {
+    init(trip: TripPlannerTrip, datesOnly: Bool = false, onDelete: ((TripPlannerDeleteChoice) -> Void)? = nil, onSave: @escaping (TripPlannerTrip) -> Void) {
         self.trip = trip
         self.datesOnly = datesOnly
         self.onSave = onSave
+        self.onDelete = onDelete
         _title = State(initialValue: trip.title)
         _notes = State(initialValue: trip.notes)
         _includeDates = State(initialValue: trip.startDate != nil || trip.endDate != nil)
@@ -6535,6 +6567,7 @@ private struct TripPlannerBasicsEditorView: View {
                     : String(localized: "trip_planner.detail.trip_details"))
 
                 ScrollView {
+                    VStack(spacing: 14) {
                     TripPlannerSectionCard(
                         title: datesOnly ? String(localized: "trip_planner.availability.label_dates") : String(localized: "trip_planner.detail.basics"),
                         subtitle: ""
@@ -6567,6 +6600,19 @@ private struct TripPlannerBasicsEditorView: View {
                                     .tint(.black)
                             }
                         }
+                    }
+                    if onDelete != nil {
+                        Button(role: .destructive) {
+                            showingDeleteOptions = true
+                        } label: {
+                            Label("trip_planner.actions.delete_trip", systemImage: "trash")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundStyle(Color(red: 0.64, green: 0.20, blue: 0.16))
+                        }
+                        .buttonStyle(.plain)
+                        .background(Theme.listCardBackground(corner: 20))
+                    }
                     }
                     .padding(.horizontal, Theme.pageHorizontalInset)
                     .padding(.top, 18)
@@ -6615,6 +6661,43 @@ private struct TripPlannerBasicsEditorView: View {
             }
             .foregroundStyle(.black)
             .font(.system(size: 17, weight: .semibold))
+        }
+        .confirmationDialog(String(localized: "trip_planner.delete.title"), isPresented: $showingDeleteOptions) {
+            Button(String(localized: "trip_planner.delete.for_me"), role: .destructive) {
+                pendingDeleteChoice = .justMe
+            }
+
+            Button(String(localized: "trip_planner.delete.for_everyone"), role: .destructive) {
+                pendingDeleteChoice = .everyone
+            }
+
+            Button(String(localized: "common.cancel"), role: .cancel) {}
+        } message: {
+            Text("trip_planner.delete.options_message")
+        }
+        .alert(
+            pendingDeleteChoice?.confirmationTitle ?? String(localized: "trip_planner.delete.title"),
+            isPresented: Binding(
+                get: { pendingDeleteChoice != nil },
+                set: { newValue in
+                    if !newValue {
+                        pendingDeleteChoice = nil
+                    }
+                }
+            ),
+            presenting: pendingDeleteChoice
+        ) { choice in
+            Button(choice.title, role: .destructive) {
+                onDelete?(choice)
+                dismiss()
+                pendingDeleteChoice = nil
+            }
+
+            Button(String(localized: "common.cancel"), role: .cancel) {
+                pendingDeleteChoice = nil
+            }
+        } message: { choice in
+            Text(choice.confirmationMessage)
         }
         .onChange(of: startDate) { _, newValue in
             if endDate < newValue {
@@ -8830,12 +8913,26 @@ private struct TripPlannerDayPlanRow: View {
     }
 }
 
-private struct TripPlannerChecklistPreviewEntry: Identifiable {
-    let id: UUID
-    let title: String
-    let subtitle: String
-    let isCompleted: Bool
-    let completedByName: String?
+private struct TripPlannerPendingReservation: Identifiable {
+    let day: TripPlannerDayPlan
+    let item: TripPlannerChecklistItem
+    var id: UUID { item.expenseSyncKey }
+
+    static func collect(from plans: [TripPlannerDayPlan]) -> [Self] {
+        var seen = Set<UUID>()
+        return plans.sorted { $0.date < $1.date }.flatMap { plan -> [Self] in
+            plan.checklistItems.compactMap { item -> Self? in
+                guard [.accommodation, .transportBooking, .attractionTickets, .reservation].contains(item.category),
+                      !item.isCompleted else { return nil }
+                let placeholder = (item.category == .accommodation && item.title == TripPlannerChecklistTemplates.accommodationTitle)
+                    || (item.category == .transportBooking && item.title == TripPlannerChecklistTemplates.transportationTitle)
+                guard !placeholder || !item.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || item.hasLinkedExpenseDetails else { return nil }
+                guard seen.insert(item.expenseSyncKey).inserted else { return nil }
+                return Self(day: plan, item: item)
+            }
+        }
+    }
 }
 
 private struct TripPlannerChecklistPreviewSection: View {
@@ -8843,67 +8940,28 @@ private struct TripPlannerChecklistPreviewSection: View {
     let countries: [Country]
     let groupVisaNeeds: [TripPlannerTravelerVisaNeed]
 
-    private var overallItems: [TripPlannerChecklistItem] {
+    private var preparationItems: [TripPlannerChecklistItem] {
         TripPlannerChecklistBuilder.syncedOverallChecklistItems(
             existingItems: trip.overallChecklistItems,
             countries: countries,
             groupVisaNeeds: groupVisaNeeds
-        )
-    }
-
-    private var dayPlans: [TripPlannerDayPlan] {
-        TripPlannerDayPlanBuilder.syncedDayPlans(
-            existingPlans: trip.dayPlans,
-            startDate: trip.startDate,
-            endDate: trip.endDate,
-            countries: zip(trip.countryIds, trip.countryNames).map { ($0, $1) }
-        )
-    }
-
-    private var previewEntries: [TripPlannerChecklistPreviewEntry] {
-        let overall = overallItems
-            .filter { $0.category != .packing }
-            .map {
-            TripPlannerChecklistPreviewEntry(
-                id: $0.id,
-                title: $0.title,
-                subtitle: $0.category == .visa ? String(localized: "trip_planner.checklist.preview.visas") : String(localized: "trip_planner.checklist.preview.trip_prep"),
-                isCompleted: $0.isCompleted,
-                completedByName: $0.completedByName
-            )
-        }
-
-        let daily = dayPlans.flatMap { plan in
-            plan.checklistItems.map {
-                TripPlannerChecklistPreviewEntry(
-                    id: $0.id,
-                    title: $0.title,
-                    subtitle: AppDateFormatting.dateString(from: plan.date, template: "EEE MMM d"),
-                    isCompleted: $0.isCompleted,
-                    completedByName: $0.completedByName
-                )
-            }
-        }
-
-        return overall + daily
-    }
-
-    private var completedCount: Int {
-        previewEntries.filter(\.isCompleted).count
+        ).filter { $0.category != .packing }
     }
 
     var body: some View {
         TripPlannerOverviewToolRow(
-            title: String(localized: "trip_planner.checklist.title"),
+            title: String(localized: "trip_planner.workspace.preparation"),
             systemImage: "checklist",
-            subtitle: previewEntries.isEmpty
-                ? ""
+            subtitle: preparationItems.isEmpty
+                ? String(localized: "trip_planner.checklist.what_to_pack")
                 : String(localized: "trip_planner.checklist.preview.tasks_completed")
         ) {
-            Text("\(completedCount)/\(previewEntries.count)")
-                .font(.title3.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(Theme.ink)
+            if !preparationItems.isEmpty {
+                Text("\(preparationItems.filter(\.isCompleted).count)/\(preparationItems.count)")
+                    .font(.title3.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.ink)
+            }
         }
     }
 }
@@ -9101,6 +9159,7 @@ private struct TripPlannerChecklistEditorView: View {
     @ObservedObject var tripStore: TripPlannerStore
     @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
 
+    let mode: TripPlannerWorkspaceMode
     @State private var trip: TripPlannerTrip
     let actorId: UUID?
     let actorName: String
@@ -9114,6 +9173,8 @@ private struct TripPlannerChecklistEditorView: View {
     @State private var dayPlans: [TripPlannerDayPlan]
     @State private var selectedMonthPage: Date
     @State private var selectedDayPlanID: UUID?
+    @State private var expandedDayItemID: UUID?
+    @State private var showingMonthCalendar = false
     @State private var isShowingPackingList = false
     @State private var packingProgressEntries: [TripPlannerPackingProgress]
     @State private var packingDraft = TripPlannerPackingDraft(
@@ -9127,7 +9188,10 @@ private struct TripPlannerChecklistEditorView: View {
 
     init(
         tripStore: TripPlannerStore,
+        mode: TripPlannerWorkspaceMode,
         trip: TripPlannerTrip,
+        initialDay: Date? = nil,
+        initialItemID: UUID? = nil,
         actorId: UUID?,
         actorName: String,
         countries: [Country],
@@ -9135,6 +9199,7 @@ private struct TripPlannerChecklistEditorView: View {
         saveAction: TripPlannerTripSaveAction
     ) {
         self.tripStore = tripStore
+        self.mode = mode
         _trip = State(initialValue: trip)
         self.actorId = actorId
         self.actorName = actorName
@@ -9147,11 +9212,12 @@ private struct TripPlannerChecklistEditorView: View {
         )
         self.countryCurrencyCodesByID = currencyContext.codesByCountryID
         self.tripLocalCurrencyCodes = currencyContext.localCurrencyCodes
-        _overallItems = State(initialValue: TripPlannerChecklistBuilder.syncedOverallChecklistItems(
+        let initialOverallItems = TripPlannerChecklistBuilder.syncedOverallChecklistItems(
             existingItems: trip.overallChecklistItems,
             countries: countries,
             groupVisaNeeds: groupVisaNeeds
-        ))
+        )
+        _overallItems = State(initialValue: initialOverallItems)
         _packingProgressEntries = State(initialValue: trip.packingProgressEntries)
         let initialPlans = Self.sanitizedChecklistItemIDs(
             in: TripPlannerDayPlanBuilder.syncedDayPlans(
@@ -9162,21 +9228,17 @@ private struct TripPlannerChecklistEditorView: View {
             )
         )
         _dayPlans = State(initialValue: initialPlans)
-        let initialOverallItems = TripPlannerChecklistBuilder.syncedOverallChecklistItems(
-            existingItems: trip.overallChecklistItems,
-            countries: countries,
-            groupVisaNeeds: groupVisaNeeds
-        )
         let initialSharedPackingEntries = TripPlannerPackingCodec.decodeEntries(
             from: initialOverallItems.first(where: { $0.category == .packing })?.notes ?? ""
         )
-        let initialSelectedDate = initialPlans.first?.date
-            ?? trip.startDate
-            ?? Date()
+        let initialSelection = initialPlans.first { Calendar.current.isDate($0.date, inSameDayAs: initialDay ?? Date()) }
+            ?? initialPlans.first
+        let initialSelectedDate = initialSelection?.date ?? trip.startDate ?? Date()
         _selectedMonthPage = State(
             initialValue: TripPlannerAvailabilityCalculator.startOfMonth(for: initialSelectedDate)
         )
-        _selectedDayPlanID = State(initialValue: initialPlans.first?.id)
+        _selectedDayPlanID = State(initialValue: initialSelection?.id)
+        _expandedDayItemID = State(initialValue: initialItemID)
         _lastSavedSnapshot = State(
             initialValue: TripPlannerChecklistDraftSnapshot(
                 overallItems: initialOverallItems,
@@ -9288,7 +9350,13 @@ private struct TripPlannerChecklistEditorView: View {
     }
 
     private var hasUnsavedChanges: Bool {
-        currentDraftSnapshot != lastSavedSnapshot
+        let current = currentDraftSnapshot
+        switch mode {
+        case .itinerary: return current.dayPlans != lastSavedSnapshot.dayPlans
+        case .preparation:
+            return current.overallItems != lastSavedSnapshot.overallItems
+                || current.packingProgressEntries != lastSavedSnapshot.packingProgressEntries
+        }
     }
 
     private var plannerCurrencyCode: String {
@@ -9318,232 +9386,16 @@ private struct TripPlannerChecklistEditorView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                Theme.titleBanner(String(localized: "trip_planner.checklist.title"))
+                Theme.titleBanner(mode.title)
 
                 ScrollView {
                     VStack(spacing: 18) {
-                        TripPlannerSectionCard(
-                            title: String(localized: "trip_planner.checklist.overall_trip"),
-                            subtitle: ""
-                        ) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                NavigationLink {
-                                    TripPlannerVisaChecklistView(
-                                        overallItems: $overallItems,
-                                        currencyCode: plannerCurrencyCode,
-                                        localCurrencyCodes: tripLocalCurrencyCodes,
-                                        actorId: actorId,
-                                        actorName: actorName
-                                    )
-                                } label: {
-                                    TripPlannerNavigationSectionCard(
-                                        title: String(localized: "trip_planner.checklist.visas"),
-                                        subtitle: visaItems.isEmpty
-                                            ? String(localized: "trip_planner.checklist.no_visa_prep_now")
-                                            : String(
-                                                format: String(localized: "trip_planner.checklist.visa_items_format"),
-                                                locale: AppDisplayLocale.current,
-                                                visaItems.count,
-                                                visaItems.count == 1 ? "" : "s"
-                                            )
-                                    ) {
-                                        EmptyView()
-                                    }
-                                }
-                                .buttonStyle(.plain)
-
-                                NavigationLink {
-                                    TripPlannerAppsToDownloadView(guides: rideAppGuides)
-                                } label: {
-                                    TripPlannerNavigationSectionCard(
-                                        title: String(localized: "trip_planner.apps_to_download.title"),
-                                        subtitle: rideAppSummary
-                                    ) {
-                                        EmptyView()
-                                    }
-                                }
-                                .buttonStyle(.plain)
-
-                                if packingItemIndex != nil {
-                                    Button {
-                                        openPackingList()
-                                    } label: {
-                                        TripPlannerNavigationSectionCard(
-                                            title: String(localized: "trip_planner.checklist.what_to_pack"),
-                                            subtitle: String(localized: "trip_planner.checklist.packing_subtitle")
-                                        ) {
-                                            EmptyView()
-                                        }
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-
-                        TripPlannerSectionCard(
-                            title: String(localized: "trip_planner.checklist.daily_plans"),
-                            subtitle: String(localized: "trip_planner.checklist.daily_plans_subtitle")
-                        ) {
-                            VStack(alignment: .leading, spacing: 14) {
-                                if !monthsToDisplay.isEmpty {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        Text("trip_planner.checklist.select_day")
-                                            .font(.system(size: 13, weight: .bold))
-                                            .foregroundStyle(.black.opacity(0.72))
-
-                                        if let displayedMonthPage,
-                                           let displayedMonthIndex {
-                                            VStack(alignment: .leading, spacing: 12) {
-                                                if monthsToDisplay.count > 1 {
-                                                    HStack(spacing: 12) {
-                                                        monthNavigationButton(
-                                                            systemImage: "chevron.left",
-                                                            isEnabled: displayedMonthIndex > 0
-                                                        ) {
-                                                            selectedMonthPage = monthsToDisplay[displayedMonthIndex - 1]
-                                                        }
-
-                                                        Spacer(minLength: 0)
-
-                                                        Text(TripPlannerAvailabilityCalculator.monthTitle(for: displayedMonthPage))
-                                                            .font(.system(size: 16, weight: .bold))
-                                                            .foregroundStyle(.black)
-                                                            .multilineTextAlignment(.center)
-
-                                                        Spacer(minLength: 0)
-
-                                                        monthNavigationButton(
-                                                            systemImage: "chevron.right",
-                                                            isEnabled: displayedMonthIndex < monthsToDisplay.count - 1
-                                                        ) {
-                                                            selectedMonthPage = monthsToDisplay[displayedMonthIndex + 1]
-                                                        }
-                                                    }
-                                                }
-
-                                                TripPlannerChecklistMonthCard(
-                                                    month: displayedMonthPage,
-                                                    plans: dayPlans,
-                                                    selectedDayPlanID: $selectedDayPlanID,
-                                                    showsMonthTitle: monthsToDisplay.count == 1
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if let selectedDayIndex {
-                                    let plan = dayPlans[selectedDayIndex]
-
-                                    VStack(alignment: .leading, spacing: 12) {
-                                        Text(AppDateFormatting.dateString(from: plan.date, dateStyle: .full))
-                                            .font(.system(size: 18, weight: .bold))
-                                            .foregroundStyle(.black)
-
-                                        TripPlannerDayPlanEditorRow(
-                                            plan: bindingForDayPlan(at: selectedDayIndex),
-                                            countryOptions: countryOptions,
-                                            previousPlan: previousPlan(for: selectedDayIndex),
-                                            nextPlan: nextPlan(for: selectedDayIndex)
-                                        )
-
-                                        VStack(spacing: 10) {
-                                            ForEach(Array(plan.checklistItems.enumerated()), id: \.element.id) { itemIndex, _ in
-                                                TripPlannerChecklistItemEditorRow(
-                                                    item: bindingForDayItem(dayIndex: selectedDayIndex, itemIndex: itemIndex),
-                                                    planDate: plan.date,
-                                                    currencyCode: plannerCurrencyCode,
-                                                    localCurrencyCodes: localCurrencyCodes(for: plan, at: selectedDayIndex),
-                                                    saveFeedbackNonce: saveFeedbackNonce,
-                                                    actorId: actorId,
-                                                    actorName: actorName,
-                                                    showsRemove: true,
-                                                    moveOptions: moveOptions(for: selectedDayIndex, item: plan.checklistItems[itemIndex]),
-                                                    onMove: { destinationDayPlanID in
-                                                        moveDayItem(
-                                                            at: itemIndex,
-                                                            from: selectedDayIndex,
-                                                            to: destinationDayPlanID
-                                                        )
-                                                    },
-                                                    onRemove: {
-                                                        removeDayItem(at: itemIndex, from: selectedDayIndex)
-                                                    }
-                                                )
-                                            }
-                                        }
-
-                                        let dayExpenses = expenses(for: plan.date)
-                                        if !dayExpenses.isEmpty {
-                                            VStack(alignment: .leading, spacing: 10) {
-                                                Label(String(localized: "trip_planner.expenses.title"), systemImage: "creditcard.fill")
-                                                    .font(.system(size: 13, weight: .bold))
-                                                    .foregroundStyle(.black.opacity(0.68))
-
-                                                ForEach(dayExpenses) { expense in
-                                                    TripPlannerExpenseRow(
-                                                        expense: expense,
-                                                        participants: expenseParticipants,
-                                                        onEdit: nil
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        if let accommodationSuggestion = accommodationCarryForwardSuggestion(for: selectedDayIndex) {
-                                            Button {
-                                                applyAccommodationSuggestion(accommodationSuggestion, to: selectedDayIndex)
-                                            } label: {
-                                                HStack(alignment: .center, spacing: 10) {
-                                                    Image(systemName: "arrow.turn.down.right")
-                                                        .font(.system(size: 14, weight: .bold))
-                                                        .foregroundStyle(.black.opacity(0.7))
-
-                                                    VStack(alignment: .leading, spacing: 4) {
-                                                        Text("trip_planner.checklist.use_last_accommodation")
-                                                            .font(.system(size: 14, weight: .bold))
-                                                            .foregroundStyle(.black)
-                                                        Text(accommodationSuggestion.notes)
-                                                            .font(.system(size: 12))
-                                                            .foregroundStyle(.black.opacity(0.66))
-                                                            .lineLimit(2)
-                                                        if let completedByName = accommodationSuggestion.completedByName,
-                                                           accommodationSuggestion.isCompleted {
-                                                            Text(String(format: String(localized: "trip_planner.checklist.completed_by_format"), locale: AppDisplayLocale.current, completedByName))
-                                                                .font(.system(size: 12, weight: .medium))
-                                                                .foregroundStyle(.black.opacity(0.55))
-                                                        }
-                                                    }
-
-                                                    Spacer()
-
-                                                    Text("trip_planner.checklist.apply")
-                                                        .font(.system(size: 13, weight: .bold))
-                                                        .foregroundStyle(.black)
-                                                }
-                                                .padding(14)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                                        .fill(Color.white.opacity(0.78))
-                                                )
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-
-                                        checklistSuggestionButtons(
-                                            items: availableDaySuggestions(for: plan),
-                                            addAction: { addDaySuggestion($0, to: selectedDayIndex) }
-                                        )
-                                    }
-                                } else {
-                                    VStack(spacing: 10) {
-                                        TripPlannerInfoCard(
-                                            text: String(localized: "trip_planner.checklist.add_dates_for_daily"),
-                                            systemImage: "calendar.badge.plus"
-                                        )
-                                    }
-                                }
-                            }
+                        if mode == .preparation {
+                            preparationSection
+                            pendingReservationsSection
+                            preparationTasksSection
+                        } else {
+                            itinerarySection
                         }
 
                     }
@@ -9607,6 +9459,13 @@ private struct TripPlannerChecklistEditorView: View {
                 selectedMonthPage = firstMonth
             }
         }
+        .onChange(of: selectedDayPlanID) { _, id in
+            expandedDayItemID = nil
+            showingMonthCalendar = false
+            if let day = dayPlans.first(where: { $0.id == id }) {
+                selectedMonthPage = TripPlannerAvailabilityCalculator.startOfMonth(for: day.date)
+            }
+        }
         .onChange(of: dayPlans.map(\.id)) { _, ids in
             guard !ids.isEmpty else {
                 selectedDayPlanID = nil
@@ -9632,6 +9491,440 @@ private struct TripPlannerChecklistEditorView: View {
                 )
             }
         }
+    }
+
+    private var preparationSection: some View {
+        VStack(spacing: 0) {
+            NavigationLink {
+                TripPlannerVisaChecklistView(
+                    overallItems: $overallItems,
+                    currencyCode: plannerCurrencyCode,
+                    localCurrencyCodes: tripLocalCurrencyCodes,
+                    actorId: actorId,
+                    actorName: actorName
+                )
+            } label: {
+                TripPlannerOverviewToolRow(
+                    title: String(localized: "trip_planner.checklist.visas"),
+                    systemImage: "globe",
+                    subtitle: visaItems.isEmpty
+                        ? String(localized: "trip_planner.checklist.no_visa_prep_now")
+                        : String(localized: "trip_planner.checklist.preview.tasks_completed")
+                ) {
+                    if !visaItems.isEmpty {
+                        Text("\(visaItems.filter(\.isCompleted).count)/\(visaItems.count)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.ink)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("tripPlanner.preparation.visas")
+
+            if packingItemIndex != nil {
+                TripPlannerOverviewDivider()
+                Button {
+                    openPackingList()
+                } label: {
+                    TripPlannerOverviewToolRow(
+                        title: String(localized: "trip_planner.checklist.what_to_pack"),
+                        systemImage: "suitcase.rolling",
+                        subtitle: String(localized: "trip_planner.checklist.packing_subtitle")
+                    ) { EmptyView() }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("tripPlanner.preparation.packing")
+            }
+
+            TripPlannerOverviewDivider()
+            NavigationLink {
+                TripPlannerAppsToDownloadView(guides: rideAppGuides)
+            } label: {
+                TripPlannerOverviewToolRow(
+                    title: String(localized: "trip_planner.apps_to_download.title"),
+                    systemImage: "apps.iphone",
+                    subtitle: rideAppSummary
+                ) { EmptyView() }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("tripPlanner.preparation.apps")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(Theme.listCardBackground(corner: 24))
+    }
+
+    @ViewBuilder
+    private var pendingReservationsSection: some View {
+        let pending = TripPlannerPendingReservation.collect(from: tripStore.trips.first(where: { $0.id == trip.id })?.dayPlans ?? dayPlans)
+        if !pending.isEmpty {
+            TripPlannerSectionCard(
+                title: String(localized: "trip_planner.workspace.reservations"),
+                subtitle: ""
+            ) {
+                VStack(spacing: 0) {
+                    ForEach(pending) { reservation in
+                        NavigationLink {
+                            TripPlannerChecklistEditorView(
+                                tripStore: tripStore, mode: .itinerary, trip: trip,
+                                initialDay: reservation.day.date, initialItemID: reservation.item.id,
+                                actorId: actorId, actorName: actorName,
+                                countries: countries, groupVisaNeeds: groupVisaNeeds,
+                                saveAction: saveAction
+                            )
+                        } label: {
+                            TripPlannerOverviewToolRow(
+                                title: reservation.item.title,
+                                systemImage: reservation.item.category.symbolName,
+                                subtitle: AppDateFormatting.dateString(from: reservation.day.date, template: "EEE MMM d")
+                            ) { EmptyView() }
+                        }
+                        .buttonStyle(.plain)
+                        if reservation.id != pending.last?.id { TripPlannerOverviewDivider() }
+                    }
+                }
+            }
+        }
+    }
+
+    private var preparationTasksSection: some View {
+        TripPlannerSectionCard(title: String(localized: "trip_planner.workspace.todos"), subtitle: "") {
+            VStack(spacing: 10) {
+                ForEach(overallItems.indices.filter { overallItems[$0].category != .visa && overallItems[$0].category != .packing }, id: \.self) { index in
+                    TripPlannerChecklistItemEditorRow(
+                        item: $overallItems[index],
+                        planDate: trip.startDate ?? Date(),
+                        currencyCode: plannerCurrencyCode,
+                        localCurrencyCodes: tripLocalCurrencyCodes,
+                        saveFeedbackNonce: saveFeedbackNonce,
+                        actorId: actorId,
+                        actorName: actorName,
+                        showsRemove: true,
+                        onRemove: { overallItems.remove(at: index) }
+                    )
+                }
+                Menu {
+                    Button {
+                        overallItems.append(TripPlannerChecklistItem(category: .custom, title: String(localized: "trip_planner.checklist.custom_task")))
+                    } label: {
+                        Label("trip_planner.checklist.category.custom", systemImage: "checklist")
+                    }
+                    Button {
+                        overallItems.append(TripPlannerChecklistItem(category: .insurance, title: String(localized: "trip_planner.checklist.category.insurance")))
+                    } label: {
+                        Label("trip_planner.checklist.category.insurance", systemImage: "cross.case")
+                    }
+                } label: {
+                    Label("trip_planner.checklist.add_custom_item", systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.white.opacity(0.78), in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var itinerarySection: some View {
+        TripPlannerSectionCard(
+            title: "",
+            subtitle: ""
+        ) {
+            VStack(alignment: .leading, spacing: 14) {
+                if !dayPlans.isEmpty {
+                    itineraryDateStrip
+                }
+                if showingMonthCalendar, !monthsToDisplay.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("trip_planner.checklist.select_day")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.black.opacity(0.72))
+
+                        if let displayedMonthPage,
+                           let displayedMonthIndex {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if monthsToDisplay.count > 1 {
+                                    HStack(spacing: 12) {
+                                        monthNavigationButton(
+                                            systemImage: "chevron.left",
+                                            isEnabled: displayedMonthIndex > 0
+                                        ) {
+                                            selectedMonthPage = monthsToDisplay[displayedMonthIndex - 1]
+                                        }
+
+                                        Spacer(minLength: 0)
+
+                                        Text(TripPlannerAvailabilityCalculator.monthTitle(for: displayedMonthPage))
+                                            .font(.system(size: 16, weight: .bold))
+                                            .foregroundStyle(.black)
+                                            .multilineTextAlignment(.center)
+
+                                        Spacer(minLength: 0)
+
+                                        monthNavigationButton(
+                                            systemImage: "chevron.right",
+                                            isEnabled: displayedMonthIndex < monthsToDisplay.count - 1
+                                        ) {
+                                            selectedMonthPage = monthsToDisplay[displayedMonthIndex + 1]
+                                        }
+                                    }
+                                }
+
+                                TripPlannerChecklistMonthCard(
+                                    month: displayedMonthPage,
+                                    plans: dayPlans,
+                                    selectedDayPlanID: $selectedDayPlanID,
+                                    showsMonthTitle: monthsToDisplay.count == 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if let selectedDayIndex {
+                    let plan = dayPlans[selectedDayIndex]
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(AppDateFormatting.dateString(from: plan.date, dateStyle: .full))
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(.black)
+
+                        TripPlannerDayPlanEditorRow(
+                            plan: bindingForDayPlan(at: selectedDayIndex),
+                            countryOptions: countryOptions,
+                            previousPlan: previousPlan(for: selectedDayIndex),
+                            nextPlan: nextPlan(for: selectedDayIndex)
+                        )
+
+                        VStack(spacing: 8) {
+                            ForEach(Array(plan.checklistItems.enumerated()), id: \.element.id) { itemIndex, item in
+                                VStack(spacing: 5) {
+                                    itineraryItemSummary(item)
+                                    if expandedDayItemID == item.id {
+                                        TripPlannerChecklistItemEditorRow(
+                                            item: bindingForDayItem(dayIndex: selectedDayIndex, itemIndex: itemIndex),
+                                            planDate: plan.date,
+                                            currencyCode: plannerCurrencyCode,
+                                            localCurrencyCodes: localCurrencyCodes(for: plan, at: selectedDayIndex),
+                                            saveFeedbackNonce: saveFeedbackNonce,
+                                            actorId: actorId,
+                                            actorName: actorName,
+                                            showsRemove: true,
+                                            moveOptions: moveOptions(for: selectedDayIndex, item: item),
+                                            onMove: { destinationDayPlanID in
+                                                expandedDayItemID = nil
+                                                moveDayItem(at: itemIndex, from: selectedDayIndex, to: destinationDayPlanID)
+                                            },
+                                            onRemove: {
+                                                expandedDayItemID = nil
+                                                removeDayItem(at: itemIndex, from: selectedDayIndex)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        itineraryAddMenu(
+                            items: availableDaySuggestions(for: plan),
+                            addAction: { addDaySuggestion($0, to: selectedDayIndex) }
+                        )
+
+                        let dayExpenses = expenses(for: plan.date)
+                        if !dayExpenses.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Label(String(localized: "trip_planner.expenses.title"), systemImage: "creditcard.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.black.opacity(0.68))
+
+                                ForEach(dayExpenses) { expense in
+                                    TripPlannerExpenseRow(
+                                        expense: expense,
+                                        participants: expenseParticipants,
+                                        onEdit: nil
+                                    )
+                                }
+                            }
+                        }
+
+                        if let accommodationSuggestion = accommodationCarryForwardSuggestion(for: selectedDayIndex) {
+                            Button {
+                                applyAccommodationSuggestion(accommodationSuggestion, to: selectedDayIndex)
+                            } label: {
+                                HStack(alignment: .center, spacing: 10) {
+                                    Image(systemName: "arrow.turn.down.right")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(.black.opacity(0.7))
+
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("trip_planner.checklist.use_last_accommodation")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundStyle(.black)
+                                        Text(accommodationSuggestion.notes)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(.black.opacity(0.66))
+                                            .lineLimit(2)
+                                        if let completedByName = accommodationSuggestion.completedByName,
+                                           accommodationSuggestion.isCompleted {
+                                            Text(String(format: String(localized: "trip_planner.checklist.completed_by_format"), locale: AppDisplayLocale.current, completedByName))
+                                                .font(.system(size: 12, weight: .medium))
+                                                .foregroundStyle(.black.opacity(0.55))
+                                        }
+                                    }
+
+                                    Spacer()
+
+                                    Text("trip_planner.checklist.apply")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(.black)
+                                }
+                                .padding(14)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .fill(Color.white.opacity(0.78))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                    }
+                } else {
+                    VStack(spacing: 10) {
+                        TripPlannerInfoCard(
+                            text: String(localized: "trip_planner.checklist.add_dates_for_daily"),
+                            systemImage: "calendar.badge.plus"
+                        )
+                        NavigationLink {
+                            TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: saveAction.handler)
+                        } label: {
+                            TripPlannerOverviewToolRow(title: String(localized: "trip_planner.stats.add_dates"), systemImage: "calendar", subtitle: "") { EmptyView() }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func itineraryItemSummary(_ item: TripPlannerChecklistItem) -> some View {
+        let expanded = expandedDayItemID == item.id
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                expandedDayItemID = expanded ? nil : item.id
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: item.category.symbolName)
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 26)
+                    .foregroundStyle(Theme.ink.opacity(0.75))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? item.category.title : item.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                    if !item.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(item.notes)
+                            .font(.caption)
+                            .foregroundStyle(Theme.ink.opacity(0.70))
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+                if item.isCompleted {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                }
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.ink.opacity(0.60))
+            }
+            .padding(12)
+            .frame(minHeight: 48)
+            .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("tripPlanner.itinerary.item.\(item.id.uuidString)")
+        .accessibilityAddTraits(expanded ? .isSelected : [])
+    }
+
+    private var itineraryDateStrip: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                if let displayedMonthPage {
+                    Text(TripPlannerAvailabilityCalculator.monthTitle(for: displayedMonthPage))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                }
+                Spacer()
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showingMonthCalendar.toggle() }
+                } label: {
+                    Image(systemName: showingMonthCalendar ? "calendar.circle.fill" : "calendar")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("trip_planner.workspace.calendar"))
+                .accessibilityIdentifier("tripPlanner.itinerary.monthCalendar")
+            }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 7) {
+                        ForEach(dayPlans) { day in
+                            let selected = day.id == selectedDayPlanID
+                            Button {
+                                selectedDayPlanID = day.id
+                                selectedMonthPage = TripPlannerAvailabilityCalculator.startOfMonth(for: day.date)
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Text(AppDateFormatting.dateString(from: day.date, template: "EEE"))
+                                        .font(.caption2.weight(.medium))
+                                    Text(AppDateFormatting.dateString(from: day.date, template: "d"))
+                                        .font(.headline.monospacedDigit())
+                                }
+                                .foregroundStyle(Theme.ink)
+                                .frame(minWidth: 45, minHeight: 56)
+                                .background(selected ? Color(red: 0.94, green: 0.87, blue: 0.70) : Color.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 13))
+                                .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(selected ? Theme.ink.opacity(0.32) : .clear))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text(AppDateFormatting.dateString(from: day.date, dateStyle: .full)))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .id(day.id)
+                        }
+                    }
+                }
+                .onAppear {
+                    if let selectedDayPlanID { proxy.scrollTo(selectedDayPlanID, anchor: .center) }
+                }
+                .onChange(of: selectedDayPlanID) { _, id in
+                    if let id {
+                        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func itineraryAddMenu(items: [TripPlannerChecklistItem], addAction: @escaping (TripPlannerChecklistItem) -> Void) -> some View {
+        Menu {
+            ForEach(items) { item in
+                Button { addAction(item) } label: { Label(item.title, systemImage: item.category.symbolName) }
+            }
+            Button {
+                addAction(TripPlannerChecklistItem(category: .custom, title: String(localized: "trip_planner.checklist.custom_task")))
+            } label: { Label("trip_planner.checklist.category.custom", systemImage: "plus") }
+        } label: {
+            Label("trip_planner.workspace.add_to_itinerary", systemImage: "plus")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Color.white.opacity(0.82), in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -10129,7 +10422,9 @@ private struct TripPlannerChecklistEditorView: View {
 
     private func addDaySuggestion(_ item: TripPlannerChecklistItem, to dayIndex: Int) {
         var updatedItems = dayPlans[dayIndex].checklistItems
-        updatedItems.append(item.duplicatedForNewChecklistEntry())
+        let newItem = item.duplicatedForNewChecklistEntry()
+        updatedItems.append(newItem)
+        expandedDayItemID = newItem.id
         dayPlans[dayIndex] = TripPlannerDayPlan(
             id: dayPlans[dayIndex].id,
             date: dayPlans[dayIndex].date,
@@ -10204,9 +10499,9 @@ private struct TripPlannerChecklistEditorView: View {
                 ownerSnapshot: trip.effectiveOwnerSnapshot,
                 plannerCurrencyCode: trip.plannerCurrencyCode,
                 availability: trip.availability,
-                dayPlans: snapshot.dayPlans,
-                overallChecklistItems: snapshot.overallItems,
-                packingProgressEntries: snapshot.packingProgressEntries,
+                dayPlans: mode == .itinerary ? snapshot.dayPlans : trip.dayPlans,
+                overallChecklistItems: mode == .preparation ? snapshot.overallItems : trip.overallChecklistItems,
+                packingProgressEntries: mode == .preparation ? snapshot.packingProgressEntries : trip.packingProgressEntries,
                 expenses: trip.expenses
             )
         )
@@ -11193,11 +11488,17 @@ private struct TripPlannerExpensesPreviewSection: View {
             TripPlannerOverviewToolRow(
                 title: String(localized: "trip_planner.expenses.title"),
                 systemImage: "creditcard",
-                subtitle: expenses.isEmpty
-                    ? String(localized: "trip_planner.expenses.stats.total_logged")
-                    : settlementStatus
+                subtitle: String(localized: "trip_planner.expenses.stats.total_logged")
             ) {
-                amountValue(totalSpent, size: 17)
+                VStack(alignment: .trailing, spacing: 3) {
+                    amountValue(totalSpent, size: 17)
+                    Text(settlementStatus)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(Theme.ink.opacity(0.72))
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: 130, alignment: .trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         } else {
             TripPlannerStatPill(
@@ -13791,7 +14092,7 @@ private struct TripPlannerStatsPreviewSection: View {
 
     var body: some View {
         TripPlannerOverviewToolRow(
-            title: String(localized: "trip_planner.detail.trip_stats"),
+            title: String(localized: "trip_planner.workspace.insights"),
             systemImage: "chart.bar.xaxis",
             subtitle: String(localized: "trip_planner.stats.overall_score")
         ) {
@@ -13832,18 +14133,11 @@ private struct TripPlannerTripScoreBreakdownView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                Theme.titleBanner(String(localized: "trip_planner.stats.trip_score_title"))
+                Theme.titleBanner(String(localized: "trip_planner.workspace.insights"))
 
                 ScrollView {
                     VStack(spacing: 18) {
-                        if isGroupTrip {
-                            TripPlannerInfoCard(
-                                text: String(localized: "trip_planner.stats.group_score_hint"),
-                                systemImage: "person.3.sequence.fill"
-                            )
-                        }
-
-                            TripPlannerStatsSection(
+                        TripPlannerStatsSection(
                                 countries: freshCountries ?? countries,
                                 startDate: liveTrip == nil ? startDate : liveTrip?.startDate,
                                 endDate: liveTrip == nil ? endDate : liveTrip?.endDate,
@@ -13889,6 +14183,7 @@ private struct TripPlannerTripScoreBreakdownView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .tripPlannerNavigationChrome { EmptyView() }
     }
 }
 
@@ -14154,31 +14449,53 @@ private struct TripPlannerStatsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !categoryAverages.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("trip_planner.stats.score_breakdown")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.black)
-
-                    // The eager grid is intentionally small (six metrics).
-                    // Each row measures its tallest translated description
-                    // and gives both cards that same available height.
-                    Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 10) {
-                        ForEach(Array(stride(from: 0, to: categoryAverages.count, by: 2)), id: \.self) { index in
-                            GridRow(alignment: .top) {
-                                ForEach(Array(categoryAverages.dropFirst(index).prefix(2))) { metric in
-                                    TripPlannerCategoryAverageCard(metric: metric)
-                                }
-                            }
+            if let overall = categoryAverages.first {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("trip_planner.stats.overall_score")
+                                .font(.headline)
+                                .foregroundStyle(Theme.ink)
+                            Text(isGroupTrip ? String(localized: "trip_planner.stats.group_score_hint") : overall.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(Theme.ink.opacity(0.7))
+                        }
+                        Spacer()
+                        if let score = overall.score {
+                            ScorePill(score: score)
+                                .scaleEffect(1.15)
+                                .padding(5)
+                        } else {
+                            Text("trip_planner.stats.na")
+                                .foregroundStyle(Theme.ink)
                         }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 12)
+                    ForEach(Array(categoryAverages.dropFirst().enumerated()), id: \.offset) { _, metric in
+                        Rectangle().fill(Theme.ink.opacity(0.12)).frame(height: 1 / UIScreen.main.scale)
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(metric.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.ink)
+                                Text(metric.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.ink.opacity(0.72))
+                            }
+                            Spacer(minLength: 8)
+                            if let score = metric.score {
+                                ScorePill(score: score)
+                            } else {
+                                Text("trip_planner.stats.na")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Theme.ink)
+                            }
+                        }
+                        .padding(.vertical, 10)
+                    }
                 }
-                .padding(16)
-                .background(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(Color.white.opacity(0.92))
-                )
+                .padding(.horizontal, 16)
+                .background(Theme.listCardBackground(corner: 24))
             }
 
             HStack(spacing: 10) {
@@ -15861,15 +16178,19 @@ private struct TripPlannerSectionCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: subtitle.isEmpty ? 0 : 4) {
-                Text(title)
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(Theme.ink)
+            if !title.isEmpty || !subtitle.isEmpty {
+                VStack(alignment: .leading, spacing: subtitle.isEmpty ? 0 : 4) {
+                    if !title.isEmpty {
+                        Text(title)
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(Theme.ink)
+                    }
 
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.ink.opacity(0.76))
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.ink.opacity(0.76))
+                    }
                 }
             }
 

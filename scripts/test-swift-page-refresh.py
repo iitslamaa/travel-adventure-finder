@@ -76,9 +76,12 @@ for name in ("TripPlannerDetailView", "TripPlannerChecklistEditorView",
              "TripPlannerExpensesEditorView", "TripPlannerTripScoreBreakdownView"):
     declaration = f"private struct {name}: View {{\n    @ObservedObject var tripStore: TripPlannerStore"
     assert declaration in planner, name
-    assert planner.count(f"{name}(\n") == 1, name
-    constructor = planner.split(f"{name}(\n", 1)[1].splitlines()[0].strip()
-    assert constructor == ("tripStore: store," if name == "TripPlannerDetailView" else "tripStore: tripStore,"), name
+    constructors = planner.split(f"{name}(\n")[1:]
+    assert len(constructors) == (2 if name == "TripPlannerChecklistEditorView" else 1), name
+    for constructor in constructors:
+        assert constructor.splitlines()[0].strip().startswith(
+            "tripStore: store," if name == "TripPlannerDetailView" else "tripStore: tripStore,"
+        ), name
 print("PASS: all live-trip navigation destinations receive the same required TripPlannerStore explicitly.")
 
 # A C-string %s expects a pointer, whereas the checklist passes a Swift String.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Guard the compact trip overview's navigation and state-preserving edit paths."""
 from pathlib import Path
+import json
 
 root = Path(__file__).resolve().parents[1]
 planner = (root / "apps/ios/TravelScoreriOS/Features/Planning/PlanningView.swift").read_text()
@@ -9,12 +10,13 @@ def section(start: str, end: str) -> str:
     return planner.split(start, 1)[1].split(end, 1)[0]
 
 detail = section("private struct TripPlannerDetailView: View {", "private struct TripPlannerOverviewDivider:")
-assert "tripOverviewSection\n                        planningToolsSection\n                        tripActions" in detail
+assert "tripOverviewSection\n                        planningToolsSection" in detail
+assert "tripActions" not in detail
 assert "private var tripDetailsSection" not in detail
 assert "private var travelersSection" not in detail
 assert "private var countriesSection" not in detail
 assert "Theme.titleBanner(trip.title)" in detail
-for name in ("dates", "editBasics", "editTravelers", "editCountries", "travelers", "countries", "checklist", "expenses", "stats", "availability"):
+for name in ("dates", "editBasics", "editTravelers", "editCountries", "travelers", "countries", "itinerary", "checklist", "expenses", "stats"):
     assert f'tripPlanner.overview.{name}"' in detail, name
 assert "TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: saveTripChanges)" in detail
 assert "TripPlannerCountriesEditorView(trip: trip, onSave: saveTripChanges)" in detail
@@ -22,10 +24,19 @@ assert "TripPlannerFriendsEditorView(trip: trip, onSave: saveTripChanges)" in de
 assert "TripPlannerProfileDestinationView(userId: friend.id)" in detail
 assert "CountryDetailView(country: country)" in detail
 assert "TripPlannerInlineAvailabilityEditor(" not in detail
-assert "TripPlannerAvailabilityDetailPage(" in detail
+assert "TripPlannerDatesDetailPage(" in detail
+assert "TripPlannerAvailabilityDetailPage(" not in detail
+assert "openChecklistEditor(mode: .itinerary)" in detail
+assert "openChecklistEditor(mode: .preparation)" in detail
+rows = detail.split("private var planningToolsSection:", 1)[1].split("var body:", 1)[0]
+assert rows.index("itinerarySection") < rows.index("checklistSection") < rows.index("expensesSectionLink") < rows.index("statsSectionLink")
 assert "visibleLimit: 4" in detail
 assert ".lineLimit(2)" in detail
-assert "onAddToCalendar(trip)" in detail and "showingDeleteOptions = true" in detail
+assert "onAddToCalendar(trip)" not in detail and "showingDeleteOptions = true" not in detail
+assert "onDelete: onDelete, onSave: saveTripChanges" in detail
+dates = section("private struct TripPlannerDatesDetailPage: View {", "private struct TripPlannerAvailabilityDetailPage: View {")
+assert "if isGroupTrip" in dates and "TripPlannerAvailabilityDetailPage(" in dates
+assert "onAddToCalendar(trip)" in dates and "trip.startDate != nil, trip.endDate != nil" in dates
 assert "return trip.friends.map { resolvedByID[$0.id] ?? $0 }" in detail
 assert "return trip.countryIds.map { id in" in detail
 assert ".pageRefresh(scope: trip.id.uuidString)" in detail
@@ -39,6 +50,7 @@ assert "await tripStore.refresh()" in availability
 
 basics = section("private struct TripPlannerBasicsEditorView: View {", "private struct TripPlannerFriendsEditorView:")
 assert "if !datesOnly" in basics
+assert "showingDeleteOptions = true" in basics and "pendingDeleteChoice" in basics
 assert "notes: datesOnly ? trip.notes" in basics
 assert "availability: datesChanged ? updatedAvailability() : trip.availability" in basics
 assert "dayPlans: datesChanged ? TripPlannerDayPlanBuilder.syncedDayPlans(" in basics
@@ -53,4 +65,23 @@ assert "expenses.allSatisfy(\\.isSettled)" in expense
 assert "requestedCurrencyCode: currencyCode" in expense
 assert "snapshot: currencyPreferenceStore.tripExchangeRateSnapshot" in expense
 assert "amountValue(totalSpent, size: 17)" in expense
+workspace = section("private struct TripPlannerChecklistEditorView: View {", "private struct TripPlannerExpensesPreviewSection: View {")
+assert "if mode == .preparation" in workspace
+assert "preparationSection\n                            pendingReservationsSection\n                            preparationTasksSection" in workspace
+assert "itineraryDateStrip" in workspace and "TripPlannerChecklistMonthCard(" in workspace
+assert "showingMonthCalendar.toggle()" in workspace and "initialDay: reservation.day.date, initialItemID: reservation.item.id" in workspace
+assert "itineraryItemSummary(item)" in workspace and "if expandedDayItemID == item.id" in workspace
+assert "expandedDayItemID = newItem.id" in workspace
+assert workspace.count("let initialOverallItems = TripPlannerChecklistBuilder.syncedOverallChecklistItems(") == 1
+assert "TripPlannerVisaChecklistView(" in workspace and "TripPlannerPackingListView(" in workspace
+assert "TripPlannerAppsToDownloadView(" in workspace
+assert "dayPlans: mode == .itinerary ? snapshot.dayPlans : trip.dayPlans" in workspace
+assert "overallChecklistItems: mode == .preparation ? snapshot.overallItems : trip.overallChecklistItems" in workspace
+assert "packingProgressEntries: mode == .preparation ? snapshot.packingProgressEntries : trip.packingProgressEntries" in workspace
+pending = section("private struct TripPlannerPendingReservation: Identifiable {", "private struct TripPlannerChecklistPreviewSection: View {")
+assert "!item.isCompleted" in pending and "seen.insert(item.expenseSyncKey).inserted" in pending
+assert "!placeholder" in pending
+catalog = json.loads((root / "apps/ios/TravelScoreriOS/App/Resources/Localizable.xcstrings").read_text())["strings"]
+for key in ("preparation", "insights", "reservations", "todos", "calendar", "add_to_itinerary"):
+    assert len(catalog[f"trip_planner.workspace.{key}"]["localizations"]) == 33, key
 print("PASS: compact overview preserves all metadata editors, profile/country routes, live availability, original expense ledger and refresh, and date-only edits preserve unrelated state.")
