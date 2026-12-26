@@ -42,14 +42,19 @@ assert 'expansion: allowsMapExpansion ? $showsExpandedMap : nil' in view
 assert 'CountryMapPreviewContainer(mapView: mapView)' in view
 assert 'mapView.superview === self' in view
 assert 'surface.attachMap(at: anchor)' in view
-assert 'parent.addChild(surface)' in view and 'parent.view.addSubview(surface.view)' in view
-assert 'window.addSubview(surface.view)' not in view
-assert 'entry.view.accessibilityElementsHidden = true' in view and 'entry.view.accessibilityElementsHidden = entry.wasHidden' in view
+assert 'surface.modalPresentationStyle = .overFullScreen' in view
+assert 'presenter.present(surface, animated: false)' in view and 'surface.dismiss(animated: false)' in view
+assert 'parent.view.addSubview(surface.view)' not in view and 'window.addSubview(surface.view)' not in view
+assert 'root.accessibilityViewIsModal = true' in view
 assert 'view.insertSubview(mapView, aboveSubview: paper)' in view
+assert 'mapDestination = bounds' in view
+assert 'header.view.frame = CGRect(x: safe.left, y: safe.top' in view
+assert 'footer.view.frame = CGRect(x: bounds.maxX - safe.right - 12 - width' in view
+assert 'Theme.controlPaper.opacity(0.96), in: RoundedRectangle' in view
 assert 'preview.addSubview(mapView)' in view
 assert 'CADisplayLink(target: self' in view
 assert 'surface.mapView.frame = CountryMapFrameTransition.interpolate' in view
 assert 'self.enableInteractiveCamera(on: surface.mapView)' in view
 assert 'if reduceMotion {' in view
 assert 'CountryMapZoomAnimator' not in view and '.matchedTransitionSource' not in view
-print('PASS: original category layouts and data; only long prose opens a drawer; selected-country map scope and persistent viewport expansion.')
+print('PASS: original category layouts and data; only long prose opens a drawer; selected-country map scope and persistent edge-to-edge viewport expansion.')

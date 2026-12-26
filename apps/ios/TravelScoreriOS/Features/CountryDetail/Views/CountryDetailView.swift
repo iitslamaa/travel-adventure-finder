@@ -2201,10 +2201,17 @@ private struct CountryExpandedMapHeader: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(country.flagEmoji).font(.title2)
-            Text(country.localizedDisplayName)
-                .font(.title2.weight(.bold))
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .center, spacing: 10) {
+                Text(country.flagEmoji).font(.title2)
+                Text(country.localizedDisplayName)
+                    .font(.title2.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Theme.controlPaper.opacity(0.96), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .shadow(color: .black.opacity(0.10), radius: 6, x: 0, y: 2)
+            .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -2271,9 +2278,9 @@ private final class CountryMapExpansionRoot: UIView {
            let url = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
             footer = UIHostingController(rootView: AnyView(
                 Link(destination: url) { Text(verbatim: source).font(.caption2).underline() }
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Theme.controlPaper.opacity(0.94), in: Capsule())
                     .environment(\.locale, locale).preferredColorScheme(.light)))
         } else { footer = nil }
         super.init(nibName: nil, bundle: nil)
@@ -2307,14 +2314,22 @@ private final class CountryMapExpansionRoot: UIView {
         let bounds = view.bounds
         let safe = view.safeAreaInsets
         paper.frame = bounds
-        let headerHeight = max(60, header.sizeThatFits(in: CGSize(width: bounds.width, height: 240)).height)
-        header.view.frame = CGRect(x: 0, y: safe.top, width: bounds.width, height: headerHeight)
-        let footerHeight = footer.map { max(22, $0.sizeThatFits(in: CGSize(width: bounds.width, height: 120)).height) } ?? 0
-        footer?.view.frame = CGRect(x: 0, y: bounds.height - safe.bottom - footerHeight,
-                                    width: bounds.width, height: footerHeight)
-        let top = safe.top + headerHeight
-        mapDestination = CGRect(x: 0, y: top, width: bounds.width,
-                                height: max(1, bounds.height - top - safe.bottom - footerHeight))
+        let safeWidth = max(1, bounds.width - safe.left - safe.right)
+        let headerHeight = max(60, header.sizeThatFits(in: CGSize(width: safeWidth, height: 240)).height)
+        header.view.frame = CGRect(x: safe.left, y: safe.top, width: safeWidth, height: headerHeight)
+        if let footer {
+            // Keep the source credit separate from Apple's map logo/legal link.
+            let limit = max(1, (safeWidth - 24) * 0.5)
+            let size = footer.sizeThatFits(in: CGSize(width: limit, height: 120))
+            let width = min(limit, size.width)
+            let height = max(22, size.height)
+            footer.view.frame = CGRect(x: bounds.maxX - safe.right - 12 - width,
+                                       y: bounds.maxY - safe.bottom - 8 - height,
+                                       width: width, height: height)
+        }
+        // The actual map extends under the status bar and home indicator.
+        // Only the floating chrome observes the safe area.
+        mapDestination = bounds
         if isSettled { mapView.frame = mapDestination }
     }
 
@@ -2621,7 +2636,6 @@ private struct CountryStaticMapView: UIViewRepresentable {
         private var reduceMotion = false
         private var isClosing = false
         private var previewCamera: MKMapCamera?
-        private var hiddenBackdropViews: [(view: UIView, wasHidden: Bool)] = []
         private var locatorCoordinates: [CLLocationCoordinate2D] = []
 
         func fitPreview(on mapView: MKMapView) {
@@ -2649,27 +2663,40 @@ private struct CountryStaticMapView: UIViewRepresentable {
             let source = preview.convert(preview.bounds, to: window)
             let surface = CountryMapExpansionSurface(country: country, showsBoundary: showsBoundary,
                 mapView: mapView, locale: locale, onClose: { [weak self] in self?.close() })
+            // A nonanimated over-full-screen presentation gives the transparent
+            // canvas a supported UIKit hierarchy without a modal slide/zoom.
+            // Our existing frame animation is the only visible transition.
+            var presenter = parent
+            while let presented = presenter.presentedViewController { presenter = presented }
+            guard !presenter.isBeingPresented, !presenter.isBeingDismissed,
+                  presenter.viewIfLoaded?.window === window else {
+                self.expansion = nil
+                previewCamera = nil
+                expansion.wrappedValue = false
+                return
+            }
             self.surface = surface
-            parent.addChild(surface)
-            surface.view.frame = parent.view.bounds
-            surface.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            // Hide the covered controls from assistive navigation until the
-            // canvas returns. Preserve each view's existing accessibility state.
-            hiddenBackdropViews = parent.view.subviews.map { ($0, $0.accessibilityElementsHidden) }
-            for entry in hiddenBackdropViews { entry.view.accessibilityElementsHidden = true }
-            parent.view.addSubview(surface.view)
-            surface.didMove(toParent: parent)
-            surface.view.setNeedsLayout()
-            surface.view.layoutIfNeeded()
-            let anchor = surface.view.convert(source, from: window)
-            surface.attachMap(at: anchor)
-            mapView.accessibilityIdentifier = "countryDetail.expandedMap"
-            animate(opening: true, anchor: anchor, surface: surface) { [weak self, weak surface] in
-                guard let self, let surface else { return }
-                surface.isSettled = true
-                // No second country fit: the same camera and map grew with the viewport.
-                self.enableInteractiveCamera(on: surface.mapView)
-                UIAccessibility.post(notification: .screenChanged, argument: nil)
+            surface.modalPresentationStyle = .overFullScreen
+            surface.isModalInPresentation = true
+            presenter.present(surface, animated: false) { [weak self, weak surface, weak preview, weak window] in
+                guard let surface else { return }
+                guard let self, self.surface === surface, let preview, let window,
+                      preview.window === window else {
+                    surface.dismiss(animated: false)
+                    return
+                }
+                surface.view.setNeedsLayout()
+                surface.view.layoutIfNeeded()
+                let anchor = surface.view.convert(source, from: window)
+                surface.attachMap(at: anchor)
+                mapView.accessibilityIdentifier = "countryDetail.expandedMap"
+                self.animate(opening: true, anchor: anchor, surface: surface) { [weak self, weak surface] in
+                    guard let self, let surface else { return }
+                    surface.isSettled = true
+                    // No second country fit: the same camera and map grew with the viewport.
+                    self.enableInteractiveCamera(on: surface.mapView)
+                    UIAccessibility.post(notification: .screenChanged, argument: nil)
+                }
             }
         }
 
@@ -2732,12 +2759,8 @@ private struct CountryStaticMapView: UIViewRepresentable {
                 mapView.frame = preview.bounds
                 fitPreview(on: mapView)
             } else { mapView.removeFromSuperview() }
-            surface.willMove(toParent: nil)
-            surface.view.removeFromSuperview()
-            surface.removeFromParent()
-            for entry in hiddenBackdropViews { entry.view.accessibilityElementsHidden = entry.wasHidden }
-            hiddenBackdropViews.removeAll()
             self.surface = nil
+            if !surface.isBeingPresented { surface.dismiss(animated: false) }
             expansion = nil
             previewCamera = nil
             isClosing = false
