@@ -1389,6 +1389,16 @@ private enum TripPlannerPackingCodec {
 
 private enum TripPlannerChecklistTemplates {
     static var accommodationTitle: String { String(localized: "trip_planner.checklist.template.accommodation") }
+    static let accommodationPlaceholderTitles: Set<String> = {
+        let key = "trip_planner.checklist.template.accommodation"
+        let localizedTitles = Bundle.main.localizations.compactMap { language -> String? in
+            guard let path = Bundle.main.path(forResource: language, ofType: "lproj"),
+                  let bundle = Bundle(path: path) else { return nil }
+            let value = bundle.localizedString(forKey: key, value: nil, table: nil)
+            return value == key ? nil : value
+        }
+        return Set(localizedTitles + ["Accommodation", accommodationTitle])
+    }()
     static var transportationTitle: String { String(localized: "trip_planner.checklist.template.transportation") }
     static var visaTitle: String { String(localized: "trip_planner.checklist.template.apply_for_visas") }
     static var packingTitle: String { String(localized: "trip_planner.checklist.template.what_to_pack") }
@@ -1922,6 +1932,8 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
     let participantIds: [String]
     let participantNames: [String]
     let shares: [TripPlannerExpenseShare]
+    /// Calendar nights covered by this booking, independent of the payment date.
+    private(set) var accommodationNightKeys: [String]?
 
     init(
         id: UUID = UUID(),
@@ -1943,7 +1955,8 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
         date: Date = Date(),
         participantIds: [String],
         participantNames: [String],
-        shares: [TripPlannerExpenseShare]
+        shares: [TripPlannerExpenseShare],
+        accommodationNightKeys: [String]? = nil
     ) {
         self.id = id
         self.linkedChecklistItemId = linkedChecklistItemId
@@ -1968,6 +1981,7 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
         self.participantIds = participantIds
         self.participantNames = participantNames
         self.shares = shares
+        self.accommodationNightKeys = Self.normalizedAccommodationNights(accommodationNightKeys ?? [], category: category)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -1991,6 +2005,7 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
         case participantIds
         case participantNames
         case shares
+        case accommodationNightKeys
     }
 
     init(from decoder: Decoder) throws {
@@ -2021,6 +2036,20 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
         participantIds = try container.decode([String].self, forKey: .participantIds)
         participantNames = try container.decode([String].self, forKey: .participantNames)
         shares = try container.decode([TripPlannerExpenseShare].self, forKey: .shares)
+        accommodationNightKeys = Self.normalizedAccommodationNights(
+            try container.decodeIfPresent([String].self, forKey: .accommodationNightKeys) ?? [], category: category
+        )
+    }
+
+    func withAccommodationNights(_ keys: Set<String>) -> TripPlannerExpense {
+        var copy = self
+        copy.accommodationNightKeys = Self.normalizedAccommodationNights(Array(keys), category: category)
+        return copy
+    }
+
+    private static func normalizedAccommodationNights(_ keys: [String], category: TripPlannerExpenseCategory) -> [String]? {
+        guard category == .accommodation, !keys.isEmpty else { return nil }
+        return Array(Set(keys)).sorted()
     }
 
     /// The original entered currency, independent of the trip reporting currency.
@@ -2089,6 +2118,75 @@ struct TripPlannerExpense: Codable, Identifiable, Hashable, Sendable {
         let lowercased = trimmed.lowercased()
         let nullValues: Set<String> = ["null", "(null)", "nil", "<null>"]
         return nullValues.contains(lowercased) ? nil : trimmed
+    }
+}
+
+enum TripPlannerAccommodationNights {
+    static func key(for date: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    static func date(for key: String, calendar: Calendar = .current) -> Date? {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        guard let date = gregorian.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
+              self.key(for: date, timeZone: calendar.timeZone) == key else { return nil }
+        return date
+    }
+
+    static func nextDay(_ date: Date, calendar: Calendar = .current) -> Date {
+        calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) ?? date
+    }
+
+    static func range(from start: Date, to end: Date, calendar: Calendar = .current) -> Set<String> {
+        let first = calendar.startOfDay(for: start)
+        let last = calendar.startOfDay(for: end)
+        guard let count = calendar.dateComponents([.day], from: first, to: last).day,
+              count > 0, count <= 3660 else { return [] }
+        return Set((0..<count).compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: first).map { key(for: $0, timeZone: calendar.timeZone) }
+        })
+    }
+
+    static func preservingConcurrentEdits(baseline: TripPlannerExpense, edited: TripPlannerExpense,
+                                          latest: TripPlannerExpense) -> TripPlannerExpense {
+        let before = Set(baseline.accommodationNightKeys ?? [])
+        let after = Set(edited.accommodationNightKeys ?? [])
+        // A dates-only change must retain the latest price, payer, and settlements.
+        if edited.withAccommodationNights(before) == baseline, after != before {
+            return latest.withAccommodationNights(after)
+        }
+        if after == before {
+            return edited.withAccommodationNights(Set(latest.accommodationNightKeys ?? []))
+        }
+        return edited
+    }
+
+    static func setting(_ nightKey: String, linked: Bool, in keys: Set<String>) -> Set<String> {
+        var result = keys
+        if linked { result.insert(nightKey) } else { result.remove(nightKey) }
+        return result
+    }
+
+    static func isEmptyPlaceholder(_ item: TripPlannerChecklistItem, defaultTitles: Set<String>) -> Bool {
+        let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return item.category == .accommodation
+            && (title.isEmpty || defaultTitles.contains(title))
+            && item.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !item.hasLinkedExpenseDetails && item.expenseSourceItemId == nil && !item.isCompleted
+    }
+
+    static func applying(_ edits: [UUID: Set<String>], to expenses: [TripPlannerExpense],
+                         validKeys: Set<String>? = nil) -> [TripPlannerExpense] {
+        expenses.map { expense in
+            guard let keys = edits[expense.id] else { return expense }
+            return expense.withAccommodationNights(validKeys.map { keys.intersection($0) } ?? keys)
+        }
     }
 }
 
@@ -3530,7 +3628,8 @@ private extension TripPlannerTrip {
             date: date,
             participantIds: participantIDs,
             participantNames: selectedNames,
-            shares: shares
+            shares: shares,
+            accommodationNightKeys: existing?.accommodationNightKeys
         )
     }
 
@@ -9205,6 +9304,9 @@ private struct TripPlannerChecklistEditorView: View {
     @State private var selectedMonthPage: Date
     @State private var selectedDayPlanID: UUID?
     @State private var expandedDayItemID: UUID?
+    @State private var accommodationNightEdits: [UUID: Set<String>] = [:]
+    @State private var accommodationNightPicker: TripPlannerAccommodationPickerRequest?
+    @State private var lastAccommodationUnlink: TripPlannerAccommodationUnlink?
     @State private var showingMonthCalendar = false
     @State private var isShowingPackingList = false
     @State private var packingProgressEntries: [TripPlannerPackingProgress]
@@ -9383,7 +9485,7 @@ private struct TripPlannerChecklistEditorView: View {
     private var hasUnsavedChanges: Bool {
         let current = currentDraftSnapshot
         switch mode {
-        case .itinerary: return current.dayPlans != lastSavedSnapshot.dayPlans
+        case .itinerary: return current.dayPlans != lastSavedSnapshot.dayPlans || !accommodationNightEdits.isEmpty
         case .preparation:
             return current.overallItems != lastSavedSnapshot.overallItems
                 || current.packingProgressEntries != lastSavedSnapshot.packingProgressEntries
@@ -9508,6 +9610,20 @@ private struct TripPlannerChecklistEditorView: View {
             }
 
             selectedDayPlanID = ids.first
+        }
+        .sheet(item: $accommodationNightPicker) { request in
+            TripPlannerAccommodationNightPicker(
+                request: request,
+                expenses: accommodationExpenses,
+                onApply: { expenseID, keys in
+                    stageAccommodationNights(expenseID: expenseID, keys: keys)
+                    if let index = selectedDayIndex,
+                       keys.contains(TripPlannerAccommodationNights.key(for: dayPlans[index].date)) {
+                        // Reveal the populated accommodation immediately after linking.
+                        expandedDayItemID = accommodationSectionID(for: dayPlans[index])
+                    }
+                }
+            )
         }
         .navigationDestination(isPresented: $isShowingPackingList) {
             if let packingCommitAction {
@@ -9729,29 +9845,19 @@ private struct TripPlannerChecklistEditorView: View {
                         )
 
                         VStack(spacing: 8) {
+                            let accommodationIndex = plan.checklistItems.firstIndex { $0.category == .accommodation }
+                            if accommodationIndex == nil, !accommodationExpenses.isEmpty {
+                                itineraryAccommodationSection(plan: plan, dayIndex: selectedDayIndex, itemIndex: nil)
+                            }
                             ForEach(Array(plan.checklistItems.enumerated()), id: \.element.id) { itemIndex, item in
-                                VStack(spacing: 5) {
-                                    itineraryItemSummary(item)
-                                    if expandedDayItemID == item.id {
-                                        TripPlannerChecklistItemEditorRow(
-                                            item: bindingForDayItem(dayIndex: selectedDayIndex, itemIndex: itemIndex),
-                                            planDate: plan.date,
-                                            currencyCode: plannerCurrencyCode,
-                                            localCurrencyCodes: localCurrencyCodes(for: plan, at: selectedDayIndex),
-                                            saveFeedbackNonce: saveFeedbackNonce,
-                                            actorId: actorId,
-                                            actorName: actorName,
-                                            showsRemove: true,
-                                            moveOptions: moveOptions(for: selectedDayIndex, item: item),
-                                            onMove: { destinationDayPlanID in
-                                                expandedDayItemID = nil
-                                                moveDayItem(at: itemIndex, from: selectedDayIndex, to: destinationDayPlanID)
-                                            },
-                                            onRemove: {
-                                                expandedDayItemID = nil
-                                                removeDayItem(at: itemIndex, from: selectedDayIndex)
-                                            }
-                                        )
+                                if itemIndex == accommodationIndex {
+                                    itineraryAccommodationSection(plan: plan, dayIndex: selectedDayIndex, itemIndex: itemIndex)
+                                } else {
+                                    VStack(spacing: 5) {
+                                        itineraryItemSummary(item)
+                                        if expandedDayItemID == item.id {
+                                            itineraryItemEditor(plan: plan, dayIndex: selectedDayIndex, itemIndex: itemIndex)
+                                        }
                                     }
                                 }
                             }
@@ -9773,13 +9879,15 @@ private struct TripPlannerChecklistEditorView: View {
                                     TripPlannerExpenseRow(
                                         expense: expense,
                                         participants: expenseParticipants,
-                                        onEdit: nil
+                                        onEdit: expense.category == .accommodation ? {
+                                            accommodationNightPicker = TripPlannerAccommodationPickerRequest(expenseID: expense.id, nightKey: nil)
+                                        } : nil
                                     )
                                 }
                             }
                         }
 
-                        if let accommodationSuggestion = accommodationCarryForwardSuggestion(for: selectedDayIndex) {
+                        if bookings(for: plan.date).isEmpty, let accommodationSuggestion = accommodationCarryForwardSuggestion(for: selectedDayIndex) {
                             Button {
                                 applyAccommodationSuggestion(accommodationSuggestion, to: selectedDayIndex)
                             } label: {
@@ -9841,7 +9949,62 @@ private struct TripPlannerChecklistEditorView: View {
         }
     }
 
-    private func itineraryItemSummary(_ item: TripPlannerChecklistItem) -> some View {
+    private func itineraryItemEditor(plan: TripPlannerDayPlan, dayIndex: Int, itemIndex: Int) -> some View {
+        let item = plan.checklistItems[itemIndex]
+        return TripPlannerChecklistItemEditorRow(
+            item: bindingForDayItem(dayIndex: dayIndex, itemIndex: itemIndex),
+            planDate: plan.date,
+            currencyCode: plannerCurrencyCode,
+            localCurrencyCodes: localCurrencyCodes(for: plan, at: dayIndex),
+            saveFeedbackNonce: saveFeedbackNonce,
+            actorId: actorId,
+            actorName: actorName,
+            showsRemove: true,
+            moveOptions: moveOptions(for: dayIndex, item: item),
+            onMove: { destinationDayPlanID in
+                expandedDayItemID = nil
+                moveDayItem(at: itemIndex, from: dayIndex, to: destinationDayPlanID)
+            },
+            onRemove: {
+                expandedDayItemID = nil
+                removeDayItem(at: itemIndex, from: dayIndex)
+            }
+        )
+    }
+
+    private func accommodationSectionID(for plan: TripPlannerDayPlan) -> UUID {
+        plan.checklistItems.first { $0.category == .accommodation }?.id ?? plan.id
+    }
+
+    private func itineraryAccommodationSection(plan: TripPlannerDayPlan, dayIndex: Int, itemIndex: Int?) -> some View {
+        let assigned = bookings(for: plan.date)
+        let item = itemIndex.map { plan.checklistItems[$0] } ?? TripPlannerChecklistItem(
+            id: plan.id, category: .accommodation, title: TripPlannerChecklistTemplates.accommodationTitle)
+        let expanded = expandedDayItemID == item.id
+        let titles = assigned.isEmpty ? nil : assigned.map(\.title).joined(separator: " • ")
+
+        // These read-only booking details are projected from the ledger, NOT
+        // copied into linkedExpenseAmount (which creates/synchronizes expenses).
+        // Only suppress an untouched placeholder; preserve real manual entries.
+        let hidesPlaceholder = !assigned.isEmpty && TripPlannerAccommodationNights.isEmptyPlaceholder(
+            item, defaultTitles: TripPlannerChecklistTemplates.accommodationPlaceholderTitles)
+        return VStack(spacing: 5) {
+            itineraryItemSummary(item, bookingTitles: titles)
+            if expanded {
+                if !assigned.isEmpty {
+                    accommodationBookingRows(assigned, for: plan.date)
+                }
+                if assigned.isEmpty {
+                    accommodationLinkActions(for: plan.date)
+                }
+                if let itemIndex, !hidesPlaceholder {
+                    itineraryItemEditor(plan: plan, dayIndex: dayIndex, itemIndex: itemIndex)
+                }
+            }
+        }
+    }
+
+    private func itineraryItemSummary(_ item: TripPlannerChecklistItem, bookingTitles: String? = nil) -> some View {
         let expanded = expandedDayItemID == item.id
         return Button {
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -9854,10 +10017,15 @@ private struct TripPlannerChecklistEditorView: View {
                     .frame(width: 26)
                     .foregroundStyle(Theme.ink.opacity(0.75))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? item.category.title : item.title)
+                    Text(bookingTitles != nil || item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? item.category.title : item.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.ink)
-                    if !item.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if let bookingTitles, !expanded {
+                        Text(bookingTitles)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.ink.opacity(0.80))
+                            .lineLimit(2)
+                    } else if bookingTitles == nil, !item.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(item.notes)
                             .font(.caption)
                             .foregroundStyle(Theme.ink.opacity(0.70))
@@ -10166,6 +10334,141 @@ private struct TripPlannerChecklistEditorView: View {
     private func nextPlan(for dayIndex: Int) -> TripPlannerDayPlan? {
         guard dayIndex < dayPlans.count - 1 else { return nil }
         return dayPlans[dayIndex + 1]
+    }
+
+    private var accommodationExpenses: [TripPlannerExpense] {
+        let latest = tripStore.trips.first(where: { $0.id == trip.id })?.expenses ?? trip.expenses
+        return latest.filter { $0.category == .accommodation }.sorted { $0.date < $1.date }.map { expense in
+            guard let edit = accommodationNightEdits[expense.id] else { return expense }
+            return expense.withAccommodationNights(edit)
+        }
+    }
+
+    private func bookings(for date: Date) -> [TripPlannerExpense] {
+        let key = TripPlannerAccommodationNights.key(for: date)
+        return accommodationExpenses.filter { $0.accommodationNightKeys?.contains(key) == true }
+    }
+
+    private func stageAccommodationNights(expenseID: UUID, keys: Set<String>) {
+        let latest = tripStore.trips.first(where: { $0.id == trip.id })?.expenses ?? trip.expenses
+        guard let saved = latest.first(where: { $0.id == expenseID && $0.category == .accommodation }) else {
+            accommodationNightEdits.removeValue(forKey: expenseID)
+            return
+        }
+        if keys == Set(saved.accommodationNightKeys ?? []) {
+            accommodationNightEdits.removeValue(forKey: expenseID)
+        } else {
+            accommodationNightEdits[expenseID] = keys
+        }
+        if let lastAccommodationUnlink, lastAccommodationUnlink.expenseID == expenseID,
+           keys.contains(lastAccommodationUnlink.nightKey) {
+            self.lastAccommodationUnlink = nil
+        }
+    }
+
+    private func unlinkAccommodation(_ booking: TripPlannerExpense, from date: Date) {
+        let nightKey = TripPlannerAccommodationNights.key(for: date)
+        guard let current = accommodationExpenses.first(where: { $0.id == booking.id }) else { return }
+        let keys = TripPlannerAccommodationNights.setting(nightKey, linked: false, in: Set(current.accommodationNightKeys ?? []))
+        withAnimation(.easeInOut(duration: 0.2)) {
+            stageAccommodationNights(expenseID: current.id, keys: keys)
+            lastAccommodationUnlink = TripPlannerAccommodationUnlink(expenseID: current.id, nightKey: nightKey)
+        }
+    }
+
+    private func undoAccommodationUnlink(_ unlink: TripPlannerAccommodationUnlink) {
+        guard let booking = accommodationExpenses.first(where: { $0.id == unlink.expenseID }) else { return }
+        let keys = TripPlannerAccommodationNights.setting(unlink.nightKey, linked: true, in: Set(booking.accommodationNightKeys ?? []))
+        withAnimation(.easeInOut(duration: 0.2)) {
+            stageAccommodationNights(expenseID: booking.id, keys: keys)
+            lastAccommodationUnlink = nil
+            if let index = selectedDayIndex {
+                expandedDayItemID = accommodationSectionID(for: dayPlans[index])
+            }
+        }
+    }
+
+    private func accommodationBookingRows(_ assigned: [TripPlannerExpense], for date: Date) -> some View {
+        VStack(spacing: 6) {
+            ForEach(assigned) { booking in
+                let receipt = booking.receiptDisplay(snapshot: currencyPreferenceStore.exchangeRateSnapshot)
+                VStack(alignment: .leading, spacing: 0) {
+                    Button {
+                        accommodationNightPicker = TripPlannerAccommodationPickerRequest(expenseID: booking.id, nightKey: nil)
+                    } label: {
+                        HStack(alignment: .center, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(booking.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.ink)
+                                if let amount = receipt.amount {
+                                    Text(String(localized: "Booking total", table: "TripAccommodationLinks") + ": " + (receipt.kind == .estimated ? "≈ " : "") + AppCurrencyFormatter.string(amount: amount, currencyCode: receipt.currencyCode, minimumFractionDigits: 2))
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(Theme.ink.opacity(0.72))
+                                }
+                            }
+                            Spacer(minLength: 6)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.ink.opacity(0.5))
+                        }
+                        .padding(12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tripPlanner.itinerary.booking.\(booking.id.uuidString)")
+                    Divider().padding(.horizontal, 12)
+                    Button {
+                        unlinkAccommodation(booking, from: date)
+                    } label: {
+                        Label(String(localized: "Unlink booking", table: "TripAccommodationLinks"), systemImage: "link")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tripPlanner.itinerary.unlinkBooking.\(booking.id.uuidString)")
+                }
+                .background(Theme.controlPaper.opacity(0.96), in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func accommodationLinkActions(for date: Date) -> some View {
+        let nightKey = TripPlannerAccommodationNights.key(for: date)
+        let undo = lastAccommodationUnlink.flatMap { unlink in
+            unlink.nightKey == nightKey && accommodationExpenses.contains(where: { $0.id == unlink.expenseID }) ? unlink : nil
+        }
+        if !accommodationExpenses.isEmpty {
+            HStack(spacing: 8) {
+                Button {
+                    accommodationNightPicker = TripPlannerAccommodationPickerRequest(expenseID: nil, nightKey: nightKey)
+                } label: {
+                    Label(String(localized: "Link booking", table: "TripAccommodationLinks"), systemImage: "link")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("tripPlanner.itinerary.linkBooking")
+                if let undo {
+                    Button { undoAccommodationUnlink(undo) } label: {
+                        Text(String(localized: "Undo unlink", table: "TripAccommodationLinks"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.ink)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tripPlanner.itinerary.undoUnlink")
+                }
+            }
+            .padding(.horizontal, 12)
+            .background(Theme.controlPaper.opacity(0.90), in: RoundedRectangle(cornerRadius: 14))
+        }
     }
 
     private func expenses(for date: Date) -> [TripPlannerExpense] {
@@ -10515,6 +10818,11 @@ private struct TripPlannerChecklistEditorView: View {
         let snapshot = currentDraftSnapshot
         let trip = tripStore.trips.first(where: { $0.id == self.trip.id }) ?? self.trip
 
+        let hasDayPlanEdits = mode == .itinerary && snapshot.dayPlans != lastSavedSnapshot.dayPlans
+        let updatedExpenses = mode == .itinerary
+            ? TripPlannerAccommodationNights.applying(accommodationNightEdits, to: trip.expenses)
+            : trip.expenses
+
         saveAction.handler(
             TripPlannerTrip(
                 id: trip.id,
@@ -10533,14 +10841,17 @@ private struct TripPlannerChecklistEditorView: View {
                 ownerSnapshot: trip.effectiveOwnerSnapshot,
                 plannerCurrencyCode: trip.plannerCurrencyCode,
                 availability: trip.availability,
-                dayPlans: mode == .itinerary ? snapshot.dayPlans : trip.dayPlans,
+                dayPlans: hasDayPlanEdits ? snapshot.dayPlans : trip.dayPlans,
                 overallChecklistItems: mode == .preparation ? snapshot.overallItems : trip.overallChecklistItems,
                 packingProgressEntries: mode == .preparation ? snapshot.packingProgressEntries : trip.packingProgressEntries,
-                expenses: trip.expenses
+                expenses: updatedExpenses
             )
         )
 
+        accommodationNightEdits = [:]
+        lastAccommodationUnlink = nil
         lastSavedSnapshot = snapshot
+        adoptLatestChecklist()
         saveFeedbackNonce += 1
         withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
             showSaveSuccess = true
@@ -10592,6 +10903,189 @@ private struct TripPlannerChecklistEditorView: View {
                 countryName: plan.countryName,
                 checklistItems: updatedItems
             )
+        }
+    }
+}
+
+private struct TripPlannerAccommodationUnlink {
+    let expenseID: UUID
+    let nightKey: String
+}
+
+private struct TripPlannerAccommodationPickerRequest: Identifiable {
+    let id = UUID()
+    let expenseID: UUID?
+    let nightKey: String?
+}
+
+private struct TripPlannerAccommodationNightPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var currencyPreferenceStore: CurrencyPreferenceStore
+
+    let request: TripPlannerAccommodationPickerRequest
+    let expenses: [TripPlannerExpense]
+    let onApply: (UUID, Set<String>) -> Void
+    @State private var selectedKeys: Set<String> = []
+
+    private var selectedExpense: TripPlannerExpense? {
+        expenses.first { $0.id == request.expenseID }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let selectedExpense {
+                        bookingHeader(selectedExpense)
+                            .padding(14)
+                            .background(Theme.controlPaper, in: RoundedRectangle(cornerRadius: 16))
+                        TripPlannerStayDateFields(keys: $selectedKeys, defaultDate: selectedExpense.date)
+                    } else {
+                        ForEach(expenses) { booking in
+                            Button {
+                                guard let night = request.nightKey else { return }
+                                onApply(booking.id, Set(booking.accommodationNightKeys ?? []).union([night]))
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    bookingHeader(booking)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Theme.ink.opacity(0.5))
+                                }
+                                .padding(14)
+                                .background(Theme.controlPaper, in: RoundedRectangle(cornerRadius: 16))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("tripPlanner.itinerary.chooseBooking.\(booking.id.uuidString)")
+                        }
+                    }
+                }
+                .padding(18)
+            }
+            .background(Theme.paper.ignoresSafeArea())
+            .navigationTitle(selectedExpense == nil
+                ? String(localized: "Choose booking", table: "TripAccommodationLinks")
+                : String(localized: "Stay dates", table: "TripAccommodationLinks"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "common.cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if let selectedExpense {
+                        Button(String(localized: "trip_planner.checklist.apply")) {
+                            onApply(selectedExpense.id, selectedKeys)
+                            dismiss()
+                        }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("tripPlanner.itinerary.applyNights")
+                    }
+                }
+            }
+            .toolbarBackground(Theme.paper, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .tint(Theme.ink)
+        }
+        .presentationDetents(selectedExpense == nil ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+        .onAppear { selectedKeys = Set(selectedExpense?.accommodationNightKeys ?? []) }
+    }
+
+    private func bookingHeader(_ expense: TripPlannerExpense) -> some View {
+        let receipt = expense.receiptDisplay(snapshot: currencyPreferenceStore.exchangeRateSnapshot)
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(expense.title)
+                .font(.headline)
+                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.leading)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let amount = receipt.amount {
+                    Text((receipt.kind == .estimated ? "≈ " : "") + AppCurrencyFormatter.string(amount: amount, currencyCode: receipt.currencyCode, minimumFractionDigits: 2))
+                        .font(.subheadline.weight(.semibold))
+                }
+                Text(AppDateFormatting.dateString(from: expense.date, dateStyle: .medium))
+                    .font(.caption)
+            }
+            .foregroundStyle(Theme.ink.opacity(0.72))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Shared date control for both the expense editor and the itinerary booking.
+/// The stored keys are exact nights; viewing an old non-contiguous booking does not silently fill gaps.
+private struct TripPlannerStayDateFields: View {
+    @Binding var keys: Set<String>
+    let defaultDate: Date
+
+    private var dates: [Date] { keys.sorted().compactMap { TripPlannerAccommodationNights.date(for: $0) } }
+    private var checkIn: Date { dates.first ?? Calendar.current.startOfDay(for: defaultDate) }
+    private var checkOut: Date { TripPlannerAccommodationNights.nextDay(dates.last ?? checkIn) }
+    private var isContinuous: Bool { keys == TripPlannerAccommodationNights.range(from: checkIn, to: checkOut) }
+    private var latestCheckout: Date { Calendar.current.date(byAdding: .day, value: 3660, to: checkIn) ?? checkOut }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(String(localized: "Stay dates", table: "TripAccommodationLinks"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.ink.opacity(0.72))
+                Spacer()
+                if !dates.isEmpty {
+                    Button(String(localized: "common.clear")) { keys = [] }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("tripPlanner.expenses.clearStayDates")
+                }
+            }
+            VStack(spacing: 0) {
+                if dates.isEmpty {
+                    Button {
+                        keys = TripPlannerAccommodationNights.range(from: checkIn, to: TripPlannerAccommodationNights.nextDay(checkIn))
+                    } label: {
+                        Label(String(localized: "Add stay dates", table: "TripAccommodationLinks"), systemImage: "calendar.badge.plus")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 14)
+                    .accessibilityIdentifier("tripPlanner.expenses.addStayDates")
+                } else {
+                    DatePicker(String(localized: "Check-in", table: "TripAccommodationLinks"), selection: Binding(
+                        get: { checkIn }, set: { start in
+                            let end = checkOut > start && checkOut <= (Calendar.current.date(byAdding: .day, value: 3660, to: start) ?? start)
+                                ? checkOut : TripPlannerAccommodationNights.nextDay(start)
+                            keys = TripPlannerAccommodationNights.range(from: start, to: end)
+                        }), displayedComponents: .date)
+                        .accessibilityIdentifier("tripPlanner.expenses.checkIn")
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                    Divider().padding(.leading, 14)
+                    DatePicker(String(localized: "Check-out", table: "TripAccommodationLinks"), selection: Binding(
+                        get: { checkOut }, set: { end in keys = TripPlannerAccommodationNights.range(from: checkIn, to: end) }),
+                        in: TripPlannerAccommodationNights.nextDay(checkIn)...max(latestCheckout, checkOut), displayedComponents: .date)
+                        .accessibilityIdentifier("tripPlanner.expenses.checkOut")
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                    if !isContinuous {
+                        Text(String(localized: "Stay nights", table: "TripAccommodationLinks") + ": " + dates.map { AppDateFormatting.dateString(from: $0, dateStyle: .short) }.joined(separator: ", "))
+                            .font(.caption)
+                            .foregroundStyle(Theme.ink.opacity(0.72))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                    }
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .datePickerStyle(.compact)
+            .tint(Theme.ink)
+            .foregroundStyle(Theme.ink)
+            .background(Color.white.opacity(0.84), in: RoundedRectangle(cornerRadius: 16))
         }
     }
 }
@@ -12018,7 +12512,15 @@ private struct TripPlannerExpensesEditorView: View {
         let merged = TripPlannerRefreshMerge.expenses(
             baseline: trip.expenses, edited: expenses, latest: latest.expenses
         )
-        let tripWithChecklistUpdates = latest.applyingExpenseEditsToLinkedChecklistItems(merged)
+        let latestByID = Dictionary(latest.expenses.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let baselineByID = Dictionary(trip.expenses.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let editedByID = Dictionary(expenses.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let preservingNights = merged.map { expense in
+            guard let current = latestByID[expense.id], let baseline = baselineByID[expense.id],
+                  let edited = editedByID[expense.id], edited != baseline else { return expense }
+            return TripPlannerAccommodationNights.preservingConcurrentEdits(baseline: baseline, edited: edited, latest: current)
+        }
+        let tripWithChecklistUpdates = latest.applyingExpenseEditsToLinkedChecklistItems(preservingNights)
         let normalizedTrip = tripWithChecklistUpdates.normalizedForPersistence(currentUser: nil)
         trip = normalizedTrip
         expenses = Self.sortedExpenses(normalizedTrip.expenses)
@@ -12409,6 +12911,7 @@ private struct TripPlannerExpenseComposerOverlay: View {
     @State private var selectedPayerId: String = ""
     @State private var splitMode: TripPlannerExpenseSplitMode = .everyone
     @State private var expenseDate = Date()
+    @State private var stayNightKeys: Set<String> = []
     @State private var selectedParticipantIds: Set<String> = []
     @State private var shareStates: [String: TripPlannerExpenseShareDraftState] = [:]
     @State private var isShowingCustomCategoryPrompt = false
@@ -12431,6 +12934,7 @@ private struct TripPlannerExpenseComposerOverlay: View {
         self.onDeleteExpense = onDeleteExpense
         self.onSaveExpense = onSaveExpense
         _title = State(initialValue: existingExpense?.title ?? "")
+        _stayNightKeys = State(initialValue: Set(existingExpense?.accommodationNightKeys ?? []))
         let resolvedEntryCode = existingExpense.map { $0.entryCurrencyCode ?? "USD" }
             ?? (suggestedCurrencyCodes(Date()).count == 1
                 ? suggestedCurrencyCodes(Date()).first ?? currencyCode : currencyCode)
@@ -12796,6 +13300,10 @@ private struct TripPlannerExpenseComposerOverlay: View {
                             }
                         }
 
+                        if category == .accommodation {
+                            TripPlannerStayDateFields(keys: $stayNightKeys, defaultDate: expenseDate)
+                        }
+
                         HStack(alignment: .center, spacing: 12) {
                             Text("trip_planner.expenses.paid_by")
                                 .font(.system(size: 14, weight: .semibold))
@@ -13013,6 +13521,19 @@ private struct TripPlannerExpenseComposerOverlay: View {
             )
         }
 
+        // If only stay dates changed, return the exact original ledger entry with new metadata.
+        if let existingExpense, category == .accommodation, existingExpense.category == category,
+           keepSavedPrice, unchangedAllocation, existingExpense.splitMode == splitMode,
+           existingExpense.title == title.trimmingCharacters(in: .whitespacesAndNewlines),
+           existingExpense.date == expenseDate,
+           existingExpense.otherParticipantShares.allSatisfy({ share in
+               shareStates[share.participantId]?.isPaid == share.isPaid &&
+               shareStates[share.participantId]?.paymentMethod == share.paymentMethod
+           }) {
+            onSaveExpense(existingExpense.withAccommodationNights(stayNightKeys))
+            return
+        }
+
         onSaveExpense(
             TripPlannerExpense(
                 id: existingExpense?.id ?? UUID(),
@@ -13034,7 +13555,8 @@ private struct TripPlannerExpenseComposerOverlay: View {
                 date: expenseDate,
                 participantIds: beneficiaries.map(\.id),
                 participantNames: beneficiaries.map(\.name),
-                shares: convertedShares
+                shares: convertedShares,
+                accommodationNightKeys: category == .accommodation ? Array(stayNightKeys) : nil
             )
         )
     }
@@ -13810,7 +14332,8 @@ private extension TripPlannerExpense {
             ledgerExchangeRate: ledgerExchangeRate, ledgerExchangeRateSource: ledgerExchangeRateSource,
             title: title, totalAmount: totalAmount, paidById: paidById, paidByName: paidByName,
             paidByUsername: paidByUsername, splitMode: splitMode, date: date,
-            participantIds: participantIds, participantNames: participantNames, shares: updated)
+            participantIds: participantIds, participantNames: participantNames, shares: updated,
+            accommodationNightKeys: accommodationNightKeys)
     }
 
     var otherParticipantShares: [TripPlannerExpenseShare] {

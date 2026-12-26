@@ -30,7 +30,7 @@ enum AppCurrencyCatalog {
     "struct TripPlannerLockedExpenseRate", "private struct PublicExchangeRatePayload"
 ) + """
 enum TripPlannerChecklistCategory: String, Codable { case accommodation, attractionTickets, transportBooking, reservation, visa, insurance, packing, custom }
-enum TripPlannerExpenseCategory: String, Codable { case other }
+enum TripPlannerExpenseCategory: String, Codable { case accommodation, other }
 enum TripPlannerExpensePaymentMethod: String, Codable { case manual }
 enum TripPlannerExpenseSplitMode: String, Codable { case everyone }
 extension KeyedDecodingContainer {
@@ -83,6 +83,66 @@ let payerShare = TripPlannerExpenseShare(participantId: payerID, participantName
 let friendShare = TripPlannerExpenseShare(participantId: friendID, participantName: "Friend", participantUsername: nil, amountOwed: 20, isPaid: false, paymentMethod: nil)
 let thirdShare = TripPlannerExpenseShare(participantId: thirdID, participantName: "Third", participantUsername: nil, amountOwed: 20, isPaid: false, paymentMethod: nil)
 let expense = TripPlannerExpense(entryCurrencyCode: "NZD", originalAmount: 100, chargedAmount: 60, chargedCurrencyCode: "USD", ledgerExchangeRate: 1, ledgerExchangeRateSource: "USD charge", title: "Test", totalAmount: 60, paidById: payerID, paidByName: "Payer", paidByUsername: nil, splitMode: .everyone, participantIds: [payerID, friendID, thirdID], participantNames: ["Payer", "Friend", "Third"], shares: [payerShare, friendShare, thirdShare])
+// A stay assignment changes only booking metadata, never the payment or split.
+let booking = TripPlannerExpense(category: .accommodation, entryCurrencyCode: "NZD",
+    originalAmount: 47, title: "Christchurch hostel", totalAmount: 27.52,
+    paidById: payerID, paidByName: "Payer", paidByUsername: nil, splitMode: .everyone,
+    participantIds: [payerID, friendID], participantNames: ["Payer", "Friend"],
+    shares: [payerShare, friendShare])
+let nights: Set<String> = ["2026-12-10", "2026-12-11"]
+let assigned = booking.withAccommodationNights(nights)
+assert(assigned.accommodationNightKeys == ["2026-12-10", "2026-12-11"])
+assert(assigned.withAccommodationNights([]) == booking)
+// One-night unlink and undo preserve all other nights and every payment field.
+let remaining = TripPlannerAccommodationNights.setting("2026-12-10", linked: false, in: nights)
+assert(remaining == ["2026-12-11"])
+let unlinked = assigned.withAccommodationNights(remaining)
+assert(unlinked.withAccommodationNights([]) == booking)
+assert(unlinked.withAccommodationNights(TripPlannerAccommodationNights.setting("2026-12-10", linked: true, in: remaining)) == assigned)
+assert(TripPlannerAccommodationNights.setting("2026-12-10", linked: false, in: remaining) == remaining)
+let defaultStayTitles: Set<String> = ["Accommodation", "Alojamiento"]
+let blankAccommodation = TripPlannerChecklistItem(category: .accommodation, title: "Accommodation")
+assert(TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation, defaultTitles: defaultStayTitles))
+assert(TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation.updatedTitle("Alojamiento"), defaultTitles: defaultStayTitles))
+assert(!TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation.updatedNotes("Check in at 3"), defaultTitles: defaultStayTitles))
+assert(!TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation.updatedTitle("My hotel"), defaultTitles: defaultStayTitles))
+assert(!TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation.updatedExpenseLink(expenseId: booking.id, amount: booking.totalAmount, currencyCode: "NZD", date: booking.date), defaultTitles: defaultStayTitles))
+assert(!TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation.updatedCompletion(isCompleted: true, actorId: nil, actorName: "Test"), defaultTitles: defaultStayTitles))
+
+assert(expense.withAccommodationNights(nights) == expense)
+assert(assigned.withSettlement(for: [friendShare.id], paid: true).accommodationNightKeys == assigned.accommodationNightKeys)
+let encodedBooking = try! JSONEncoder().encode(assigned)
+assert(try! JSONDecoder().decode(TripPlannerExpense.self, from: encodedBooking) == assigned)
+let legacy = try! JSONEncoder().encode(booking)
+assert(try! JSONDecoder().decode(TripPlannerExpense.self, from: legacy) == booking)
+let latest = booking.withSettlement(for: [friendShare.id], paid: true)
+let merged = TripPlannerAccommodationNights.applying(
+    [booking.id: nights, expense.id: nights, UUID(): nights],
+    to: [latest, expense], validKeys: ["2026-12-11"])
+assert(merged.count == 2 && merged[1] == expense)
+assert(merged[0].accommodationNightKeys == ["2026-12-11"])
+assert(merged[0].withAccommodationNights([]) == latest)
+assert(TripPlannerAccommodationNights.key(for: Date(timeIntervalSince1970: 0), timeZone: TimeZone(secondsFromGMT: 0)!) == "1970-01-01")
+assert(TripPlannerAccommodationNights.key(for: Date(timeIntervalSince1970: 0), timeZone: TimeZone(secondsFromGMT: -3600)!) == "1969-12-31")
+// A check-out date is not an additional night. Calendar-day arithmetic handles DST.
+var ny = Calendar(identifier: .gregorian)
+ny.timeZone = TimeZone(identifier: "America/New_York")!
+let startStay = TripPlannerAccommodationNights.date(for: "2026-03-07", calendar: ny)!
+let endStay = TripPlannerAccommodationNights.date(for: "2026-03-10", calendar: ny)!
+assert(TripPlannerAccommodationNights.range(from: startStay, to: endStay, calendar: ny) == ["2026-03-07", "2026-03-08", "2026-03-09"])
+assert(TripPlannerAccommodationNights.range(from: startStay, to: startStay, calendar: ny).isEmpty)
+assert(TripPlannerAccommodationNights.range(from: endStay, to: startStay, calendar: ny).isEmpty)
+assert(TripPlannerAccommodationNights.date(for: "2026-02-30", calendar: ny) == nil)
+assert(TripPlannerAccommodationNights.applying([booking.id: nights], to: [booking])[0] == assigned)
+// Adding dates through the expense editor survives its refresh merge, and a settlement made concurrently is preserved.
+let concurrentDateEdit = TripPlannerAccommodationNights.preservingConcurrentEdits(baseline: booking, edited: assigned, latest: latest)
+assert(concurrentDateEdit == latest.withAccommodationNights(nights))
+let concurrentSettlement = TripPlannerAccommodationNights.preservingConcurrentEdits(baseline: booking, edited: latest, latest: assigned)
+assert(concurrentSettlement == latest.withAccommodationNights(nights))
+let clearedStay = TripPlannerAccommodationNights.preservingConcurrentEdits(baseline: assigned, edited: booking, latest: latest.withAccommodationNights(nights))
+assert(clearedStay == latest)
+
+
 // Exact receipts must never inherit a reporting currency or a live rate.
 assert(expense.receiptDisplay(snapshot: snapshot) == TripPlannerReceiptDisplay(currencyCode: "NZD", amount: 100, kind: .recorded))
 assert(expense.receiptDisplay(snapshot: refreshed) == expense.receiptDisplay(snapshot: snapshot))

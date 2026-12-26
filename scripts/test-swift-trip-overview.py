@@ -116,7 +116,35 @@ apps = section("private struct TripPlannerAppsToDownloadView: View {", "private 
 assert "trip_planner.apps_to_download.intro" not in apps
 assert "TripPlannerRideAppCountryCard(guide: guide)" in apps
 
-assert "dayPlans: mode == .itinerary ? snapshot.dayPlans : trip.dayPlans" in workspace
+assert "dayPlans: hasDayPlanEdits ? snapshot.dayPlans : trip.dayPlans" in workspace
+assert "snapshot.dayPlans != lastSavedSnapshot.dayPlans" in workspace
+assert "TripPlannerAccommodationNights.applying(accommodationNightEdits, to: trip.expenses" in workspace
+assert "expenses: updatedExpenses" in workspace
+assert "itineraryAccommodationSection(plan: plan," in workspace
+assert "accommodationBookingRows(assigned, for: plan.date)" in workspace
+assert "itineraryItemSummary(item, bookingTitles: titles)" in workspace
+assert "if let itemIndex, !hidesPlaceholder" in workspace
+assert "TripPlannerAccommodationNights.isEmptyPlaceholder(" in workspace
+assert "accommodationLinkActions(for: plan.date)" in workspace
+assert "unlinkAccommodation(booking, from: date)" in workspace
+assert "undoAccommodationUnlink(undo)" in workspace
+assert "stageAccommodationNights(expenseID:" in workspace
+accommodation = workspace.split("private func itineraryAccommodationSection(", 1)[1].split("private func itineraryItemSummary(", 1)[0]
+assert accommodation.index("if expanded") < accommodation.index("accommodationBookingRows") < accommodation.index("accommodationLinkActions") < accommodation.index("itineraryItemEditor")
+assert "if assigned.isEmpty" in accommodation
+assert "updatedExpenseSync(" not in accommodation
+assert "linkedExpenseAmount:" not in accommodation
+assert "onEdit: expense.category == .accommodation" in workspace
+assert "onAssignNights" not in planner
+assert '"Assign nights"' not in planner
+assert "TripPlannerAccommodationNightPicker(" in workspace
+assert "onApply(booking.id, Set(booking.accommodationNightKeys ?? []).union([night]))" in planner
+assert "onApply(selectedExpense.id, selectedKeys)" in planner
+assert "if category == .accommodation {\n                            TripPlannerStayDateFields" in planner
+stay_catalog = json.loads((root / "apps/ios/TravelScoreriOS/App/Resources/TripAccommodationLinks.xcstrings").read_text())["strings"]
+for key in ("Link booking", "Choose booking", "Stay dates", "Add stay dates", "Check-in", "Check-out", "Stay nights", "Booking total", "Unlink booking", "Undo unlink"):
+    assert len(stay_catalog[key]["localizations"]) == 33
+
 assert "overallChecklistItems: mode == .preparation ? snapshot.overallItems : trip.overallChecklistItems" in workspace
 assert "packingProgressEntries: mode == .preparation ? snapshot.packingProgressEntries : trip.packingProgressEntries" in workspace
 pending = section("private struct TripPlannerPendingReservation: Identifiable {", "private struct TripPlannerChecklistPreviewSection: View {")
