@@ -121,10 +121,13 @@ struct CountryDetailCardHeading: View {
 }
 
 extension View {
+    // Match the original inner card exactly. The enclosing scrapbookSection
+    // remains responsible for the original outer paper layer and shadow.
     func countryDetailSummarySurface() -> some View {
-        padding(16)
+        padding()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.countryDetailCardBackground(corner: 20))
+            .background(Theme.countryDetailCardBackground(corner: 14))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -196,7 +199,7 @@ struct CountryDetailMoreButton: View {
             Button(action: action) {
                 HStack {
                     Text("common.show_more")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.footnote.weight(.semibold))
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))

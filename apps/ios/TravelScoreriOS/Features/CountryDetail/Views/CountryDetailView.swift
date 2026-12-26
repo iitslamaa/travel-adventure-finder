@@ -364,48 +364,62 @@ struct CountryDetailView: View {
                                     }
                                 }
 
-                                CountryAdvisoryCard(
-                                    country: displayedCountry,
-                                    weightPercentage: weightsStore.advisoryPercentage
-                                )
-
-                                CountrySeasonalityCard(
-                                    country: displayedCountry,
-                                    weightPercentage: weightsStore.seasonalityPercentage
-                                )
-
-                                CountryVisaCard(
-                                    country: displayedCountry,
-                                    weightPercentage: weightsStore.visaPercentage,
-                                    isLoading: isResolvingVisaContext || isResolvingVisaPresentation,
-                                    passportLabel: visaPassportLabel,
-                                    recommendedPassportLabel: recommendedPassportLabel,
-                                    equalBestPassportLabels: equalBestPassportLabels,
-                                    showPassportRecommendation: shouldShowPassportRecommendation,
-                                    showsPassportSetupPrompt: shouldPromptForPassportSetup,
-                                    onOpenPassportSettings: {
-                                        guard let userId = sessionManager.userId else { return }
-                                        activeSheet = .passportSettings(userId)
-                                    }
-                                )
-
-                                if displayedCountry.affordabilityScore != nil {
-                                    CountryAffordabilityCard(
+                                // Advisory card stack
+                                scrapbookSection {
+                                    CountryAdvisoryCard(
                                         country: displayedCountry,
-                                        weightPercentage: weightsStore.affordabilityPercentage
+                                        weightPercentage: weightsStore.advisoryPercentage
                                     )
                                 }
 
-                                if shouldShowLanguageCompatibilityLoading {
-                                    CountryLanguageCompatibilityLoadingCard(
-                                        weightPercentage: weightsStore.languagePercentage
+                                // Seasonality card stack
+                                scrapbookSection {
+                                    CountrySeasonalityCard(
+                                        country: displayedCountry,
+                                        weightPercentage: weightsStore.seasonalityPercentage
                                     )
-                                } else {
-                                    CountryLanguageCompatibilityCard(
-                                        result: languageCompatibility,
-                                        countryLanguages: countryLanguageProfile?.languages ?? [],
-                                        weightPercentage: weightsStore.languagePercentage
+                                }
+
+                                // Visa card stack
+                                scrapbookSection {
+                                    CountryVisaCard(
+                                        country: displayedCountry,
+                                        weightPercentage: weightsStore.visaPercentage,
+                                        isLoading: isResolvingVisaContext || isResolvingVisaPresentation,
+                                        passportLabel: visaPassportLabel,
+                                        recommendedPassportLabel: recommendedPassportLabel,
+                                        equalBestPassportLabels: equalBestPassportLabels,
+                                        showPassportRecommendation: shouldShowPassportRecommendation,
+                                        showsPassportSetupPrompt: shouldPromptForPassportSetup,
+                                        onOpenPassportSettings: {
+                                            guard let userId = sessionManager.userId else { return }
+                                            activeSheet = .passportSettings(userId)
+                                        }
                                     )
+                                }
+
+                                // Affordability card stack
+                                if displayedCountry.affordabilityScore != nil {
+                                    scrapbookSection {
+                                        CountryAffordabilityCard(
+                                            country: displayedCountry,
+                                            weightPercentage: weightsStore.affordabilityPercentage
+                                        )
+                                    }
+                                }
+
+                                scrapbookSection {
+                                    if shouldShowLanguageCompatibilityLoading {
+                                        CountryLanguageCompatibilityLoadingCard(
+                                            weightPercentage: weightsStore.languagePercentage
+                                        )
+                                    } else {
+                                        CountryLanguageCompatibilityCard(
+                                            result: languageCompatibility,
+                                            countryLanguages: countryLanguageProfile?.languages ?? [],
+                                            weightPercentage: weightsStore.languagePercentage
+                                        )
+                                    }
                                 }
                             }
                             .id("countryDetailTop")

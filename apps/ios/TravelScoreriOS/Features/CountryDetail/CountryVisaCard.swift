@@ -198,7 +198,7 @@ struct CountryVisaCard: View {
     @ViewBuilder private var officialSource: some View {
         if let url = country.visaSourceUrl {
             Link(String(localized: "country_detail.visa.view_official_source"), destination: url)
-                .font(.footnote.weight(.semibold))
+                .font(.footnote)
         }
     }
 }

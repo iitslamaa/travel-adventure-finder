@@ -34,7 +34,10 @@ struct CountryAffordabilityCard: View {
                 CountryDetailMoreButton(accessibilityTitle: title) { showsDetails = true }
             }
         }
-        .countryDetailSummarySurface()
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.thinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .sheet(isPresented: $showsDetails) {
             CountryDetailDetailsSheet(title: title) {
                 CountryDetailCardHeading(title: country.localizedDisplayName, score: country.affordabilityScore)
@@ -50,27 +53,26 @@ struct CountryAffordabilityCard: View {
         }
     }
 
-    @ViewBuilder private var spending: some View {
-        if let total = country.dailySpendTotalUsd {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("country_detail.affordability.daily_total")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                amount(total, font: .title2.weight(.bold), size: 22)
+    private var spending: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let total = country.dailySpendTotalUsd {
+                affordabilityLine(title: String(localized: "country_detail.affordability.daily_total"), amountUSD: total)
+            }
+            if let hotel = country.dailySpendHotelUsd {
+                affordabilityLine(title: String(localized: "country_detail.affordability.hotel_per_night"), amountUSD: hotel)
+            }
+            if let hostel = country.dailySpendHostelUsd {
+                affordabilityLine(title: String(localized: "country_detail.affordability.hostel_per_night"), amountUSD: hostel)
+            }
+            if let food = country.dailySpendFoodUsd {
+                affordabilityLine(title: String(localized: "country_detail.affordability.food_per_day"), amountUSD: food)
+            }
+            if let activities = country.dailySpendActivitiesUsd {
+                affordabilityLine(title: String(localized: "country_detail.affordability.activities_per_day"), amountUSD: activities)
             }
         }
-        if let hotel = country.dailySpendHotelUsd {
-            affordabilityLine(title: String(localized: "country_detail.affordability.hotel_per_night"), amountUSD: hotel)
-        }
-        if let hostel = country.dailySpendHostelUsd {
-            affordabilityLine(title: String(localized: "country_detail.affordability.hostel_per_night"), amountUSD: hostel)
-        }
-        if let food = country.dailySpendFoodUsd {
-            affordabilityLine(title: String(localized: "country_detail.affordability.food_per_day"), amountUSD: food)
-        }
-        if let activities = country.dailySpendActivitiesUsd {
-            affordabilityLine(title: String(localized: "country_detail.affordability.activities_per_day"), amountUSD: activities)
-        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
     }
 
     private var footer: some View {
@@ -85,14 +87,14 @@ struct CountryAffordabilityCard: View {
         }
     }
 
-    private func amount(_ amountUSD: Double, font: Font = .subheadline.weight(.semibold), size: CGFloat = 15) -> some View {
+    private func amount(_ amountUSD: Double) -> some View {
         AppCurrencyAmountLabel(
             usdAmount: amountUSD,
             requestedCurrencyCode: currencyPreferenceStore.defaultCurrencyCode,
             snapshot: currencyPreferenceStore.exchangeRateSnapshot,
-            font: font,
-            fontSize: size,
-            color: .primary,
+            font: .footnote,
+            fontSize: 12,
+            color: .secondary,
             maximumFractionDigits: 0
         )
     }

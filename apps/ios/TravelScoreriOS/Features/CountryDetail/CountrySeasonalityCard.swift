@@ -90,7 +90,7 @@ struct CountrySeasonalityCard: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text("country_detail.seasonality.footer")
-                .font(.caption2)
+                .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

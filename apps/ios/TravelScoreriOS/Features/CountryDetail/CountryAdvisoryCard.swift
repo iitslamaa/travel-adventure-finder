@@ -83,7 +83,7 @@ struct CountryAdvisoryCard: View {
         }
         if let url = country.advisoryUrl {
             Link(String(localized: "country_detail.advisory.view_official"), destination: url)
-                .font(.footnote.weight(.semibold))
+                .font(.footnote)
         }
         Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.advisory.source_weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
             .font(.caption)
