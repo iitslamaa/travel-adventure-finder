@@ -4870,7 +4870,7 @@ private struct TripPlannerComposerView: View {
                                         axis: .vertical
                                     )
 
-                                    Toggle("trip_planner.add_tentative_dates", isOn: $includeDates)
+                                    Toggle("trip_planner.stats.add_dates", isOn: $includeDates)
                                         .tint(.black)
 
                                     if includeDates {
@@ -5676,7 +5676,10 @@ private struct TripPlannerDetailView: View {
                 .accessibilityIdentifier("tripPlanner.overview.dates")
 
                 NavigationLink {
-                    TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: saveTripChanges)
+                    TripPlannerDatesDetailPage(
+                        tripStore: tripStore, initialTrip: trip, isGroupTrip: isDisplayedGroupTrip,
+                        onSave: saveTripChanges, onAddToCalendar: onAddToCalendar
+                    )
                 } label: {
                     TripPlannerOverviewEditGlyph()
                 }
@@ -5713,43 +5716,10 @@ private struct TripPlannerDetailView: View {
 
             HStack(spacing: 4) {
                 NavigationLink {
-                    TripPlannerOverviewCollectionPage(
-                        title: String(localized: "trip_planner.whos_going.title"),
-                        trailing: {
-                            NavigationLink {
-                                TripPlannerFriendsEditorView(trip: trip, onSave: saveTripChanges)
-                            } label: {
-                                TripPlannerOverviewHeaderEditGlyph()
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(Text("common.edit"))
-                        }
-                    ) {
-                        if displayedTravelers.isEmpty {
-                            TripPlannerInfoCard(
-                                text: String(localized: "trip_planner.detail.just_you_for_now"),
-                                systemImage: "person"
-                            )
-                        } else {
-                            ForEach(displayedTravelers) { friend in
-                                if friend.id == sessionManager.userId {
-                                    TripPlannerSelectedFriendCard(friend: friend)
-                                } else {
-                                    NavigationLink {
-                                        TripPlannerProfileDestinationView(userId: friend.id)
-                                    } label: {
-                                        TripPlannerSelectedFriendCard(friend: friend)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                    .pageRefresh(scope: trip.id.uuidString) {
-                        await tripStore.refresh()
-                        adoptLatestTrip(from: tripStore.trips)
-                        await loadTravelerProfiles()
-                    }
+                    TripPlannerFriendsEditorView(
+                        tripStore: tripStore, initialTrip: trip, initialTravelers: displayedTravelers,
+                        onSave: saveTripChanges
+                    )
                 } label: {
                     TripPlannerOverviewFieldLabel(
                         title: String(localized: "trip_planner.whos_going.title"),
@@ -5763,7 +5733,10 @@ private struct TripPlannerDetailView: View {
                 .accessibilityValue(displayedTravelers.map(\.displayName).joined(separator: ", "))
 
                 NavigationLink {
-                    TripPlannerFriendsEditorView(trip: trip, onSave: saveTripChanges)
+                    TripPlannerFriendsEditorView(
+                        tripStore: tripStore, initialTrip: trip, initialTravelers: displayedTravelers,
+                        initiallyEditing: true, onSave: saveTripChanges
+                    )
                 } label: {
                     TripPlannerOverviewEditGlyph()
                 }
@@ -6427,110 +6400,176 @@ private struct TripPlannerDatesDetailPage: View {
     let initialTrip: TripPlannerTrip
     let isGroupTrip: Bool
     let onSave: (TripPlannerTrip) -> Void
-    let onAddToCalendar: (TripPlannerTrip) -> Void
+    var onAddToCalendar: ((TripPlannerTrip) -> Void)? = nil
+
+    @State private var draftStart: Date?
+    @State private var draftEnd: Date?
+    @State private var originalStart: Date?
+    @State private var originalEnd: Date?
+
+    init(tripStore: TripPlannerStore, initialTrip: TripPlannerTrip, isGroupTrip: Bool,
+         onSave: @escaping (TripPlannerTrip) -> Void,
+         onAddToCalendar: ((TripPlannerTrip) -> Void)? = nil) {
+        self.tripStore = tripStore
+        self.initialTrip = initialTrip
+        self.isGroupTrip = isGroupTrip
+        self.onSave = onSave
+        self.onAddToCalendar = onAddToCalendar
+        _draftStart = State(initialValue: initialTrip.startDate)
+        _draftEnd = State(initialValue: initialTrip.endDate)
+        _originalStart = State(initialValue: initialTrip.startDate)
+        _originalEnd = State(initialValue: initialTrip.endDate)
+    }
 
     private var trip: TripPlannerTrip {
         tripStore.trips.first(where: { $0.id == initialTrip.id }) ?? initialTrip
+    }
+
+    private var datesChanged: Bool {
+        draftStart != originalStart || draftEnd != originalEnd
+    }
+
+    // Never discard itinerary entries or linked expenses when shortening a trip.
+    private var wouldDiscardPlans: Bool {
+        guard datesChanged, let start = draftStart, let end = draftEnd else { return false }
+        let calendar = Calendar.current
+        let first = calendar.startOfDay(for: start)
+        let last = calendar.startOfDay(for: end)
+        return trip.dayPlans.contains { plan in
+            guard plan.date < first || plan.date > last else { return false }
+            return plan.checklistItems.contains { item in
+                let placeholder = (item.category == .accommodation && item.title == TripPlannerChecklistTemplates.accommodationTitle)
+                    || (item.category == .transportBooking && item.title == TripPlannerChecklistTemplates.transportationTitle)
+                return !placeholder || !item.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || item.isCompleted || item.hasLinkedExpenseDetails
+            }
+        }
     }
 
     var body: some View {
         TripPlannerOverviewCollectionPage(
             title: String(localized: "trip_planner.availability.trip_dates"),
             trailing: {
-                NavigationLink {
-                    TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: onSave)
-                } label: {
-                    TripPlannerOverviewHeaderEditGlyph()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("common.edit"))
+                Button(String(localized: "common.save"), action: saveDates)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .disabled(!datesChanged || draftStart == nil || draftEnd == nil || wouldDiscardPlans)
+                    .opacity(datesChanged && !wouldDiscardPlans ? 1 : 0.42)
+                    .accessibilityIdentifier("tripPlanner.dates.save")
             }
         ) {
-            VStack(spacing: 0) {
-                NavigationLink {
-                    TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: onSave)
-                } label: {
-                    TripPlannerOverviewToolRow(
-                        title: TripPlannerDateFormatter.rangeText(start: trip.startDate, end: trip.endDate)
-                            ?? String(localized: "trip_planner.stats.add_dates"),
-                        systemImage: "calendar",
-                        subtitle: ""
-                    ) { EmptyView() }
-                }
-                .buttonStyle(.plain)
-
-                if isGroupTrip {
-                    TripPlannerOverviewDivider()
-                    NavigationLink {
-                        TripPlannerAvailabilityDetailPage(tripStore: tripStore, initialTrip: trip, onSave: onSave)
-                    } label: {
-                        TripPlannerOverviewToolRow(
-                            title: String(localized: "trip_planner.availability.title"),
-                            systemImage: "calendar.badge.clock",
-                            subtitle: String(localized: "trip_planner.availability.suggested_windows")
-                        ) { EmptyView() }
+            TripPlannerSectionCard(title: "", subtitle: "") {
+                VStack(spacing: 12) {
+                    if let start = draftStart, let end = draftEnd {
+                        DatePicker("trip_planner.start", selection: Binding(
+                            get: { draftStart ?? start },
+                            set: { value in
+                                draftStart = value
+                                if let draftEnd, draftEnd < value { self.draftEnd = value }
+                            }
+                        ), displayedComponents: .date)
+                        .tint(Theme.ink)
+                        TripPlannerOverviewDivider()
+                        DatePicker("trip_planner.end", selection: Binding(
+                            get: { draftEnd ?? end },
+                            set: { draftEnd = $0 }
+                        ), in: start..., displayedComponents: .date)
+                        .tint(Theme.ink)
+                        if wouldDiscardPlans {
+                            TripPlannerInfoCard(
+                                text: String(localized: "trip_planner.dates.preserve_itinerary"),
+                                systemImage: "exclamationmark.triangle"
+                            )
+                        }
+                        if datesChanged {
+                            Button(String(localized: "common.cancel")) { resetDates() }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.ink.opacity(0.7))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                    } else {
+                        Button {
+                            let start = trip.startDate ?? Date()
+                            draftStart = start
+                            draftEnd = max(start, trip.endDate ?? start)
+                        } label: {
+                            Label("trip_planner.stats.add_dates", systemImage: "calendar.badge.plus")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("tripPlanner.overview.availability")
-                }
-
-                if trip.startDate != nil, trip.endDate != nil {
-                    TripPlannerOverviewDivider()
-                    Button {
-                        onAddToCalendar(trip)
-                    } label: {
-                        TripPlannerOverviewToolRow(
-                            title: String(localized: "trip_planner.actions.add_to_calendar"),
-                            systemImage: "calendar.badge.plus",
-                            subtitle: ""
-                        ) { EmptyView() }
+                    if let onAddToCalendar, trip.startDate != nil, trip.endDate != nil, !datesChanged {
+                        TripPlannerOverviewDivider()
+                        Button {
+                            onAddToCalendar(trip)
+                        } label: {
+                            TripPlannerOverviewToolRow(
+                                title: String(localized: "trip_planner.actions.add_to_calendar"),
+                                systemImage: "calendar.badge.plus", subtitle: ""
+                            ) { EmptyView() }
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(Theme.listCardBackground(corner: 24))
-        }
-        .pageRefresh(scope: initialTrip.id.uuidString) {
-            await tripStore.refresh()
-        }
-    }
-}
 
-private struct TripPlannerAvailabilityDetailPage: View {
-    @ObservedObject var tripStore: TripPlannerStore
-    let initialTrip: TripPlannerTrip
-    let onSave: (TripPlannerTrip) -> Void
-
-    private var trip: TripPlannerTrip {
-        tripStore.trips.first(where: { $0.id == initialTrip.id }) ?? initialTrip
-    }
-
-    var body: some View {
-        TripPlannerOverviewCollectionPage(
-            title: String(localized: "trip_planner.availability.title"),
-            trailing: { EmptyView() }
-        ) {
-            TripPlannerSectionCard(
-                title: String(localized: "trip_planner.availability.your_availability"),
-                subtitle: String(localized: "trip_planner.detail.availability_group_subtitle")
-            ) {
-                TripPlannerInlineAvailabilityEditor(trip: trip, onSave: onSave)
+            if isGroupTrip {
+                TripPlannerSectionCard(
+                    title: String(localized: "trip_planner.availability.title"),
+                    subtitle: ""
+                ) {
+                    TripPlannerInlineAvailabilityEditor(trip: trip, onSave: onSave)
+                }
+                .accessibilityIdentifier("tripPlanner.overview.availability")
             }
         }
         .pageRefresh(scope: initialTrip.id.uuidString) {
             await tripStore.refresh()
         }
+        .onChange(of: trip.startDate) { _, _ in
+            if !datesChanged { resetDates() }
+        }
+        .onChange(of: trip.endDate) { _, _ in
+            if !datesChanged { resetDates() }
+        }
+    }
+
+    private func resetDates() {
+        originalStart = trip.startDate
+        originalEnd = trip.endDate
+        draftStart = trip.startDate
+        draftEnd = trip.endDate
+    }
+
+    private func saveDates() {
+        guard datesChanged, !wouldDiscardPlans, let start = draftStart, let end = draftEnd, start <= end else { return }
+        let latest = trip
+        let updated = TripPlannerTrip(
+            id: latest.id, createdAt: latest.createdAt,
+            title: latest.title, notes: latest.notes, startDate: start, endDate: end,
+            countryIds: latest.countryIds, countryNames: latest.countryNames,
+            friendIds: latest.friendIds, friendNames: latest.friendNames, friends: latest.friends,
+            ownerId: latest.ownerId, ownerSnapshot: latest.effectiveOwnerSnapshot,
+            plannerCurrencyCode: latest.plannerCurrencyCode,
+            availability: latest.availability,
+            dayPlans: TripPlannerDayPlanBuilder.syncedDayPlans(
+                existingPlans: latest.dayPlans, startDate: start, endDate: end,
+                countries: zip(latest.countryIds, latest.countryNames).map { ($0, $1) }
+            ),
+            overallChecklistItems: latest.overallChecklistItems,
+            packingProgressEntries: latest.packingProgressEntries, expenses: latest.expenses
+        )
+        originalStart = start
+        originalEnd = end
+        onSave(updated)
     }
 }
 
 private struct TripPlannerBasicsEditorView: View {
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var sessionManager: SessionManager
 
     let trip: TripPlannerTrip
-    let datesOnly: Bool
     let onSave: (TripPlannerTrip) -> Void
     let onDelete: ((TripPlannerDeleteChoice) -> Void)?
     @State private var showingDeleteOptions = false
@@ -6538,22 +6577,14 @@ private struct TripPlannerBasicsEditorView: View {
 
     @State private var title: String
     @State private var notes: String
-    @State private var includeDates: Bool
-    @State private var startDate: Date
-    @State private var endDate: Date
 
-    private let profileService = ProfileService(supabase: SupabaseManager.shared)
-
-    init(trip: TripPlannerTrip, datesOnly: Bool = false, onDelete: ((TripPlannerDeleteChoice) -> Void)? = nil, onSave: @escaping (TripPlannerTrip) -> Void) {
+    init(trip: TripPlannerTrip, onDelete: ((TripPlannerDeleteChoice) -> Void)? = nil, onSave: @escaping (TripPlannerTrip) -> Void) {
         self.trip = trip
-        self.datesOnly = datesOnly
         self.onSave = onSave
         self.onDelete = onDelete
         _title = State(initialValue: trip.title)
         _notes = State(initialValue: trip.notes)
-        _includeDates = State(initialValue: trip.startDate != nil || trip.endDate != nil)
-        _startDate = State(initialValue: trip.startDate ?? Date())
-        _endDate = State(initialValue: trip.endDate ?? Calendar.current.date(byAdding: .day, value: 7, to: trip.startDate ?? Date()) ?? Date())
+
     }
 
     var body: some View {
@@ -6562,18 +6593,15 @@ private struct TripPlannerBasicsEditorView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                Theme.titleBanner(datesOnly
-                    ? String(localized: "trip_planner.availability.trip_dates")
-                    : String(localized: "trip_planner.detail.trip_details"))
+                Theme.titleBanner(String(localized: "trip_planner.detail.trip_details"))
 
                 ScrollView {
                     VStack(spacing: 14) {
                     TripPlannerSectionCard(
-                        title: datesOnly ? String(localized: "trip_planner.availability.label_dates") : String(localized: "trip_planner.detail.basics"),
+                        title: String(localized: "trip_planner.detail.basics"),
                         subtitle: ""
                     ) {
                         VStack(alignment: .leading, spacing: 14) {
-                            if !datesOnly {
                                 TripPlannerTextInput(
                                     title: String(localized: "trip_planner.trip_name"),
                                     text: $title,
@@ -6587,18 +6615,6 @@ private struct TripPlannerBasicsEditorView: View {
                                     axis: .vertical
                                 )
                                 TripPlannerDetectedLinkList(text: notes)
-                            }
-
-                            Toggle("trip_planner.add_tentative_dates", isOn: $includeDates)
-                                .tint(.black)
-
-                            if includeDates {
-                                DatePicker("trip_planner.start", selection: $startDate, displayedComponents: .date)
-                                    .tint(.black)
-
-                                DatePicker("trip_planner.end", selection: $endDate, in: startDate..., displayedComponents: .date)
-                                    .tint(.black)
-                            }
                         }
                     }
                     if onDelete != nil {
@@ -6626,17 +6642,15 @@ private struct TripPlannerBasicsEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .tripPlannerNavigationChrome {
             Button(String(localized: "common.save")) {
-                let datesChanged = (includeDates ? startDate : nil) != trip.startDate
-                    || (includeDates ? endDate : nil) != trip.endDate
                 onSave(
                     TripPlannerTrip(
                         id: trip.id,
                         createdAt: trip.createdAt,
-                        title: datesOnly || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             ? trip.title : title.trimmingCharacters(in: .whitespacesAndNewlines),
-                        notes: datesOnly ? trip.notes : notes.trimmingCharacters(in: .whitespacesAndNewlines),
-                        startDate: includeDates ? startDate : nil,
-                        endDate: includeDates ? endDate : nil,
+                        notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
+                        startDate: trip.startDate,
+                        endDate: trip.endDate,
                         countryIds: trip.countryIds,
                         countryNames: trip.countryNames,
                         friendIds: trip.friendIds,
@@ -6645,13 +6659,8 @@ private struct TripPlannerBasicsEditorView: View {
                         ownerId: trip.ownerId,
                         ownerSnapshot: trip.effectiveOwnerSnapshot,
                         plannerCurrencyCode: trip.plannerCurrencyCode,
-                        availability: datesChanged ? updatedAvailability() : trip.availability,
-                        dayPlans: datesChanged ? TripPlannerDayPlanBuilder.syncedDayPlans(
-                            existingPlans: trip.dayPlans,
-                            startDate: includeDates ? startDate : nil,
-                            endDate: includeDates ? endDate : nil,
-                            countries: zip(trip.countryIds, trip.countryNames).map { ($0, $1) }
-                        ) : trip.dayPlans,
+                        availability: trip.availability,
+                        dayPlans: trip.dayPlans,
                         overallChecklistItems: trip.overallChecklistItems,
                         packingProgressEntries: trip.packingProgressEntries,
                         expenses: trip.expenses
@@ -6699,267 +6708,293 @@ private struct TripPlannerBasicsEditorView: View {
         } message: { choice in
             Text(choice.confirmationMessage)
         }
-        .onChange(of: startDate) { _, newValue in
-            if endDate < newValue {
-                endDate = newValue
-            }
-        }
-    }
-
-    private func updatedAvailability() -> [TripPlannerAvailabilityProposal] {
-        let currentUserId = sessionManager.userId ?? SupabaseManager.shared.currentUserId
-        let currentParticipantId = currentUserId?.uuidString ?? "self"
-        let currentProfile = currentUserId.flatMap { profileService.memoryCachedProfile(userId: $0) }
-        let nonSelf = trip.normalizedAvailabilityProposals(currentUserId: currentUserId)
-            .filter { $0.participantId != currentParticipantId }
-        guard includeDates else { return nonSelf }
-
-        return nonSelf + [
-            TripPlannerAvailabilityProposal(
-                id: UUID(),
-                participantId: currentParticipantId,
-                participantName: currentProfile?.tripDisplayName ?? String(localized: "trip_planner.you"),
-                participantUsername: currentProfile?.username,
-                participantAvatarURL: currentProfile?.avatarUrl,
-                kind: .exactDates,
-                startDate: startDate,
-                endDate: endDate
-            )
-        ]
     }
 }
 
 private struct TripPlannerFriendsEditorView: View {
-    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var sessionManager: SessionManager
+    @ObservedObject var tripStore: TripPlannerStore
 
-    let trip: TripPlannerTrip
+    let initialTrip: TripPlannerTrip
+    let initialTravelers: [TripPlannerFriendSnapshot]
     let onSave: (TripPlannerTrip) -> Void
 
-    @State private var friends: [Profile] = []
+    @State private var isEditing: Bool
+    @State private var originalFriendIds: Set<UUID>
     @State private var selectedFriendIds: Set<UUID>
-    @State private var isLoading = true
+    @State private var friends: [Profile] = []
+    @State private var isLoading = false
     @State private var errorMessage: String?
     @StateObject private var usernameSearch = TripPlannerUsernameSearchController()
 
     private let friendService = FriendService()
-    private let supabase = SupabaseManager.shared
 
-    init(trip: TripPlannerTrip, onSave: @escaping (TripPlannerTrip) -> Void) {
-        self.trip = trip
+    init(tripStore: TripPlannerStore, initialTrip: TripPlannerTrip, initialTravelers: [TripPlannerFriendSnapshot],
+         initiallyEditing: Bool = false, onSave: @escaping (TripPlannerTrip) -> Void) {
+        self.tripStore = tripStore
+        self.initialTrip = initialTrip
+        self.initialTravelers = initialTravelers
         self.onSave = onSave
-        _selectedFriendIds = State(initialValue: Set(trip.friendIds))
+        _isEditing = State(initialValue: initiallyEditing)
+        _originalFriendIds = State(initialValue: Set(initialTrip.friendIds))
+        _selectedFriendIds = State(initialValue: Set(initialTrip.friendIds))
     }
 
+    private var trip: TripPlannerTrip {
+        tripStore.trips.first(where: { $0.id == initialTrip.id }) ?? initialTrip
+    }
+
+    private var protectedIDs: Set<UUID> {
+        Set([sessionManager.userId, trip.ownerId].compactMap { $0 })
+    }
+
+    private var knownSnapshots: [UUID: TripPlannerFriendSnapshot] {
+        // Saved snapshots remain available even if the friends request fails.
+        var snapshots = Dictionary(initialTravelers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for friend in trip.friends { snapshots[friend.id] = friend }
+        if let owner = trip.effectiveOwnerSnapshot { snapshots[owner.id] = owner }
+        for profile in friends { snapshots[profile.id] = friendSnapshot(profile) }
+        return snapshots
+    }
+
+    private func snapshot(for id: UUID) -> TripPlannerFriendSnapshot {
+        if let snapshot = knownSnapshots[id] { return snapshot }
+        let index = trip.friendIds.firstIndex(of: id)
+        let name = index.flatMap { trip.friendNames.indices.contains($0) ? trip.friendNames[$0] : nil }
+        return TripPlannerFriendSnapshot(
+            id: id, displayName: name ?? String(localized: "trip_planner.you"), username: "", avatarURL: nil
+        )
+    }
+
+    private var currentIDs: [UUID] {
+        let roster = isEditing ? selectedFriendIds : Set(trip.friendIds)
+        let preferred = [sessionManager.userId, trip.ownerId].compactMap { $0 }
+            + trip.friendIds.filter { roster.contains($0) }
+            + roster.sorted { $0.uuidString < $1.uuidString }
+        var seen = Set<UUID>()
+        return preferred.filter { seen.insert($0).inserted }
+    }
+
+    private var availableFriends: [TripPlannerFriendSnapshot] {
+        knownSnapshots.values.filter {
+            !selectedFriendIds.contains($0.id) && !protectedIDs.contains($0.id)
+        }.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+    }
+
+    private var hasChanges: Bool { selectedFriendIds != originalFriendIds }
+
     var body: some View {
-        ZStack {
-            Theme.pageBackground("travel2")
-                .ignoresSafeArea()
-
-            VStack(spacing: 0) {
-                Theme.titleBanner(String(localized: "trip_planner.whos_going.title"))
-
-                if isLoading {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        Text("trip_planner.friends.loading")
-                            .foregroundStyle(.black)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        TripPlannerOverviewCollectionPage(
+            title: String(localized: "trip_planner.whos_going.title"),
+            trailing: {
+                if isEditing {
+                    Button(String(localized: "common.save"), action: save)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .disabled(!hasChanges)
+                        .opacity(hasChanges ? 1 : 0.42)
+                        .accessibilityIdentifier("tripPlanner.travelers.save")
                 } else {
-                    ScrollView {
-                        VStack(spacing: 18) {
-                            TripPlannerSectionCard(
-                                title: String(localized: "trip_planner.travel_friends"),
-                                subtitle: String(localized: "trip_planner.friends.subtitle")
-                            ) {
-                                if let errorMessage {
-                                    TripPlannerInfoCard(
-                                        text: errorMessage,
-                                        systemImage: "exclamationmark.triangle.fill"
-                                    )
-                                } else if friends.isEmpty {
-                                    TripPlannerInfoCard(
-                                        text: String(localized: "trip_planner.friends.none_added_yet"),
-                                        systemImage: "person.2.slash"
-                                    )
-                                } else {
-                                    LazyVStack(spacing: 10) {
-                                        ForEach(friends.sorted(by: { displayName(for: $0) < displayName(for: $1) })) { friend in
-                                            Button {
-                                                toggle(friend.id)
-                                            } label: {
-                                                TripPlannerFriendRow(
-                                                    profile: friend,
-                                                    isSelected: selectedFriendIds.contains(friend.id),
-                                                    displayName: displayName(for: friend)
-                                                )
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                }
+                    Button {
+                        beginEditing()
+                    } label: {
+                        TripPlannerOverviewHeaderEditGlyph()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("common.edit"))
+                    .accessibilityIdentifier("tripPlanner.travelers.edit")
+                }
+            }
+        ) {
+            ForEach(currentIDs, id: \.self) { id in
+                travelerRow(snapshot(for: id), removing: true)
+            }
 
-                                TripPlannerTextInput(
-                                    title: String(localized: "trip_planner.add_by_username"),
-                                    text: $usernameSearch.query,
-                                    placeholder: "@username"
-                                )
+            if isEditing {
+                Button(String(localized: "common.cancel")) {
+                    selectedFriendIds = originalFriendIds
+                    stopEditing()
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 16).fill(Theme.controlPaper))
+                .buttonStyle(.plain)
 
-                                if usernameSearch.isSearching {
-                                    ProgressView()
-                                        .tint(.black)
-                                } else if !usernameSearch.results.isEmpty {
-                                    LazyVStack(spacing: 10) {
-                                        ForEach(usernameSearch.results) { profile in
-                                            Button {
-                                                addSearchedUser(profile)
-                                            } label: {
-                                                TripPlannerFriendRow(
-                                                    profile: profile,
-                                                    isSelected: selectedFriendIds.contains(profile.id),
-                                                    displayName: displayName(for: profile)
-                                                )
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                }
+                TripPlannerSectionCard(title: String(localized: "trip_planner.travel_friends"), subtitle: "") {
+                    TripPlannerTextInput(
+                        title: String(localized: "trip_planner.add_by_username"),
+                        text: $usernameSearch.query, placeholder: "@username"
+                    )
+
+                    if usernameSearch.isSearching {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else if !usernameSearch.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        ForEach(usernameSearch.results.filter {
+                            !selectedFriendIds.contains($0.id) && !protectedIDs.contains($0.id)
+                        }) { profile in
+                            travelerRow(friendSnapshot(profile), removing: false) {
+                                friends = mergedProfiles(friends + [profile])
+                                selectedFriendIds.insert(profile.id)
+                                usernameSearch.reset()
                             }
-                            .padding(.horizontal, Theme.pageHorizontalInset)
-                            .padding(.top, 18)
-                            .padding(.bottom, 32)
+                        }
+                    } else {
+                        if isLoading && availableFriends.isEmpty {
+                            ProgressView().frame(maxWidth: .infinity)
+                        }
+                        if let errorMessage {
+                            TripPlannerInfoCard(text: errorMessage, systemImage: "exclamationmark.triangle")
+                        }
+                        if !isLoading && errorMessage == nil && availableFriends.isEmpty {
+                            TripPlannerInfoCard(
+                                text: String(localized: "trip_planner.friends.none_added_yet"),
+                                systemImage: "person.2.slash"
+                            )
+                        }
+                        ForEach(availableFriends) { friend in
+                            travelerRow(friend, removing: false) { selectedFriendIds.insert(friend.id) }
                         }
                     }
-                    .floatingDockViewport()
-                    .scrollIndicators(.hidden)
                 }
             }
         }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .tripPlannerNavigationChrome {
-            Button(String(localized: "common.save")) {
-                let selectedFriends = friends
-                    .filter { selectedFriendIds.contains($0.id) }
-                    .sorted { displayName(for: $0) < displayName(for: $1) }
-
-                onSave(
-                    TripPlannerTrip(
-                        id: trip.id,
-                        createdAt: trip.createdAt,
-                        title: trip.title,
-                        notes: trip.notes,
-                        startDate: trip.startDate,
-                        endDate: trip.endDate,
-                        countryIds: trip.countryIds,
-                        countryNames: trip.countryNames,
-                        friendIds: selectedFriends.map(\.id),
-                        friendNames: selectedFriends.map(displayName),
-                        friends: selectedFriends.map(friendSnapshot),
-                        ownerId: trip.ownerId,
-                        ownerSnapshot: trip.effectiveOwnerSnapshot,
-                        plannerCurrencyCode: trip.plannerCurrencyCode,
-                        availability: preservedAvailability(with: selectedFriends.map(friendSnapshot)),
-                        dayPlans: trip.dayPlans,
-                        overallChecklistItems: trip.overallChecklistItems,
-                        packingProgressEntries: trip.packingProgressEntries,
-                        expenses: trip.expenses
-                    )
-                )
-                dismiss()
-            }
-            .foregroundStyle(.black)
-            .font(.system(size: 17, weight: .semibold))
+        .pageRefresh(scope: initialTrip.id.uuidString) {
+            await tripStore.refresh()
+            if isEditing { await loadFriends() }
         }
-        .pageRefresh {
-            await loadFriends()
+        .task(id: isEditing) {
+            if isEditing { await loadFriends() }
         }
         .onChange(of: usernameSearch.query) { _, _ in
             usernameSearch.scheduleSearch(excluding: sessionManager.userId)
         }
-        .onDisappear {
-            usernameSearch.cancel()
+    }
+
+    private func travelerRow(_ friend: TripPlannerFriendSnapshot, removing: Bool, onAdd: (() -> Void)? = nil) -> some View {
+        HStack(spacing: 4) {
+            NavigationLink {
+                TripPlannerProfileDestinationView(userId: friend.id)
+            } label: {
+                HStack(spacing: 12) {
+                    TripPlannerAvatarView(
+                        name: friend.displayName, username: friend.username,
+                        avatarURL: friend.avatarURL, size: 44
+                    )
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(friend.displayName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.ink)
+                        if !friend.username.isEmpty {
+                            Text("@\(friend.username)")
+                                .font(.caption)
+                                .foregroundStyle(Theme.ink.opacity(0.65))
+                        }
+                    }
+                    Spacer(minLength: 6)
+                    if !isEditing || (removing && protectedIDs.contains(friend.id)) {
+                        Image(systemName: "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.ink.opacity(0.46))
+                    }
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("tripPlanner.travelers.profile.\(friend.id.uuidString)")
+
+            if isEditing && !protectedIDs.contains(friend.id) {
+                Button {
+                    if removing { selectedFriendIds.remove(friend.id) }
+                    else { onAdd?() }
+                } label: {
+                    Image(systemName: removing ? "minus.circle.fill" : "plus.circle.fill")
+                        .font(.system(size: 23, weight: .medium))
+                        .foregroundStyle(removing ? Color(red: 0.70, green: 0.24, blue: 0.20) : Theme.ink)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(removing ? Text("trip_planner.travelers.remove") : Text("common.add"))
+                .accessibilityValue(Text(friend.displayName))
+            }
         }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.controlPaper))
+    }
+
+    private func beginEditing() {
+        originalFriendIds = Set(trip.friendIds)
+        selectedFriendIds = originalFriendIds
+        withAnimation(.easeInOut(duration: 0.2)) { isEditing = true }
+    }
+
+    private func stopEditing() {
+        usernameSearch.reset()
+        withAnimation(.easeInOut(duration: 0.2)) { isEditing = false }
+    }
+
+    private func save() {
+        guard hasChanges else { return }
+        let latest = trip
+        // Merge only explicit draft additions/removals into the latest synced roster.
+        let added = selectedFriendIds.subtracting(originalFriendIds).subtracting(protectedIDs)
+        let removed = originalFriendIds.subtracting(selectedFriendIds).subtracting(protectedIDs)
+        var orderedIDs = latest.friendIds.filter { !removed.contains($0) }
+        for id in added.sorted(by: { $0.uuidString < $1.uuidString }) where !orderedIDs.contains(id) {
+            orderedIDs.append(id)
+        }
+        let selectedFriends = orderedIDs.map(snapshot(for:))
+        let validIDs = Set(orderedIDs).union(protectedIDs).map(\.uuidString)
+        let availability = latest.normalizedAvailabilityProposals(currentUserId: sessionManager.userId)
+            .filter { validIDs.contains($0.participantId) }
+        onSave(TripPlannerTrip(
+            id: latest.id, createdAt: latest.createdAt,
+            title: latest.title, notes: latest.notes,
+            startDate: latest.startDate, endDate: latest.endDate,
+            countryIds: latest.countryIds, countryNames: latest.countryNames,
+            friendIds: orderedIDs, friendNames: selectedFriends.map(\.displayName), friends: selectedFriends,
+            ownerId: latest.ownerId, ownerSnapshot: latest.effectiveOwnerSnapshot,
+            plannerCurrencyCode: latest.plannerCurrencyCode, availability: availability,
+            dayPlans: latest.dayPlans, overallChecklistItems: latest.overallChecklistItems,
+            packingProgressEntries: latest.packingProgressEntries, expenses: latest.expenses
+        ))
+        originalFriendIds = Set(orderedIDs)
+        selectedFriendIds = originalFriendIds
+        stopEditing()
     }
 
     @MainActor
     private func loadFriends() async {
-        defer { isLoading = false }
-
+        guard !isLoading else { return }
         guard let userId = sessionManager.userId else {
             errorMessage = String(localized: "trip_planner.friends.sign_in_required")
             return
         }
-
+        isLoading = true
+        defer { isLoading = false }
         do {
-            async let fetchedFriendsTask = friendService.fetchFriends(for: userId, forceRefresh: true)
-            async let existingParticipantsTask = fetchProfiles(for: trip.friendIds)
-            let fetchedFriends = try await fetchedFriendsTask
-            let existingParticipants = try await existingParticipantsTask
-            friends = mergedProfiles(fetchedFriends + existingParticipants)
+            let fetched = try await friendService.fetchFriends(for: userId, forceRefresh: true)
+            guard !Task.isCancelled, sessionManager.userId == userId else { return }
+            friends = mergedProfiles(fetched + friends)
+            errorMessage = nil
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = String(localized: "trip_planner.friends.load_error")
         }
     }
 
-    private func toggle(_ id: UUID) {
-        if selectedFriendIds.contains(id) {
-            selectedFriendIds.remove(id)
-        } else {
-            selectedFriendIds.insert(id)
-        }
-    }
-
-    private func addSearchedUser(_ profile: Profile) {
-        friends = mergedProfiles(friends + [profile])
-        selectedFriendIds.insert(profile.id)
-        usernameSearch.reset()
-    }
-
-    private func fetchProfiles(for ids: [UUID]) async throws -> [Profile] {
-        guard !ids.isEmpty else { return [] }
-
-        let response: PostgrestResponse<[Profile]> = try await supabase.client
-            .from("profiles")
-            .select("*")
-            .in("id", values: ids.map(\.uuidString))
-            .execute()
-
-        return response.value
-    }
-
     private func mergedProfiles(_ profiles: [Profile]) -> [Profile] {
         var seen = Set<UUID>()
-        return profiles.filter { profile in
-            seen.insert(profile.id).inserted
-        }
+        return profiles.filter { seen.insert($0.id).inserted }
     }
 
-    private func displayName(for profile: Profile) -> String {
-        profile.tripDisplayName
-    }
-
-    private func friendSnapshot(for profile: Profile) -> TripPlannerFriendSnapshot {
+    private func friendSnapshot(_ profile: Profile) -> TripPlannerFriendSnapshot {
         TripPlannerFriendSnapshot(
-            id: profile.id,
-            displayName: displayName(for: profile),
-            username: profile.username,
-            avatarURL: profile.avatarUrl
+            id: profile.id, displayName: profile.tripDisplayName,
+            username: profile.username, avatarURL: profile.avatarUrl
         )
-    }
-
-    private func preservedAvailability(with selectedFriends: [TripPlannerFriendSnapshot]) -> [TripPlannerAvailabilityProposal] {
-        guard !selectedFriends.isEmpty else { return [] }
-        let currentUserId = sessionManager.userId ?? supabase.currentUserId
-        let validIds = Set(selectedFriends.map { $0.id.uuidString })
-            .union([trip.ownerId?.uuidString, currentUserId?.uuidString].compactMap { $0 })
-        let normalizedProposals = trip.normalizedAvailabilityProposals(currentUserId: currentUserId)
-        TripPlannerDebugLog.probe(
-            "TripPlannerFriendsEditor.preserved_availability",
-            "trip=\(TripPlannerDebugLog.tripLabel(trip)) current=\(TripPlannerDebugLog.userLabel(currentUserId)) owner=\(TripPlannerDebugLog.userLabel(trip.ownerId)) selected=\(selectedFriends.map { "\($0.id.uuidString)=\($0.displayName)" }.joined(separator: ",")) kept=\(normalizedProposals.filter { validIds.contains($0.participantId) }.map { "\($0.participantId)=\($0.participantName):\($0.kind.rawValue)" }.joined(separator: ","))"
-        )
-        return normalizedProposals.filter { validIds.contains($0.participantId) }
     }
 }
 
@@ -9796,7 +9831,10 @@ private struct TripPlannerChecklistEditorView: View {
                             systemImage: "calendar.badge.plus"
                         )
                         NavigationLink {
-                            TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: saveAction.handler)
+                            TripPlannerDatesDetailPage(
+                                tripStore: tripStore, initialTrip: trip, isGroupTrip: trip.isGroupTrip,
+                                onSave: saveAction.handler
+                            )
                         } label: {
                             TripPlannerOverviewToolRow(title: String(localized: "trip_planner.stats.add_dates"), systemImage: "calendar", subtitle: "") { EmptyView() }
                         }
@@ -10750,7 +10788,7 @@ private struct TripPlannerPackingListView: View {
                     VStack(spacing: 18) {
                         TripPlannerSectionCard(
                             title: String(localized: "trip_planner.packing.list_title"),
-                            subtitle: String(localized: "trip_planner.packing.list_subtitle")
+                            subtitle: ""
                         ) {
                             VStack(alignment: .leading, spacing: 12) {
                                 TripPlannerInfoCard(
@@ -10775,24 +10813,17 @@ private struct TripPlannerPackingListView: View {
                             }
                         }
                         
-                        TripPlannerSectionCard(
-                            title: String(localized: "trip_planner.packing.progress_title"),
-                            subtitle: String(format: String(localized: "trip_planner.packing.progress_subtitle_format"), locale: AppDisplayLocale.current, actorDisplayName)
-                        ) {
-                            if sharedEntries.isEmpty {
-                                TripPlannerInfoCard(
-                                    text: String(localized: "trip_planner.packing.progress_empty"),
-                                    systemImage: "checkmark.circle"
-                                )
-                            } else {
+                        if !sharedEntries.isEmpty {
+                            TripPlannerSectionCard(
+                                title: String(localized: "trip_planner.packing.progress_title"),
+                                subtitle: String(format: String(localized: "trip_planner.packing.progress_subtitle_format"), locale: AppDisplayLocale.current, actorDisplayName)
+                            ) {
                                 VStack(spacing: 10) {
                                     ForEach(sharedEntries) { entry in
                                         TripPlannerPersonalPackingEntryRow(
                                             entry: entry,
                                             isChecked: checkedEntryIDs.contains(entry.id),
-                                            onToggle: {
-                                                togglePersonalEntry(entry.id)
-                                            }
+                                            onToggle: { togglePersonalEntry(entry.id) }
                                         )
                                     }
                                 }
@@ -16352,38 +16383,6 @@ private struct TripPlannerFriendRow: View {
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(Color.white.opacity(isSelected ? 0.9 : 0.72))
-        )
-    }
-}
-
-private struct TripPlannerSelectedFriendCard: View {
-    let friend: TripPlannerFriendSnapshot
-
-    var body: some View {
-        HStack(spacing: 12) {
-            TripPlannerAvatarView(
-                name: friend.displayName,
-                username: friend.username,
-                avatarURL: friend.avatarURL,
-                size: 48
-            )
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(friend.displayName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.black)
-
-                Text("@\(friend.username)")
-                    .font(.caption)
-                    .foregroundStyle(.black.opacity(0.62))
-            }
-
-            Spacer()
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.white.opacity(0.78))
         )
     }
 }

@@ -18,10 +18,10 @@ assert "private var countriesSection" not in detail
 assert "Theme.titleBanner(trip.title)" in detail
 for name in ("dates", "editBasics", "editTravelers", "editCountries", "travelers", "countries", "itinerary", "checklist", "expenses", "stats"):
     assert f'tripPlanner.overview.{name}"' in detail, name
-assert "TripPlannerBasicsEditorView(trip: trip, datesOnly: true, onSave: saveTripChanges)" in detail
+assert detail.count("TripPlannerDatesDetailPage(") == 2
 assert "TripPlannerCountriesEditorView(trip: trip, onSave: saveTripChanges)" in detail
-assert "TripPlannerFriendsEditorView(trip: trip, onSave: saveTripChanges)" in detail
-assert "TripPlannerProfileDestinationView(userId: friend.id)" in detail
+assert detail.count("TripPlannerFriendsEditorView(") == 2
+assert "initiallyEditing: true" in detail
 assert "CountryDetailView(country: country)" in detail
 assert "TripPlannerInlineAvailabilityEditor(" not in detail
 assert "TripPlannerDatesDetailPage(" in detail
@@ -34,30 +34,52 @@ assert "visibleLimit: 4" in detail
 assert ".lineLimit(2)" in detail
 assert "onAddToCalendar(trip)" not in detail and "showingDeleteOptions = true" not in detail
 assert "onDelete: onDelete, onSave: saveTripChanges" in detail
-dates = section("private struct TripPlannerDatesDetailPage: View {", "private struct TripPlannerAvailabilityDetailPage: View {")
-assert "if isGroupTrip" in dates and "TripPlannerAvailabilityDetailPage(" in dates
+dates = section("private struct TripPlannerDatesDetailPage: View {", "private struct TripPlannerBasicsEditorView: View {")
+assert "if isGroupTrip" in dates and "TripPlannerInlineAvailabilityEditor(trip: trip, onSave: onSave)" in dates
 assert "onAddToCalendar(trip)" in dates and "trip.startDate != nil, trip.endDate != nil" in dates
 assert "return trip.friends.map { resolvedByID[$0.id] ?? $0 }" in detail
 assert "return trip.countryIds.map { id in" in detail
 assert ".pageRefresh(scope: trip.id.uuidString)" in detail
 assert ".onReceive(tripStore.$trips)" in detail
 
-availability = section("private struct TripPlannerAvailabilityDetailPage: View {", "private struct TripPlannerBasicsEditorView:")
-assert "@ObservedObject var tripStore: TripPlannerStore" in availability
-assert "tripStore.trips.first(where: { $0.id == initialTrip.id })" in availability
-assert "TripPlannerInlineAvailabilityEditor(trip: trip, onSave: onSave)" in availability
-assert "await tripStore.refresh()" in availability
+assert "@ObservedObject var tripStore: TripPlannerStore" in dates
+assert "tripStore.trips.first(where: { $0.id == initialTrip.id })" in dates
+assert "await tripStore.refresh()" in dates
+assert 'DatePicker("trip_planner.start"' in dates and 'DatePicker("trip_planner.end"' in dates
+assert "Toggle(" not in dates and "TripPlannerBasicsEditorView(" not in dates
+assert "availability: latest.availability" in dates
+assert "wouldDiscardPlans" in dates and "item.hasLinkedExpenseDetails" in dates
+assert "dayPlans: TripPlannerDayPlanBuilder.syncedDayPlans(" in dates
+assert "expenses: latest.expenses" in dates
+assert "packingProgressEntries: latest.packingProgressEntries" in dates
 
 basics = section("private struct TripPlannerBasicsEditorView: View {", "private struct TripPlannerFriendsEditorView:")
-assert "if !datesOnly" in basics
+assert "datesOnly" not in basics and "DatePicker(" not in basics
 assert "showingDeleteOptions = true" in basics and "pendingDeleteChoice" in basics
-assert "notes: datesOnly ? trip.notes" in basics
-assert "availability: datesChanged ? updatedAvailability() : trip.availability" in basics
-assert "dayPlans: datesChanged ? TripPlannerDayPlanBuilder.syncedDayPlans(" in basics
-assert ") : trip.dayPlans" in basics
+assert "availability: trip.availability" in basics
+assert "dayPlans: trip.dayPlans" in basics
 assert "expenses: trip.expenses" in basics
 assert "packingProgressEntries: trip.packingProgressEntries" in basics
 assert "TripPlannerDetectedLinkList(text: notes)" in basics
+
+travelers = section("private struct TripPlannerFriendsEditorView: View {", "private struct TripPlannerInlineAvailabilityEditor:")
+assert "if isEditing" in travelers and "beginEditing()" in travelers and "stopEditing()" in travelers
+assert "TripPlannerProfileDestinationView(userId: friend.id)" in travelers
+assert ".fill(Theme.controlPaper)" in travelers
+assert "usernameSearch.results" in travelers and "availableFriends" in travelers
+assert "selectedFriendIds.remove(friend.id)" in travelers
+assert "selectedFriendIds.subtracting(originalFriendIds).subtracting(protectedIDs)" in travelers
+assert "originalFriendIds.subtracting(selectedFriendIds).subtracting(protectedIDs)" in travelers
+assert "latest.friendIds.filter { !removed.contains($0) }" in travelers
+assert "expenses: latest.expenses" in travelers and "dayPlans: latest.dayPlans" in travelers
+assert "trip.friends" in travelers and "knownSnapshots" in travelers
+assert "TripPlannerPackingListView" in planner
+packing = section("private struct TripPlannerPackingListView: View {", "private struct TripPlannerPersonalPackingEntryRow:")
+assert "trip_planner.packing.list_subtitle" not in packing
+assert "trip_planner.packing.liquids_hint" in packing
+assert "if !sharedEntries.isEmpty" in packing
+assert "trip_planner.packing.progress_empty" not in packing
+assert "trip_planner.add_tentative_dates" not in planner
 
 expense = section("private struct TripPlannerExpensesPreviewSection: View {", "private struct TripPlannerExpensesSection:")
 assert "expense" in expense and "expenses.reduce(0)" in expense
@@ -84,4 +106,6 @@ assert "!placeholder" in pending
 catalog = json.loads((root / "apps/ios/TravelScoreriOS/App/Resources/Localizable.xcstrings").read_text())["strings"]
 for key in ("preparation", "insights", "reservations", "todos", "calendar", "add_to_itinerary"):
     assert len(catalog[f"trip_planner.workspace.{key}"]["localizations"]) == 33, key
+for key in ("trip_planner.travelers.remove", "trip_planner.dates.preserve_itinerary"):
+    assert len(catalog[key]["localizations"]) == 33, key
 print("PASS: compact overview preserves all metadata editors, profile/country routes, live availability, original expense ledger and refresh, and date-only edits preserve unrelated state.")
