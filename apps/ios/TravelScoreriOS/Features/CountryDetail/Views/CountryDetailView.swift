@@ -2116,6 +2116,9 @@ struct CountryOverviewCard: View {
     var allowsMapExpansion = false
     @StateObject private var viewModel = CountryOverviewDescriptionViewModel()
     @State private var showsExpandedMap = false
+    @Namespace private var mapZoomNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -2126,23 +2129,7 @@ struct CountryOverviewCard: View {
 
             VStack(alignment: .trailing, spacing: 3) {
                 if allowsMapExpansion {
-                    Button { showsExpandedMap = true } label: {
-                        mapPreview
-                            .overlay(alignment: .topTrailing) {
-                                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Theme.ink)
-                                    .frame(width: 32, height: 32)
-                                    .background(Theme.chromeIconButtonBackground(size: 32))
-                                    .padding(8)
-                                    .accessibilityHidden(true)
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: country.localizedDisplayName + " · ") + Text("social.map.title"))
-                    .accessibilityHint(Text("common.show_more"))
-                    .accessibilityIdentifier("countryDetail.expandMap")
+                    expandableMap
                 } else {
                     mapPreview
                 }
@@ -2173,9 +2160,47 @@ struct CountryOverviewCard: View {
         #if canImport(Translation)
         .modifier(CountryOverviewTranslationModifier(country: country, viewModel: viewModel))
         #endif
-        .fullScreenCover(isPresented: $showsExpandedMap) {
-            CountryExpandedMapView(country: country, showsBoundary: showsBoundary)
+    }
+
+    @ViewBuilder private var expandableMap: some View {
+        if #available(iOS 18.0, *) {
+            mapButton
+                .matchedTransitionSource(id: country.iso2, in: mapZoomNamespace)
+                .fullScreenCover(isPresented: $showsExpandedMap) {
+                    if reduceMotion {
+                        CountryExpandedMapView(country: country, showsBoundary: showsBoundary)
+                    } else {
+                        CountryExpandedMapView(country: country, showsBoundary: showsBoundary)
+                            .navigationTransition(.zoom(sourceID: country.iso2, in: mapZoomNamespace))
+                    }
+                }
+        } else {
+            mapButton.background {
+                CountryMapLegacyZoomPresenter(isPresented: $showsExpandedMap, country: country,
+                                              showsBoundary: showsBoundary, reduceMotion: reduceMotion,
+                                              locale: locale)
+            }
         }
+    }
+
+    private var mapButton: some View {
+        Button { showsExpandedMap = true } label: {
+            mapPreview
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 32, height: 32)
+                        .background(Theme.chromeIconButtonBackground(size: 32))
+                        .padding(8)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: country.localizedDisplayName + " · ") + Text("social.map.title"))
+        .accessibilityHint(Text("common.show_more"))
+        .accessibilityIdentifier("countryDetail.expandMap")
     }
 
     private var mapPreview: some View {
@@ -2195,6 +2220,7 @@ struct CountryOverviewCard: View {
 private struct CountryExpandedMapView: View {
     let country: Country
     let showsBoundary: Bool
+    var onClose: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -2205,7 +2231,9 @@ private struct CountryExpandedMapView: View {
                     .font(.title2.weight(.bold))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Button { dismiss() } label: {
+                Button {
+                    if let onClose { onClose() } else { dismiss() }
+                } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.ink)
@@ -2232,6 +2260,146 @@ private struct CountryExpandedMapView: View {
             }
         }
         .background(Theme.controlPaper.ignoresSafeArea())
+    }
+}
+
+// iOS 17 does not have SwiftUI's zoom navigation transition. Use the map
+// button's real UIKit frame to animate the full-screen host from/to that card.
+// The existing map view and camera restrictions are identical on both paths.
+private struct CountryMapLegacyZoomPresenter: UIViewControllerRepresentable {
+    @Binding var isPresented: Bool
+    let country: Country
+    let showsBoundary: Bool
+    let reduceMotion: Bool
+    let locale: Locale
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let marker = UIViewController()
+        marker.view.backgroundColor = .clear
+        marker.view.isUserInteractionEnabled = false
+        return marker
+    }
+
+    func updateUIViewController(_ marker: UIViewController, context: Context) {
+        context.coordinator.parent = self
+        if isPresented {
+            let coordinator = context.coordinator
+            // Present outside SwiftUI's update phase and only once.
+            DispatchQueue.main.async { [weak marker, weak coordinator] in
+                guard let marker, let coordinator else { return }
+                coordinator.present(from: marker)
+            }
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, UIViewControllerTransitioningDelegate {
+        var parent: CountryMapLegacyZoomPresenter
+        private weak var sourceWindow: UIWindow?
+        private var sourceRect: CGRect = .zero
+        private var host: UIHostingController<AnyView>?
+
+        init(parent: CountryMapLegacyZoomPresenter) { self.parent = parent }
+
+        func present(from marker: UIViewController) {
+            guard parent.isPresented, host == nil, let window = marker.view.window else { return }
+            sourceWindow = window
+            sourceRect = marker.view.convert(marker.view.bounds, to: window)
+            let content = CountryExpandedMapView(country: parent.country, showsBoundary: parent.showsBoundary,
+                                                 onClose: { [weak self] in self?.close() })
+                .environment(\.locale, parent.locale)
+            let controller = UIHostingController(rootView: AnyView(content))
+            controller.modalPresentationStyle = .custom
+            controller.transitioningDelegate = self
+            host = controller
+            marker.present(controller, animated: true)
+        }
+
+        private func close() {
+            guard let host, !host.isBeingDismissed else { return }
+            host.dismiss(animated: true) { [weak self] in
+                guard let self else { return }
+                self.host = nil
+                self.parent.isPresented = false
+            }
+        }
+
+        func animationController(forPresented presented: UIViewController, presenting: UIViewController,
+                                 source: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+            CountryMapZoomAnimator(opening: true, sourceRect: sourceRect, sourceWindow: sourceWindow,
+                                   reduceMotion: parent.reduceMotion)
+        }
+
+        func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+            CountryMapZoomAnimator(opening: false, sourceRect: sourceRect, sourceWindow: sourceWindow,
+                                   reduceMotion: parent.reduceMotion)
+        }
+    }
+}
+
+@MainActor private final class CountryMapZoomAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+    let opening: Bool
+    let sourceRect: CGRect
+    weak var sourceWindow: UIWindow?
+    let reduceMotion: Bool
+
+    init(opening: Bool, sourceRect: CGRect, sourceWindow: UIWindow?, reduceMotion: Bool) {
+        self.opening = opening
+        self.sourceRect = sourceRect
+        self.sourceWindow = sourceWindow
+        self.reduceMotion = reduceMotion
+    }
+
+    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
+        reduceMotion ? 0.18 : 0.36
+    }
+
+    func animateTransition(using context: UIViewControllerContextTransitioning) {
+        let key: UITransitionContextViewControllerKey = opening ? .to : .from
+        guard let controller = context.viewController(forKey: key) else {
+            context.completeTransition(false)
+            return
+        }
+        let view = context.view(forKey: opening ? .to : .from) ?? controller.view!
+        let container = context.containerView
+        let fullFrame = opening ? context.finalFrame(for: controller) : view.frame
+        if opening {
+            view.frame = fullFrame.isEmpty ? container.bounds : fullFrame
+            container.addSubview(view)
+            view.layoutIfNeeded()
+        }
+        let full = view.frame
+        let anchor = container.convert(sourceRect, from: sourceWindow)
+        let validAnchor = anchor.width > 0 && anchor.height > 0 && anchor.intersects(container.bounds)
+        let usesZoom = !reduceMotion && validAnchor && full.width > 0 && full.height > 0
+        let smallTransform = usesZoom ? CGAffineTransform(scaleX: anchor.width / full.width,
+                                                          y: anchor.height / full.height) : .identity
+        let fullCenter = CGPoint(x: full.midX, y: full.midY)
+        let originCenter = usesZoom ? CGPoint(x: anchor.midX, y: anchor.midY) : fullCenter
+        view.clipsToBounds = true
+        if opening {
+            view.transform = smallTransform
+            view.center = originCenter
+            view.layer.cornerRadius = usesZoom ? 16 : 0
+            view.alpha = usesZoom ? 1 : 0
+        }
+        UIView.animate(withDuration: transitionDuration(using: context), delay: 0,
+                       options: [.curveEaseInOut, .beginFromCurrentState]) {
+            view.transform = self.opening ? .identity : smallTransform
+            view.center = self.opening ? fullCenter : originCenter
+            view.layer.cornerRadius = self.opening ? 0 : (usesZoom ? 16 : 0)
+            view.alpha = self.opening || usesZoom ? 1 : 0
+        } completion: { _ in
+            let completed = !context.transitionWasCancelled
+            if !completed {
+                view.transform = .identity
+                view.center = fullCenter
+                view.layer.cornerRadius = 0
+                view.alpha = 1
+            }
+            context.completeTransition(completed)
+        }
     }
 }
 

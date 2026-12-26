@@ -40,4 +40,11 @@ assert 'var isInteractive = false' in view
 assert 'mapView.selectableMapFeatures = []' in view
 assert 'mapView.setCameraBoundary(' in view and 'mapView.setCameraZoomRange(' in view
 assert 'CountryStaticMapView(country: country, showsBoundary: showsBoundary, isInteractive: true)' in view
-print('PASS: original category layouts and data; only long prose opens a drawer; selected-country map scope.')
+assert '.matchedTransitionSource(id: country.iso2, in: mapZoomNamespace)' in view
+assert '.navigationTransition(.zoom(sourceID: country.iso2, in: mapZoomNamespace))' in view
+assert 'CountryMapLegacyZoomPresenter(isPresented: $showsExpandedMap' in view
+assert 'marker.view.convert(marker.view.bounds, to: window)' in view
+assert 'container.convert(sourceRect, from: sourceWindow)' in view
+assert 'CountryMapZoomAnimator(opening: true' in view and 'CountryMapZoomAnimator(opening: false' in view
+assert 'reduceMotion ? 0.18 : 0.36' in view
+print('PASS: original category layouts and data; only long prose opens a drawer; selected-country map scope and source-anchored zoom.')
