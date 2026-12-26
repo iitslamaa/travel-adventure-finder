@@ -96,121 +96,102 @@ struct CountryScoreSection: View {
     }
 }
 
-// Shared layout for the country-detail summaries. Keep the existing scrapbook
-// surface and score styling; only the hierarchy and disclosure change.
-struct CountryDetailCardHeading: View {
-    let title: String
-    let score: Int?
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text(title)
-                .font(.headline)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Text(score.map { AppNumberFormatting.integerString($0) } ?? String(localized: "common.em_dash"))
-                .font(.system(size: 22, weight: .bold, design: .rounded))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(CountryScoreStyling.backgroundColor(for: score)))
-                .overlay(Capsule().stroke(CountryScoreStyling.borderColor(for: score), lineWidth: 1))
-                .fixedSize()
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-extension View {
-    // Match the original inner card exactly. The enclosing scrapbookSection
-    // remains responsible for the original outer paper layer and shadow.
-    func countryDetailSummarySurface() -> some View {
-        padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.countryDetailCardBackground(corner: 14))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
-// Compare the rendered line-limited height against the natural height at the
-// same width, rather than guessing from character counts (which fail in other
-// languages, with Dynamic Type, and on smaller screens).
-private struct CountryDetailTextHeights: Equatable {
+// Only the prose itself can collapse. All original card headings, score pills,
+// source links and other detail rows remain in their original places.
+private struct CountryDetailDescriptionHeights: Equatable {
     var preview: CGFloat = 0
     var full: CGFloat = 0
 }
 
-private struct CountryDetailTextHeightsKey: PreferenceKey {
-    static let defaultValue = CountryDetailTextHeights()
-    static func reduce(value: inout CountryDetailTextHeights, nextValue: () -> CountryDetailTextHeights) {
+private struct CountryDetailDescriptionHeightsKey: PreferenceKey {
+    static let defaultValue = CountryDetailDescriptionHeights()
+    static func reduce(value: inout CountryDetailDescriptionHeights, nextValue: () -> CountryDetailDescriptionHeights) {
         let next = nextValue()
         value.preview = max(value.preview, next.preview)
         value.full = max(value.full, next.full)
     }
 }
 
-struct CountryDetailTextPreview: View {
+struct CountryDetailLongDescription: View {
     let text: String
-    var lines: Int = 3
-    @Binding var overflows: Bool
+    let title: String
+    var countryName: String? = nil
+    var fullSourceDescription: String? = nil
+    var sourceURL: URL? = nil
+    var sourceLabel: String? = nil
+    var lines: Int = 5
+    @State private var overflows = false
+    @State private var showsFullDescription = false
 
-    var body: some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .lineLimit(lines)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                GeometryReader { proxy in
-                    Color.clear.preference(key: CountryDetailTextHeightsKey.self,
-                                           value: .init(preview: proxy.size.height))
-                }
-            }
-            .background(alignment: .topLeading) {
-                Text(text)
-                    .font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .hidden()
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-                    .background {
-                        GeometryReader { proxy in
-                            Color.clear.preference(key: CountryDetailTextHeightsKey.self,
-                                                   value: .init(full: proxy.size.height))
-                        }
-                    }
-            }
-            .onPreferenceChange(CountryDetailTextHeightsKey.self) { heights in
-                guard heights.preview > 0, heights.full > 0 else { return }
-                let next = heights.full > heights.preview + 1
-                if overflows != next { overflows = next }
-            }
+    // Advisory source text was not previously shown inline. Expose lengthy
+    // source material in the drawer without adding another paragraph to the card.
+    private var hasLongSource: Bool {
+        guard let fullSourceDescription else { return false }
+        return fullSourceDescription != text && fullSourceDescription.count > 200
     }
-}
-
-struct CountryDetailMoreButton: View {
-    let accessibilityTitle: String
-    let action: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            Divider().opacity(0.65)
-            Button(action: action) {
-                HStack {
-                    Text("common.show_more")
-                        .font(.footnote.weight(.semibold))
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(lines)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: CountryDetailDescriptionHeightsKey.self,
+                                               value: .init(preview: proxy.size.height))
+                    }
                 }
-                .foregroundStyle(Theme.ink)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                .background(alignment: .topLeading) {
+                    Text(text)
+                        .font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .hidden()
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                        .background {
+                            GeometryReader { proxy in
+                                Color.clear.preference(key: CountryDetailDescriptionHeightsKey.self,
+                                                       value: .init(full: proxy.size.height))
+                            }
+                        }
+                }
+                .onPreferenceChange(CountryDetailDescriptionHeightsKey.self) { heights in
+                    guard heights.preview > 0, heights.full > 0 else { return }
+                    let next = heights.full > heights.preview + 1
+                    if overflows != next { overflows = next }
+                }
+
+            if overflows || hasLongSource {
+                Button { showsFullDescription = true } label: {
+                    Text("common.show_more")
+                        .font(.footnote)
+                        .fontWeight(.semibold)
+                }
+                .accessibilityLabel(Text("common.show_more") + Text(verbatim: ": \(title)"))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("common.show_more") + Text(verbatim: ": \(accessibilityTitle)"))
+        }
+        .sheet(isPresented: $showsFullDescription) {
+            CountryDetailDetailsSheet(title: title) {
+                if let countryName {
+                    Text(countryName).font(.headline)
+                }
+                Text(text)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let fullSourceDescription, fullSourceDescription != text {
+                    Divider()
+                    Text(fullSourceDescription)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let sourceURL, let sourceLabel {
+                    Link(sourceLabel, destination: sourceURL).font(.footnote)
+                }
+            }
         }
     }
 }

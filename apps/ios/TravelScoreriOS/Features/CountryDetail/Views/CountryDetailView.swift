@@ -1804,73 +1804,125 @@ private struct CountryLanguageCompatibilityCard: View {
     let result: CountryLanguageCompatibilityResult
     let countryLanguages: [CountryLanguageCoverage]
     let weightPercentage: Int
-    @State private var detailOverflows = false
-    @State private var showsDetails = false
 
-    private var title: String { String(localized: "country_detail.language.title") }
-    private var sortedLanguages: [CountryLanguageCoverage] {
-        countryLanguages.sorted {
-            if $0.coverage != $1.coverage { return $0.coverage > $1.coverage }
-            return LanguageRepository.shared.localizedDisplayName(for: $0.code)
-                < LanguageRepository.shared.localizedDisplayName(for: $1.code)
-        }
+    private var displayedCountryLanguages: [CountryLanguageCoverage] {
+        countryLanguages
+            .sorted {
+                if $0.coverage != $1.coverage {
+                    return $0.coverage > $1.coverage
+                }
+
+                return LanguageRepository.shared.localizedDisplayName(for: $0.code)
+                    < LanguageRepository.shared.localizedDisplayName(for: $1.code)
+            }
+            .prefix(6)
+            .map { $0 }
     }
-    private var displayedLanguages: [CountryLanguageCoverage] { Array(sortedLanguages.prefix(3)) }
+
+    private var hiddenCountryLanguageCount: Int {
+        max(0, countryLanguages.count - displayedCountryLanguages.count)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            CountryDetailCardHeading(title: title, score: result.score)
-            Text(result.headline)
-                .font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("country_detail.language.title")
+                    .font(.headline)
+
+                Spacer()
+
+                Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.language.your_languages_weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 12) {
+                Text(AppNumberFormatting.integerString(result.score))
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule()
+                            .fill(CountryScoreStyling.backgroundColor(for: result.score))
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(CountryScoreStyling.borderColor(for: result.score), lineWidth: 1)
+                    )
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(result.headline)
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let detail = result.detail {
+                        Text(detail)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            if let evidenceURL = result.evidence?.url {
+                Link(result.evidenceLinkLabel, destination: evidenceURL)
+                    .font(.footnote.weight(.semibold))
+            }
+
+            if !displayedCountryLanguages.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Divider()
+                        .padding(.vertical, 2)
+
+                    Text(
+                        CountryDetailLocalized.string(
+                            "country_detail.language.spoken_title",
+                            fallback: "Languages spoken here"
+                        )
+                    )
+                        .font(.subheadline.weight(.semibold))
+
+                    VStack(spacing: 6) {
+                        ForEach(displayedCountryLanguages, id: \.self) { language in
+                            CountryLanguageCoverageRow(language: language)
+                        }
+                    }
+
+                    if hiddenCountryLanguageCount > 0 {
+                        Text(
+                            AppNumberFormatting.localizedDigits(
+                                in: String(
+                                    format: CountryDetailLocalized.string(
+                                        "country_detail.language.spoken_more_format",
+                                        fallback: "+%d more"
+                                    ),
+                                    locale: AppDisplayLocale.current,
+                                    hiddenCountryLanguageCount
+                                )
+                            )
+                        )
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.top, 2)
+            }
+
+            Text("country_detail.language.footer")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let detail = result.detail, !detail.isEmpty {
-                CountryDetailTextPreview(text: detail, overflows: $detailOverflows)
-            }
-            languageRows(displayedLanguages)
-            footer
-            if countryLanguages.count > displayedLanguages.count || (result.detail?.isEmpty == false && detailOverflows) {
-                CountryDetailMoreButton(accessibilityTitle: title) { showsDetails = true }
-            }
         }
-        .countryDetailSummarySurface()
-        .sheet(isPresented: $showsDetails) {
-            CountryDetailDetailsSheet(title: title) {
-                CountryDetailCardHeading(title: title, score: result.score)
-                Text(result.headline).font(.subheadline.weight(.semibold))
-                if let detail = result.detail {
-                    Text(detail).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                }
-                languageRows(sortedLanguages)
-                footer
-            }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.countryDetailCardBackground(corner: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onAppear {
+            CountryDetailDebugLog.message(
+                "language.card.appear score=\(result.score) headline=\(result.headline) detail=\(result.detail ?? "nil") primary=\(result.primaryLanguageCode.isEmpty ? "nil" : result.primaryLanguageCode) evidence=\(result.evidence?.title ?? "nil") spoken_languages=\(countryLanguages.count) spoken_preview=[\(CountryDetailDebugLog.languageSummary(countryLanguages))]"
+            )
         }
-    }
-
-    @ViewBuilder private func languageRows(_ languages: [CountryLanguageCoverage]) -> some View {
-        if !languages.isEmpty {
-            Divider().padding(.vertical, 2)
-            Text(CountryDetailLocalized.string("country_detail.language.spoken_title", fallback: "Languages spoken here"))
-                .font(.subheadline.weight(.semibold))
-            VStack(spacing: 6) {
-                ForEach(languages, id: \.self) { language in
-                    CountryLanguageCoverageRow(language: language)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var footer: some View {
-        if let evidenceURL = result.evidence?.url {
-            Link(result.evidenceLinkLabel, destination: evidenceURL)
-                .font(.footnote.weight(.semibold))
-        }
-        Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.language.your_languages_weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        Text("country_detail.language.footer")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -1999,7 +2051,10 @@ private struct CountryLanguageCompatibilityLoadingCard: View {
                 }
             }
         }
-        .countryDetailSummarySurface()
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.countryDetailCardBackground(corner: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .onAppear {
             CountryDetailDebugLog.message(
                 "language.loading_card.appear weight=\(weightPercentage)"

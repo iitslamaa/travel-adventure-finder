@@ -11,10 +11,6 @@ import SwiftUI
 struct CountryAdvisoryCard: View {
     let country: Country
     let weightPercentage: Int
-    @State private var summaryOverflows = false
-    @State private var showsDetails = false
-
-    private var title: String { String(localized: "country_detail.advisory.title") }
 
     private var advisoryLevel: Int? {
         guard let advisoryScore = country.advisoryScore else { return nil }
@@ -26,68 +22,82 @@ struct CountryAdvisoryCard: View {
         }
     }
 
-    private var headline: String { CountryTextHelpers.advisorySummary(level: advisoryLevel) }
-
-    private var sourceSummary: String? {
+    private var sourceDescription: String? {
         guard let raw = country.advisorySummary else { return nil }
         let clean = CountryTextHelpers.cleanAdvisory(raw).trimmingCharacters(in: .whitespacesAndNewlines)
-        return clean.isEmpty || clean == headline ? nil : clean
+        return clean.isEmpty ? nil : clean
     }
 
     var body: some View {
         if let advisoryScore = country.advisoryScore {
-            VStack(alignment: .leading, spacing: 10) {
-                CountryDetailCardHeading(title: title, score: advisoryScore)
+            VStack(alignment: .leading, spacing: 12) {
 
-                // Always show the entire localized severity statement, even
-                // for level 3/4 warnings and very large accessibility text.
-                Text(headline)
-                    .font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let sourceSummary {
-                    CountryDetailTextPreview(text: sourceSummary, overflows: $summaryOverflows)
+                // Title row
+                HStack {
+                    Text("country_detail.advisory.title")
+                        .font(.headline)
+                    Spacer()
+                    Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.advisory.source_weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
-                sourceInformation
+                // Score pill + description
+                HStack(spacing: 12) {
 
-                if sourceSummary != nil && summaryOverflows {
-                    CountryDetailMoreButton(accessibilityTitle: title) { showsDetails = true }
-                }
-            }
-            .countryDetailSummarySurface()
-            .sheet(isPresented: $showsDetails) {
-                CountryDetailDetailsSheet(title: title) {
-                    CountryDetailCardHeading(title: country.localizedDisplayName, score: advisoryScore)
-                    Text(headline)
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let sourceSummary {
-                        Text(sourceSummary)
-                            .font(.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
+                    Text(AppNumberFormatting.integerString(advisoryScore))
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(CountryScoreStyling.backgroundColor(for: advisoryScore))
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(CountryScoreStyling.borderColor(for: advisoryScore), lineWidth: 1)
+                        )
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        let advisoryText = CountryTextHelpers.advisorySummary(level: advisoryLevel)
+
+                        if !advisoryText.isEmpty {
+                            CountryDetailLongDescription(
+                                text: advisoryText,
+                                title: String(localized: "country_detail.advisory.title"),
+                                countryName: country.localizedDisplayName,
+                                fullSourceDescription: sourceDescription,
+                                sourceURL: country.advisoryUrl,
+                                sourceLabel: String(localized: "country_detail.advisory.view_official")
+                            )
+                        }
                     }
-                    sourceInformation
                 }
-            }
-        }
-    }
 
-    @ViewBuilder private var sourceInformation: some View {
-        if let updated = country.advisoryUpdatedAt, !updated.isEmpty {
-            let localizedDate = AppDateFormatting.localizedDisplayDate(from: updated) ?? updated
-            Text(String(format: String(localized: "country_detail.advisory.last_updated_format"), locale: AppDisplayLocale.current, localizedDate))
-                .font(.footnote)
+                if let updated = country.advisoryUpdatedAt,
+                   !updated.isEmpty {
+                    let localizedDate = AppDateFormatting.localizedDisplayDate(from: updated) ?? updated
+                    Text(String(format: String(localized: "country_detail.advisory.last_updated_format"), locale: AppDisplayLocale.current, localizedDate))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                if let url = country.advisoryUrl {
+                    Link(String(localized: "country_detail.advisory.view_official"), destination: url)
+                        .font(.footnote)
+                }
+
+                HStack(spacing: 12) {
+                    Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.advisory.normalized_format"), locale: AppDisplayLocale.current, advisoryScore)))
+                    Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.advisory.weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
+                }
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.countryDetailCardBackground(corner: 14))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        if let url = country.advisoryUrl {
-            Link(String(localized: "country_detail.advisory.view_official"), destination: url)
-                .font(.footnote)
-        }
-        Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.advisory.source_weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }

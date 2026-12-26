@@ -12,87 +12,102 @@ struct CountrySeasonalityCard: View {
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
     let country: Country
     let weightPercentage: Int
-    @State private var notesOverflow = false
-    @State private var showsDetails = false
-
-    private var score: Int? { country.resolvedSeasonalityScore(for: weightsStore.selectedMonth) }
-    private var title: String {
-        String(format: String(localized: "country_detail.seasonality.title_format"), locale: AppDisplayLocale.current, CountrySeasonalityHelpers.fullMonthName(for: weightsStore.selectedMonth))
-    }
-    private var headline: String { CountrySeasonalityHelpers.headline(for: country, selectedMonth: weightsStore.selectedMonth) }
-    private var notes: String { CountrySeasonalityHelpers.body(for: country, selectedMonth: weightsStore.selectedMonth) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            CountryDetailCardHeading(title: title, score: score)
-            Text(headline)
-                .font(.subheadline.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            if !notes.isEmpty {
-                CountryDetailTextPreview(text: notes, overflows: $notesOverflow)
-            }
-            bestMonths
-            footer
-            if !notes.isEmpty && notesOverflow {
-                CountryDetailMoreButton(accessibilityTitle: title) { showsDetails = true }
-            }
-        }
-        .countryDetailSummarySurface()
-        .sheet(isPresented: $showsDetails) {
-            CountryDetailDetailsSheet(title: title) {
-                CountryDetailCardHeading(title: country.localizedDisplayName, score: score)
-                Text(headline).font(.subheadline.weight(.semibold))
-                Text(notes).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                bestMonths
-                footer
-            }
-        }
-    }
+        let displayedSeasonalityScore = country.resolvedSeasonalityScore(for: weightsStore.selectedMonth)
+        let selectedMonthName = CountrySeasonalityHelpers.fullMonthName(for: weightsStore.selectedMonth)
 
-    @ViewBuilder private var bestMonths: some View {
-        if let months = country.seasonalityBestMonths, !months.isEmpty {
-            ViewThatFits(in: .horizontal) {
+        VStack(alignment: .leading, spacing: 12) {
+
+            // Title row
+            HStack {
+                Text(String(format: String(localized: "country_detail.seasonality.title_format"), locale: AppDisplayLocale.current, selectedMonthName))
+                    .font(.headline)
+                Spacer()
+                Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.seasonality.month_weight_format"), locale: AppDisplayLocale.current, weightsStore.selectedMonthShortName, weightPercentage)))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            // Score pill + description
+            HStack(spacing: 12) {
+                if let seasonalityScore = displayedSeasonalityScore {
+                    Text(AppNumberFormatting.integerString(seasonalityScore))
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(CountryScoreStyling.backgroundColor(for: seasonalityScore))
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(CountryScoreStyling.borderColor(for: seasonalityScore), lineWidth: 1)
+                        )
+                } else {
+                    Text("common.em_dash")
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(.gray.opacity(0.15))
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(.gray.opacity(0.3), lineWidth: 1)
+                        )
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(CountrySeasonalityHelpers.headline(for: country, selectedMonth: weightsStore.selectedMonth))
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+
+                    CountryDetailLongDescription(
+                        text: CountrySeasonalityHelpers.body(for: country, selectedMonth: weightsStore.selectedMonth),
+                        title: String(format: String(localized: "country_detail.seasonality.title_format"), locale: AppDisplayLocale.current, selectedMonthName),
+                        countryName: country.localizedDisplayName
+                    )
+                }
+            }
+
+            // Best months chips
+            if let months = country.seasonalityBestMonths, !months.isEmpty {
                 HStack(spacing: 6) {
                     Text("country_detail.seasonality.best_months")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .fixedSize()
+
                     ForEach(months, id: \.self) { month in
-                        monthChip(month).fixedSize()
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("country_detail.seasonality.best_months")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 70), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
-                        ForEach(months, id: \.self) { month in
-                            monthChip(month)
-                        }
+                        Text(CountrySeasonalityHelpers.shortMonthName(for: month))
+                            .font(.caption2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(
+                                Capsule()
+                                    .fill(Color.secondary.opacity(0.1))
+                            )
                     }
                 }
             }
-        }
-    }
 
-    private func monthChip(_ month: Int) -> some View {
-        Text(CountrySeasonalityHelpers.shortMonthName(for: month))
-            .font(.caption2)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(Color.secondary.opacity(0.1)))
-            .fixedSize(horizontal: false, vertical: true)
-    }
+            HStack(spacing: 12) {
+                if let seasonalityScore = displayedSeasonalityScore {
+                    Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.seasonality.normalized_format"), locale: AppDisplayLocale.current, seasonalityScore)))
+                }
+                Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.seasonality.weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
 
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.seasonality.weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
-                .font(.caption)
-                .foregroundStyle(.secondary)
             Text("country_detail.seasonality.footer")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.countryDetailCardBackground(corner: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
