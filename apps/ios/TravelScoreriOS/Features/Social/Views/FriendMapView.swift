@@ -603,7 +603,7 @@ private struct FriendTravelMap: UIViewRepresentable {
                 if let existing = displayedOverlays[code] {
                     if restyle {
                         for polygon in existing {
-                            if let renderer = map.renderer(for: polygon) as? MKMultiPolygonRenderer {
+                            if let renderer = map.renderer(for: polygon) as? SocialCountryOverlayRenderer {
                                 style(renderer, polygon: polygon)
                                 renderer.setNeedsDisplay()
                             }
@@ -663,17 +663,19 @@ private struct FriendTravelMap: UIViewRepresentable {
             view.canShowCallout = false
         }
 
-        private func style(_ renderer: MKMultiPolygonRenderer, polygon: CountryPolygon) {
+        private func style(_ renderer: SocialCountryOverlayRenderer, polygon: CountryPolygon) {
             let highlighted = polygon.isoCode.flatMap { people[$0] }?.isEmpty == false
             renderer.fillColor = highlighted ? layer.tint.withAlphaComponent(0.34) : UIColor.clear
             renderer.strokeColor = highlighted ? layer.tint.withAlphaComponent(0.8) : UIColor.clear
-            renderer.lineWidth = highlighted ? 1 : 0
+            // Match the original fine outline; the custom renderer strokes
+            // slightly wider than the native vector renderer at the same width.
+            renderer.lineWidth = highlighted ? 0.65 : 0
             renderer.lineJoin = .round
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             guard let polygon = overlay as? CountryPolygon else { return MKOverlayRenderer(overlay: overlay) }
-            let renderer = MKMultiPolygonRenderer(multiPolygon: polygon)
+            let renderer = SocialCountryOverlayRenderer(overlay: polygon)
             style(renderer, polygon: polygon)
             return renderer
         }

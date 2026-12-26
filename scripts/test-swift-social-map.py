@@ -27,6 +27,7 @@ assert "map.removeOverlays(map.overlays)" not in view
 assert "map.removeAnnotations(displayedMarkers)" not in view
 assert 'clusteringIdentifier = "friend-country"' in view
 assert "MKClusterAnnotation" in view
+assert "SocialCountryOverlayRenderer(overlay: polygon)" in view
 assert "MKMapRect.world.width * 0.005" not in view
 print("PASS: localized default-on self filter, stable annotations, native clusters, no size-based highlight exclusion", flush=True)
 
@@ -74,9 +75,14 @@ private struct Profile { let id: UUID }
                 WorldGeoJSONLoader.contains(point, polygon: $0)
             }, "Anchor not inside country: \(code)")
             for polygon in shapes {
-                let renderer = MKMultiPolygonRenderer(multiPolygon: polygon)
+                let renderer = SocialCountryOverlayRenderer(overlay: polygon)
                 renderer.createPath()
                 precondition(renderer.path != nil && !renderer.path.isEmpty, "No rendered path for \(code)")
+                // Check actual fill containment, not just a nonempty path.
+                // The country's interior marker must be within the filled path.
+                if polygon.polygons.contains(where: { WorldGeoJSONLoader.contains(point, polygon: $0) }) {
+                    precondition(renderer.path.contains(renderer.point(for: point), using: .evenOdd), "Unfilled marker interior: \(code)")
+                }
             }
             if let detail = WorldGeoJSONLoader.detailBoundary(for: code) {
                 precondition(shapes.allSatisfy(\.isFocusedDetail), "Ignored precise geometry for \(code)")
@@ -88,7 +94,7 @@ private struct Profile { let id: UUID }
         precondition(qatar.allSatisfy(\.isFocusedDetail), "Qatar used coarse geometry")
         precondition(qatar.contains { max($0.boundingMapRect.width, $0.boundingMapRect.height) < MKMapRect.world.width * 0.005 },
                      "Test no longer exercises old small-country cutoff")
-        for code in ["QA", "NO", "VN", "BB", "BL", "CX", "GI"] {
+        for code in ["DE", "QA", "NO", "VN", "BB", "BL", "CX", "GI"] {
             let coordinate = anchors[code]!
             print("\(code): \(coordinate.latitude), \(coordinate.longitude), \(byCode[code]!.flatMap(\.polygons).reduce(0) { $0 + $1.pointCount }) vertices")
         }
@@ -104,6 +110,10 @@ private struct Profile { let id: UUID }
         let fakeAnchor = WorldGeoJSONLoader.socialMapAnchors(for: [fake])["ZZ"]!
         precondition(WorldGeoJSONLoader.contains(MKMapPoint(fakeAnchor), polygon: land))
         precondition(!WorldGeoJSONLoader.contains(p(15000, 15000), polygon: land))
+        let holeRenderer = SocialCountryOverlayRenderer(overlay: fake)
+        holeRenderer.createPath()
+        precondition(!holeRenderer.path.contains(holeRenderer.point(for: p(15000, 15000)), using: .evenOdd))
+        precondition(holeRenderer.path.contains(holeRenderer.point(for: p(11000, 11000)), using: .evenOdd))
         print("PASS: \(codes.count) country overlay paths and interior marker anchors; hole respected; \(geometry.count) grouped overlays; elapsed \(Date().timeIntervalSince(started))s")
     }
 }

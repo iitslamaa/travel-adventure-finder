@@ -12,6 +12,42 @@ class CountryPolygon: MKMultiPolygon {
     var isFocusedDetail = false
 }
 
+/// Keep the social overlay path independent of MapKit's multipolygon
+/// level-of-detail simplification. The native renderer can omit an entire
+/// mainland in a multi-island country at regional zoom (e.g. Germany on
+/// iOS 17.5), then draw it when the camera moves closer. Build one immutable
+/// path in renderer coordinates; MapKit can reuse it as the camera moves.
+final class SocialCountryOverlayRenderer: MKOverlayPathRenderer {
+    override func createPath() {
+        guard let country = overlay as? CountryPolygon else {
+            path = CGMutablePath()
+            return
+        }
+        let outline = CGMutablePath()
+        func addRing(_ ring: MKPolygon) {
+            guard ring.pointCount >= 3 else { return }
+            let points = ring.points()
+            outline.move(to: point(for: points[0]))
+            for index in 1..<ring.pointCount {
+                outline.addLine(to: point(for: points[index]))
+            }
+            outline.closeSubpath()
+        }
+        for polygon in country.polygons {
+            addRing(polygon)
+            for hole in polygon.interiorPolygons ?? [] { addRing(hole) }
+        }
+        path = outline
+    }
+
+    override func fillPath(_ path: CGPath, in context: CGContext) {
+        // The even-odd rule preserves interior holes regardless of source
+        // ring orientation. All landmasses remain independent subpaths.
+        context.addPath(path)
+        context.drawPath(using: .eoFill)
+    }
+}
+
 struct WorldGeoJSONLoader {
 
     // Country cards need more coastline detail than the world overview.
