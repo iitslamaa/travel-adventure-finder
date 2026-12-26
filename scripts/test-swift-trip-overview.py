@@ -97,6 +97,25 @@ assert "expandedDayItemID = newItem.id" in workspace
 assert workspace.count("let initialOverallItems = TripPlannerChecklistBuilder.syncedOverallChecklistItems(") == 1
 assert "TripPlannerVisaChecklistView(" in workspace and "TripPlannerPackingListView(" in workspace
 assert "TripPlannerAppsToDownloadView(" in workspace
+# Every scrapbook-titled nested planner page must hide the redundant native
+# navigation bar and use the same safe-area-aligned back control.
+import re
+for name in (
+    "TripPlannerView", "TripPlannerComposerView", "TripPlannerDetailView",
+    "TripPlannerOverviewCollectionPage", "TripPlannerBasicsEditorView",
+    "TripPlannerAvailabilityEditorView", "TripPlannerCountriesEditorView",
+    "TripPlannerItineraryEditorView", "TripPlannerAppsToDownloadView",
+    "TripPlannerChecklistEditorView", "TripPlannerVisaChecklistView",
+    "TripPlannerPackingListView", "TripPlannerExpensesEditorView",
+    "TripPlannerTripScoreBreakdownView",
+):
+    nested = re.split(r"(?m)^private struct |^struct ", planner.split("struct " + name, 1)[1], maxsplit=1)[0]
+    assert "Theme.titleBanner(" in nested, name
+    assert ".tripPlannerNavigationChrome" in nested, name
+apps = section("private struct TripPlannerAppsToDownloadView: View {", "private struct TripPlannerRideAppCountryCard:")
+assert "trip_planner.apps_to_download.intro" not in apps
+assert "TripPlannerRideAppCountryCard(guide: guide)" in apps
+
 assert "dayPlans: mode == .itinerary ? snapshot.dayPlans : trip.dayPlans" in workspace
 assert "overallChecklistItems: mode == .preparation ? snapshot.overallItems : trip.overallChecklistItems" in workspace
 assert "packingProgressEntries: mode == .preparation ? snapshot.packingProgressEntries : trip.packingProgressEntries" in workspace

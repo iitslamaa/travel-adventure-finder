@@ -9014,11 +9014,6 @@ private struct TripPlannerAppsToDownloadView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        TripPlannerInfoCard(
-                            text: String(localized: "trip_planner.apps_to_download.intro"),
-                            systemImage: "car.fill"
-                        )
-
                         if guides.isEmpty {
                             TripPlannerInfoCard(
                                 text: String(localized: "trip_planner.apps_to_download.empty"),
@@ -9040,6 +9035,7 @@ private struct TripPlannerAppsToDownloadView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .tripPlannerNavigationChrome { EmptyView() }
     }
 }
 
@@ -10716,6 +10712,7 @@ private struct TripPlannerVisaChecklistView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .tripPlannerNavigationChrome { EmptyView() }
     }
 
     private func visaBinding(at index: Int) -> Binding<TripPlannerChecklistItem> {
