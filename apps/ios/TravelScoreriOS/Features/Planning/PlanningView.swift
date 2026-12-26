@@ -10797,6 +10797,8 @@ private struct TripPlannerAccommodationNightPicker: View {
                 }
                 .padding(18)
             }
+            // Reset the scroll position when switching from the booking list to night selection.
+            .id(selectedID)
             .background(Theme.paper.ignoresSafeArea())
             .navigationTitle(selectedExpense == nil
                 ? String(localized: "Choose booking", table: "TripAccommodationLinks")
