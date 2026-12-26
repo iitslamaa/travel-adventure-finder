@@ -11,6 +11,7 @@ import Supabase
 import Combine
 import MapKit
 import CryptoKit
+import QuartzCore
 
 #if canImport(Translation)
 import Translation
@@ -2116,9 +2117,6 @@ struct CountryOverviewCard: View {
     var allowsMapExpansion = false
     @StateObject private var viewModel = CountryOverviewDescriptionViewModel()
     @State private var showsExpandedMap = false
-    @Namespace private var mapZoomNamespace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -2129,7 +2127,7 @@ struct CountryOverviewCard: View {
 
             VStack(alignment: .trailing, spacing: 3) {
                 if allowsMapExpansion {
-                    expandableMap
+                    mapButton
                 } else {
                     mapPreview
                 }
@@ -2162,27 +2160,6 @@ struct CountryOverviewCard: View {
         #endif
     }
 
-    @ViewBuilder private var expandableMap: some View {
-        if #available(iOS 18.0, *) {
-            mapButton
-                .matchedTransitionSource(id: country.iso2, in: mapZoomNamespace)
-                .fullScreenCover(isPresented: $showsExpandedMap) {
-                    if reduceMotion {
-                        CountryExpandedMapView(country: country, showsBoundary: showsBoundary)
-                    } else {
-                        CountryExpandedMapView(country: country, showsBoundary: showsBoundary)
-                            .navigationTransition(.zoom(sourceID: country.iso2, in: mapZoomNamespace))
-                    }
-                }
-        } else {
-            mapButton.background {
-                CountryMapLegacyZoomPresenter(isPresented: $showsExpandedMap, country: country,
-                                              showsBoundary: showsBoundary, reduceMotion: reduceMotion,
-                                              locale: locale)
-            }
-        }
-    }
-
     private var mapButton: some View {
         Button { showsExpandedMap = true } label: {
             mapPreview
@@ -2204,7 +2181,8 @@ struct CountryOverviewCard: View {
     }
 
     private var mapPreview: some View {
-        CountryStaticMapView(country: country, showsBoundary: showsBoundary)
+        CountryStaticMapView(country: country, showsBoundary: showsBoundary,
+                             expansion: allowsMapExpansion ? $showsExpandedMap : nil)
             .allowsHitTesting(false)
             .frame(height: 220)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -2215,191 +2193,196 @@ struct CountryOverviewCard: View {
     }
 }
 
-// The dedicated map uses the exact same MapKit renderer and boundary source as
-// the postcard. It never routes a map tap to a different country.
-private struct CountryExpandedMapView: View {
+// A persistent MapKit canvas is lifted out of its postcard while it grows.
+// The chrome is separate: it fades in near the end, never scales with the map.
+private struct CountryExpandedMapHeader: View {
     let country: Country
-    let showsBoundary: Bool
-    var onClose: (() -> Void)? = nil
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Text(country.flagEmoji).font(.title2)
-                Text(country.localizedDisplayName)
-                    .font(.title2.weight(.bold))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button {
-                    if let onClose { onClose() } else { dismiss() }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: 44, height: 44)
-                        .background(Theme.chromeIconButtonBackground(size: 44))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("common.close"))
-                .accessibilityIdentifier("countryDetail.closeMap")
+        HStack(spacing: 12) {
+            Text(country.flagEmoji).font(.title2)
+            Text(country.localizedDisplayName)
+                .font(.title2.weight(.bold))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.chromeIconButtonBackground(size: 44))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .foregroundStyle(Theme.ink)
-            CountryStaticMapView(country: country, showsBoundary: showsBoundary, isInteractive: true)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityIdentifier("countryDetail.expandedMap")
-            if showsBoundary, let source = WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.attribution,
-               let creditsURL = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
-                Link(destination: creditsURL) { Text(verbatim: source).font(.caption2).underline() }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("common.close"))
+            .accessibilityIdentifier("countryDetail.closeMap")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .foregroundStyle(Theme.ink)
+    }
+}
+
+private final class CountryMapPreviewContainer: UIView {
+    let mapView: MKMapView
+    var onPreviewLayout: (() -> Void)?
+
+    init(mapView: MKMapView) {
+        self.mapView = mapView
+        super.init(frame: .zero)
+        clipsToBounds = true
+        addSubview(mapView)
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard mapView.superview === self else { return }
+        let changed = mapView.frame != bounds
+        mapView.frame = bounds
+        if changed { onPreviewLayout?() }
+    }
+}
+
+private final class CountryMapExpansionRoot: UIView {
+    var onEscape: (() -> Void)?
+    override func accessibilityPerformEscape() -> Bool {
+        guard let onEscape else { return false }
+        onEscape()
+        return true
+    }
+}
+
+@MainActor private final class CountryMapExpansionSurface: UIViewController {
+    private let paper = UIView()
+    private let header: UIHostingController<AnyView>
+    private let footer: UIHostingController<AnyView>?
+    let mapView: MKMapView
+    var isSettled = false
+    private(set) var mapDestination = CGRect.zero
+    private let onClose: () -> Void
+
+    init(country: Country, showsBoundary: Bool, mapView: MKMapView, locale: Locale, onClose: @escaping () -> Void) {
+        self.mapView = mapView
+        self.onClose = onClose
+        header = UIHostingController(rootView: AnyView(CountryExpandedMapHeader(country: country, onClose: onClose)
+            .environment(\.locale, locale).preferredColorScheme(.light)))
+        if showsBoundary, let source = WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.attribution,
+           let url = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
+            footer = UIHostingController(rootView: AnyView(
+                Link(destination: url) { Text(verbatim: source).font(.caption2).underline() }
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-            }
-        }
-        .background(Theme.controlPaper.ignoresSafeArea())
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .environment(\.locale, locale).preferredColorScheme(.light)))
+        } else { footer = nil }
+        super.init(nibName: nil, bundle: nil)
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let root = CountryMapExpansionRoot()
+        root.onEscape = onClose
+        root.backgroundColor = .clear
+        root.accessibilityViewIsModal = true
+        root.clipsToBounds = true
+        view = root
+        paper.backgroundColor = UIColor(Theme.controlPaper)
+        root.addSubview(paper)
+        installChrome(header)
+        if let footer { installChrome(footer) }
+        setProgress(0)
+    }
+
+    private func installChrome(_ host: UIHostingController<AnyView>) {
+        addChild(host)
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let bounds = view.bounds
+        let safe = view.safeAreaInsets
+        paper.frame = bounds
+        let headerHeight = max(60, header.sizeThatFits(in: CGSize(width: bounds.width, height: 240)).height)
+        header.view.frame = CGRect(x: 0, y: safe.top, width: bounds.width, height: headerHeight)
+        let footerHeight = footer.map { max(22, $0.sizeThatFits(in: CGSize(width: bounds.width, height: 120)).height) } ?? 0
+        footer?.view.frame = CGRect(x: 0, y: bounds.height - safe.bottom - footerHeight,
+                                    width: bounds.width, height: footerHeight)
+        let top = safe.top + headerHeight
+        mapDestination = CGRect(x: 0, y: top, width: bounds.width,
+                                height: max(1, bounds.height - top - safe.bottom - footerHeight))
+        if isSettled { mapView.frame = mapDestination }
+    }
+
+    func attachMap(at source: CGRect) {
+        view.insertSubview(mapView, aboveSubview: paper)
+        mapView.frame = source
+        mapView.clipsToBounds = true
+        mapView.layer.cornerCurve = .continuous
+        mapView.layer.cornerRadius = 16
+    }
+
+    func setProgress(_ progress: CGFloat) {
+        paper.alpha = progress * progress
+        let chrome = max(0, (progress - 0.62) / 0.38)
+        header.view.alpha = chrome
+        footer?.view.alpha = chrome
+        header.view.isUserInteractionEnabled = progress == 1
+        footer?.view.isUserInteractionEnabled = progress == 1
+        mapView.layer.cornerRadius = 16 * (1 - progress)
     }
 }
 
-// iOS 17 does not have SwiftUI's zoom navigation transition. Use the map
-// button's real UIKit frame to animate the full-screen host from/to that card.
-// The existing map view and camera restrictions are identical on both paths.
-private struct CountryMapLegacyZoomPresenter: UIViewControllerRepresentable {
-    @Binding var isPresented: Bool
-    let country: Country
-    let showsBoundary: Bool
-    let reduceMotion: Bool
-    let locale: Locale
+// Update the actual viewport bounds on every display frame. In particular, do
+// not scale a screenshot, transform the destination, or recreate the MKMapView.
+@MainActor private final class CountryMapFrameTransition: NSObject {
+    private var link: CADisplayLink?
+    private var start: CFTimeInterval = 0
+    private let duration: CFTimeInterval
+    private let update: (CGFloat) -> Void
+    private let completion: () -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
-
-    func makeUIViewController(context: Context) -> UIViewController {
-        let marker = UIViewController()
-        marker.view.backgroundColor = .clear
-        marker.view.isUserInteractionEnabled = false
-        return marker
+    init(duration: CFTimeInterval, update: @escaping (CGFloat) -> Void, completion: @escaping () -> Void) {
+        self.duration = duration
+        self.update = update
+        self.completion = completion
     }
 
-    func updateUIViewController(_ marker: UIViewController, context: Context) {
-        context.coordinator.parent = self
-        if isPresented {
-            let coordinator = context.coordinator
-            // Present outside SwiftUI's update phase and only once.
-            DispatchQueue.main.async { [weak marker, weak coordinator] in
-                guard let marker, let coordinator else { return }
-                coordinator.present(from: marker)
-            }
+    func run() {
+        start = CACurrentMediaTime()
+        update(0)
+        let displayLink = CADisplayLink(target: self, selector: #selector(step))
+        link = displayLink
+        displayLink.add(to: .main, forMode: .common)
+    }
+
+    @objc private func step() {
+        let t = CGFloat(min(1, (CACurrentMediaTime() - start) / duration))
+        let eased = t * t * (3 - 2 * t)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        update(eased)
+        CATransaction.commit()
+        if t >= 1 {
+            cancel()
+            completion()
         }
     }
 
-    @MainActor final class Coordinator: NSObject, UIViewControllerTransitioningDelegate {
-        var parent: CountryMapLegacyZoomPresenter
-        private weak var sourceWindow: UIWindow?
-        private var sourceRect: CGRect = .zero
-        private var host: UIHostingController<AnyView>?
-
-        init(parent: CountryMapLegacyZoomPresenter) { self.parent = parent }
-
-        func present(from marker: UIViewController) {
-            guard parent.isPresented, host == nil, let window = marker.view.window else { return }
-            sourceWindow = window
-            sourceRect = marker.view.convert(marker.view.bounds, to: window)
-            let content = CountryExpandedMapView(country: parent.country, showsBoundary: parent.showsBoundary,
-                                                 onClose: { [weak self] in self?.close() })
-                .environment(\.locale, parent.locale)
-            let controller = UIHostingController(rootView: AnyView(content))
-            controller.modalPresentationStyle = .custom
-            controller.transitioningDelegate = self
-            host = controller
-            marker.present(controller, animated: true)
-        }
-
-        private func close() {
-            guard let host, !host.isBeingDismissed else { return }
-            host.dismiss(animated: true) { [weak self] in
-                guard let self else { return }
-                self.host = nil
-                self.parent.isPresented = false
-            }
-        }
-
-        func animationController(forPresented presented: UIViewController, presenting: UIViewController,
-                                 source: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-            CountryMapZoomAnimator(opening: true, sourceRect: sourceRect, sourceWindow: sourceWindow,
-                                   reduceMotion: parent.reduceMotion)
-        }
-
-        func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-            CountryMapZoomAnimator(opening: false, sourceRect: sourceRect, sourceWindow: sourceWindow,
-                                   reduceMotion: parent.reduceMotion)
-        }
-    }
-}
-
-@MainActor private final class CountryMapZoomAnimator: NSObject, UIViewControllerAnimatedTransitioning {
-    let opening: Bool
-    let sourceRect: CGRect
-    weak var sourceWindow: UIWindow?
-    let reduceMotion: Bool
-
-    init(opening: Bool, sourceRect: CGRect, sourceWindow: UIWindow?, reduceMotion: Bool) {
-        self.opening = opening
-        self.sourceRect = sourceRect
-        self.sourceWindow = sourceWindow
-        self.reduceMotion = reduceMotion
+    func cancel() {
+        link?.invalidate()
+        link = nil
     }
 
-    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
-        reduceMotion ? 0.18 : 0.36
-    }
-
-    func animateTransition(using context: UIViewControllerContextTransitioning) {
-        let key: UITransitionContextViewControllerKey = opening ? .to : .from
-        guard let controller = context.viewController(forKey: key) else {
-            context.completeTransition(false)
-            return
-        }
-        let view = context.view(forKey: opening ? .to : .from) ?? controller.view!
-        let container = context.containerView
-        let fullFrame = opening ? context.finalFrame(for: controller) : view.frame
-        if opening {
-            view.frame = fullFrame.isEmpty ? container.bounds : fullFrame
-            container.addSubview(view)
-            view.layoutIfNeeded()
-        }
-        let full = view.frame
-        let anchor = container.convert(sourceRect, from: sourceWindow)
-        let validAnchor = anchor.width > 0 && anchor.height > 0 && anchor.intersects(container.bounds)
-        let usesZoom = !reduceMotion && validAnchor && full.width > 0 && full.height > 0
-        let smallTransform = usesZoom ? CGAffineTransform(scaleX: anchor.width / full.width,
-                                                          y: anchor.height / full.height) : .identity
-        let fullCenter = CGPoint(x: full.midX, y: full.midY)
-        let originCenter = usesZoom ? CGPoint(x: anchor.midX, y: anchor.midY) : fullCenter
-        view.clipsToBounds = true
-        if opening {
-            view.transform = smallTransform
-            view.center = originCenter
-            view.layer.cornerRadius = usesZoom ? 16 : 0
-            view.alpha = usesZoom ? 1 : 0
-        }
-        UIView.animate(withDuration: transitionDuration(using: context), delay: 0,
-                       options: [.curveEaseInOut, .beginFromCurrentState]) {
-            view.transform = self.opening ? .identity : smallTransform
-            view.center = self.opening ? fullCenter : originCenter
-            view.layer.cornerRadius = self.opening ? 0 : (usesZoom ? 16 : 0)
-            view.alpha = self.opening || usesZoom ? 1 : 0
-        } completion: { _ in
-            let completed = !context.transitionWasCancelled
-            if !completed {
-                view.transform = .identity
-                view.center = fullCenter
-                view.layer.cornerRadius = 0
-                view.alpha = 1
-            }
-            context.completeTransition(completed)
-        }
+    static func interpolate(from: CGRect, to: CGRect, progress: CGFloat) -> CGRect {
+        CGRect(x: from.minX + (to.minX - from.minX) * progress,
+               y: from.minY + (to.minY - from.minY) * progress,
+               width: from.width + (to.width - from.width) * progress,
+               height: from.height + (to.height - from.height) * progress)
     }
 }
 
@@ -2565,29 +2548,17 @@ private actor CountryOverviewTranslationCache {
     }
 }
 
-// MapKit may have zero bounds during UIViewRepresentable's first update.
-// Fit the interactive camera on its first real layout, then leave user pans
-// and zooms untouched by parent view refreshes.
-private final class CountryInteractiveMapView: MKMapView {
-    var onLayout: ((MKMapView) -> Void)?
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        onLayout?(self)
-    }
-}
-
 private struct CountryStaticMapView: UIViewRepresentable {
     let country: Country
     let showsBoundary: Bool
-    var isInteractive = false
+    var expansion: Binding<Bool>? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> MKMapView {
-        CountryDetailDebugLog.message("static_map.make")
-        let mapView: MKMapView = isInteractive ? CountryInteractiveMapView() : MKMapView()
+    func makeUIView(context: Context) -> CountryMapPreviewContainer {
+        let mapView = MKMapView()
         let config = MKStandardMapConfiguration(elevationStyle: .flat)
         mapView.preferredConfiguration = config
         mapView.mapType = .mutedStandard
@@ -2595,96 +2566,190 @@ private struct CountryStaticMapView: UIViewRepresentable {
         mapView.pointOfInterestFilter = .excludingAll
         mapView.isRotateEnabled = false
         mapView.isPitchEnabled = false
-        mapView.isScrollEnabled = isInteractive
-        mapView.isZoomEnabled = isInteractive
-        mapView.isUserInteractionEnabled = isInteractive
+        mapView.isScrollEnabled = false
+        mapView.isZoomEnabled = false
+        mapView.isUserInteractionEnabled = false
         mapView.selectableMapFeatures = []
         mapView.showsCompass = false
         mapView.showsScale = false
         mapView.delegate = context.coordinator
-        if let interactiveMap = mapView as? CountryInteractiveMapView {
-            let coordinator = context.coordinator
-            interactiveMap.onLayout = { [weak coordinator] map in
-                coordinator?.fitInteractiveCameraIfNeeded(on: map)
-            }
+        let preview = CountryMapPreviewContainer(mapView: mapView)
+        let coordinator = context.coordinator
+        preview.onPreviewLayout = { [weak coordinator, weak mapView] in
+            guard let coordinator, let mapView, coordinator.surface == nil else { return }
+            coordinator.fitPreview(on: mapView)
         }
-        return mapView
+        return preview
     }
 
-    func updateUIView(_ mapView: MKMapView, context: Context) {
+    func updateUIView(_ preview: CountryMapPreviewContainer, context: Context) {
+        let coordinator = context.coordinator
+        let mapView = preview.mapView
         let iso = country.iso2.uppercased()
-        CountryDetailDebugLog.message(
-            "static_map.update.start iso2=\(iso) current=\(context.coordinator.currentISO ?? "nil") overlays=\(mapView.overlays.count)"
-        )
-
-        if context.coordinator.currentISO != iso {
-            context.coordinator.currentISO = iso
-            if isInteractive {
-                context.coordinator.didFitInteractiveCamera = false
-                mapView.setCameraBoundary(nil, animated: false)
-                mapView.setCameraZoomRange(nil, animated: false)
-            }
+        if coordinator.currentISO != iso {
+            coordinator.restorePreview()
+            coordinator.currentISO = iso
             let overlays = CountryMapRegionResolver.overlays(for: iso)
             mapView.removeOverlays(mapView.overlays)
             if showsBoundary, WorldGeoJSONLoader.hasReliableCloseUpBoundary(for: iso) {
                 mapView.addOverlays(overlays)
             }
-            CountryDetailDebugLog.message(
-                "static_map.overlays_applied iso2=\(iso) count=\(overlays.count)"
-            )
+            coordinator.fitPreview(on: mapView)
         }
-
-        if isInteractive {
-            context.coordinator.fitInteractiveCameraIfNeeded(on: mapView)
-            return
+        guard let expansion, expansion.wrappedValue, coordinator.surface == nil else { return }
+        // Never mutate a UIKit hierarchy inside a SwiftUI update pass.
+        DispatchQueue.main.async { [weak coordinator, weak preview] in
+            guard let coordinator, let preview, expansion.wrappedValue, coordinator.surface == nil else { return }
+            coordinator.expand(preview: preview, country: country, showsBoundary: showsBoundary,
+                               expansion: expansion, locale: locale, reduceMotion: reduceMotion)
         }
+    }
 
-        if let override = CountryMapRegionResolver.regionOverride(for: iso) {
-            mapView.setRegion(override, animated: false)
-            context.coordinator.updateIslandLocators(on: mapView)
-            CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=override")
-            return
-        }
-
-        let overlays = CountryMapRegionResolver.overlays(for: iso)
-        guard let previewRect = CountryMapRegionResolver.fittedRect(for: iso, overlays: overlays) else {
-            CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=missing_overlays")
-            return
-        }
-
-        mapView.setVisibleMapRect(
-            previewRect,
-            edgePadding: UIEdgeInsets(top: 28, left: 28, bottom: 28, right: 28),
-            animated: false
-        )
-        context.coordinator.updateIslandLocators(on: mapView)
-        CountryDetailDebugLog.message("static_map.update.finish iso2=\(iso) region=visible_rect overlays=\(overlays.count)")
+    static func dismantleUIView(_ preview: CountryMapPreviewContainer, coordinator: Coordinator) {
+        coordinator.restorePreview()
+        preview.mapView.delegate = nil
     }
 
     private final class IslandLocator: MKPointAnnotation {}
 
-    final class Coordinator: NSObject, MKMapViewDelegate {
+    @MainActor final class Coordinator: NSObject, MKMapViewDelegate {
         var currentISO: String?
-        var didFitInteractiveCamera = false
+        fileprivate var surface: CountryMapExpansionSurface?
+        private weak var preview: CountryMapPreviewContainer?
+        private var transition: CountryMapFrameTransition?
+        private var expansion: Binding<Bool>?
+        private var reduceMotion = false
+        private var isClosing = false
+        private var previewCamera: MKMapCamera?
+        private var hiddenBackdropViews: [(view: UIView, wasHidden: Bool)] = []
         private var locatorCoordinates: [CLLocationCoordinate2D] = []
 
-        func fitInteractiveCameraIfNeeded(on mapView: MKMapView) {
-            guard !didFitInteractiveCamera, let iso = currentISO,
-                  mapView.bounds.width > 0, mapView.bounds.height > 0 else { return }
-            didFitInteractiveCamera = true
-            // Preserve intentional focus regions, including widely separated
-            // island groups, instead of zooming to the entire world.
+        func fitPreview(on mapView: MKMapView) {
+            guard let iso = currentISO, mapView.bounds.width > 0, mapView.bounds.height > 0 else { return }
             if let override = CountryMapRegionResolver.regionOverride(for: iso) {
                 mapView.setRegion(override, animated: false)
             } else if let rect = CountryMapRegionResolver.fittedRect(for: iso, overlays: CountryMapRegionResolver.overlays(for: iso)) {
-                mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 36, left: 28, bottom: 36, right: 28), animated: false)
-            } else {
-                // Do not enable an unconstrained world map for an absent
-                // boundary. The normal preview remains available as before.
-                mapView.isScrollEnabled = false
-                mapView.isZoomEnabled = false
+                mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 28, left: 28, bottom: 28, right: 28), animated: false)
+            }
+            updateIslandLocators(on: mapView)
+        }
+
+        func expand(preview: CountryMapPreviewContainer, country: Country, showsBoundary: Bool,
+                    expansion: Binding<Bool>, locale: Locale, reduceMotion: Bool) {
+            guard surface == nil, let window = preview.window, let parent = window.rootViewController,
+                  preview.bounds.width > 0, preview.bounds.height > 0 else {
+                expansion.wrappedValue = false
                 return
             }
+            self.preview = preview
+            self.expansion = expansion
+            self.reduceMotion = reduceMotion
+            let mapView = preview.mapView
+            previewCamera = mapView.camera.copy() as? MKMapCamera
+            let source = preview.convert(preview.bounds, to: window)
+            let surface = CountryMapExpansionSurface(country: country, showsBoundary: showsBoundary,
+                mapView: mapView, locale: locale, onClose: { [weak self] in self?.close() })
+            self.surface = surface
+            parent.addChild(surface)
+            surface.view.frame = parent.view.bounds
+            surface.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            // Hide the covered controls from assistive navigation until the
+            // canvas returns. Preserve each view's existing accessibility state.
+            hiddenBackdropViews = parent.view.subviews.map { ($0, $0.accessibilityElementsHidden) }
+            for entry in hiddenBackdropViews { entry.view.accessibilityElementsHidden = true }
+            parent.view.addSubview(surface.view)
+            surface.didMove(toParent: parent)
+            surface.view.setNeedsLayout()
+            surface.view.layoutIfNeeded()
+            let anchor = surface.view.convert(source, from: window)
+            surface.attachMap(at: anchor)
+            mapView.accessibilityIdentifier = "countryDetail.expandedMap"
+            animate(opening: true, anchor: anchor, surface: surface) { [weak self, weak surface] in
+                guard let self, let surface else { return }
+                surface.isSettled = true
+                // No second country fit: the same camera and map grew with the viewport.
+                self.enableInteractiveCamera(on: surface.mapView)
+                UIAccessibility.post(notification: .screenChanged, argument: nil)
+            }
+        }
+
+        private func animate(opening: Bool, anchor: CGRect, surface: CountryMapExpansionSurface,
+                             completion: @escaping () -> Void) {
+            transition?.cancel()
+            let startingFrame = surface.mapView.frame
+            let apply: (CGFloat) -> Void = { [weak surface] p in
+                guard let surface else { return }
+                surface.mapView.frame = CountryMapFrameTransition.interpolate(from: startingFrame,
+                    to: opening ? surface.mapDestination : anchor, progress: p)
+                surface.setProgress(opening ? p : 1 - p)
+                surface.mapView.layoutIfNeeded()
+            }
+            if reduceMotion {
+                apply(1)
+                completion()
+            } else {
+                let animation = CountryMapFrameTransition(duration: 0.40, update: apply, completion: completion)
+                transition = animation
+                animation.run()
+            }
+        }
+
+        private func close() {
+            guard !isClosing, let surface, let preview, let window = preview.window else { return }
+            isClosing = true
+            surface.isSettled = false
+            let mapView = surface.mapView
+            mapView.isUserInteractionEnabled = false
+            mapView.isScrollEnabled = false
+            mapView.isZoomEnabled = false
+            mapView.setCameraBoundary(nil, animated: false)
+            mapView.setCameraZoomRange(nil, animated: false)
+            if let previewCamera { mapView.setCamera(previewCamera, animated: !reduceMotion) }
+            let anchor = surface.view.convert(preview.convert(preview.bounds, to: window), from: window)
+            animate(opening: false, anchor: anchor, surface: surface) { [weak self] in
+                guard let self else { return }
+                let binding = self.expansion
+                self.restorePreview()
+                binding?.wrappedValue = false
+                UIAccessibility.post(notification: .screenChanged, argument: nil)
+            }
+        }
+
+        func restorePreview() {
+            transition?.cancel()
+            transition = nil
+            guard let surface else { return }
+            let mapView = surface.mapView
+            mapView.isUserInteractionEnabled = false
+            mapView.isScrollEnabled = false
+            mapView.isZoomEnabled = false
+            mapView.setCameraBoundary(nil, animated: false)
+            mapView.setCameraZoomRange(nil, animated: false)
+            mapView.accessibilityIdentifier = nil
+            mapView.layer.cornerRadius = 0
+            if let preview {
+                preview.addSubview(mapView)
+                mapView.frame = preview.bounds
+                fitPreview(on: mapView)
+            } else { mapView.removeFromSuperview() }
+            surface.willMove(toParent: nil)
+            surface.view.removeFromSuperview()
+            surface.removeFromParent()
+            for entry in hiddenBackdropViews { entry.view.accessibilityElementsHidden = entry.wasHidden }
+            hiddenBackdropViews.removeAll()
+            self.surface = nil
+            expansion = nil
+            previewCamera = nil
+            isClosing = false
+        }
+
+        func enableInteractiveCamera(on mapView: MKMapView) {
+            guard let iso = currentISO, mapView.bounds.width > 0, mapView.bounds.height > 0,
+                  CountryMapRegionResolver.regionOverride(for: iso) != nil ||
+                  CountryMapRegionResolver.fittedRect(for: iso, overlays: CountryMapRegionResolver.overlays(for: iso)) != nil else { return }
+            mapView.isUserInteractionEnabled = true
+            mapView.isScrollEnabled = true
+            mapView.isZoomEnabled = true
             let fit = mapView.region
             let initialDistance = mapView.camera.centerCoordinateDistance
             if initialDistance.isFinite, initialDistance > 0 {

@@ -36,15 +36,20 @@ assert 'if overflows || hasLongSource' in helper and 'heights.full > heights.pre
 assert '.lineLimit(lines)' in helper and 'var lines: Int = 5' in helper
 assert '.sheet(isPresented: $showsFullDescription)' in helper
 assert 'Text(fullSourceDescription)' in helper and 'CountryDetailCompactCard' not in helper
-assert 'var isInteractive = false' in view
 assert 'mapView.selectableMapFeatures = []' in view
 assert 'mapView.setCameraBoundary(' in view and 'mapView.setCameraZoomRange(' in view
-assert 'CountryStaticMapView(country: country, showsBoundary: showsBoundary, isInteractive: true)' in view
-assert '.matchedTransitionSource(id: country.iso2, in: mapZoomNamespace)' in view
-assert '.navigationTransition(.zoom(sourceID: country.iso2, in: mapZoomNamespace))' in view
-assert 'CountryMapLegacyZoomPresenter(isPresented: $showsExpandedMap' in view
-assert 'marker.view.convert(marker.view.bounds, to: window)' in view
-assert 'container.convert(sourceRect, from: sourceWindow)' in view
-assert 'CountryMapZoomAnimator(opening: true' in view and 'CountryMapZoomAnimator(opening: false' in view
-assert 'reduceMotion ? 0.18 : 0.36' in view
-print('PASS: original category layouts and data; only long prose opens a drawer; selected-country map scope and source-anchored zoom.')
+assert 'expansion: allowsMapExpansion ? $showsExpandedMap : nil' in view
+assert 'CountryMapPreviewContainer(mapView: mapView)' in view
+assert 'mapView.superview === self' in view
+assert 'surface.attachMap(at: anchor)' in view
+assert 'parent.addChild(surface)' in view and 'parent.view.addSubview(surface.view)' in view
+assert 'window.addSubview(surface.view)' not in view
+assert 'entry.view.accessibilityElementsHidden = true' in view and 'entry.view.accessibilityElementsHidden = entry.wasHidden' in view
+assert 'view.insertSubview(mapView, aboveSubview: paper)' in view
+assert 'preview.addSubview(mapView)' in view
+assert 'CADisplayLink(target: self' in view
+assert 'surface.mapView.frame = CountryMapFrameTransition.interpolate' in view
+assert 'self.enableInteractiveCamera(on: surface.mapView)' in view
+assert 'if reduceMotion {' in view
+assert 'CountryMapZoomAnimator' not in view and '.matchedTransitionSource' not in view
+print('PASS: original category layouts and data; only long prose opens a drawer; selected-country map scope and persistent viewport expansion.')
