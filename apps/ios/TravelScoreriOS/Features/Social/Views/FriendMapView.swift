@@ -46,10 +46,20 @@ private struct FriendMapMembership: Decodable {
 private struct FriendMapSnapshot {
     let friendIDs: Set<UUID>
     var friendCount: Int { friendIDs.count }
+    let userID: UUID
     let byLayer: [FriendMapLayer: [String: [Profile]]]
 
-    func people(in code: String, layer: FriendMapLayer) -> [Profile] {
-        byLayer[layer]?[code] ?? []
+    func people(layer: FriendMapLayer, includeSelf: Bool) -> [String: [Profile]] {
+        let grouped = byLayer[layer] ?? [:]
+        guard !includeSelf else { return grouped }
+        return grouped.compactMapValues { people in
+            let friends = people.filter { $0.id != userID }
+            return friends.isEmpty ? nil : friends
+        }
+    }
+
+    func people(in code: String, layer: FriendMapLayer, includeSelf: Bool) -> [Profile] {
+        (byLayer[layer]?[code] ?? []).filter { includeSelf || $0.id != userID }
     }
 }
 
@@ -61,6 +71,7 @@ private final class FriendMapModel: ObservableObject {
     @Published private(set) var failed = false
 
     private let friendService = FriendService()
+    private let profileService = ProfileService(supabase: .shared)
 
     func refresh(userID: UUID) async {
         guard !isLoading else { return }
@@ -81,29 +92,37 @@ private final class FriendMapModel: ObservableObject {
         // detail. Never request all users or rely on a client-only privacy filter.
         async let freshCountries = CountryAPI.fetchCountries()
         do {
+            async let ownProfile = try? profileService.fetchMyProfile(userId: userID, useCache: false)
             let friends = try await friendService.fetchFriends(for: userID, forceRefresh: true)
-            let ids = friends.map(\.id)
+            let ids = Set(friends.map(\.id)).subtracting([userID])
             try Task.checkCancellation()
             guard SupabaseManager.shared.currentUserId == userID else { return }
-            if let snapshot, snapshot.friendIDs != Set(ids) {
+            if let snapshot, snapshot.friendIDs != ids || snapshot.userID != userID {
                 // Do not keep stale information from a removed friend if a
                 // subsequent membership request fails.
                 self.snapshot = nil
             }
-            async let visited = fetchMembership(in: "user_traveled", ids: ids)
-            async let bucket = fetchMembership(in: "user_bucket_list", ids: ids)
-            let (visitedRows, bucketRows) = try await (visited, bucket)
+            let membershipIDs = Array(ids.union([userID])).sorted { $0.uuidString < $1.uuidString }
+            async let visited = fetchMembership(in: "user_traveled", ids: membershipIDs)
+            async let bucket = fetchMembership(in: "user_bucket_list", ids: membershipIDs)
+            let (visitedRows, bucketRows, fetchedSelf) = try await (visited, bucket, ownProfile)
             try Task.checkCancellation()
             guard SupabaseManager.shared.currentUserId == userID else { return }
 
-            let profiles = Dictionary(friends.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            let homes = friends.flatMap { profile in
+            var profiles = Dictionary(friends.filter { ids.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            if let me = fetchedSelf ?? profileService.cachedProfile(userId: userID), me.id == userID {
+                profiles[userID] = me
+            } else {
+                // Preserve friends' results while allowing a retry for your own profile.
+                failed = true
+            }
+            let homes = profiles.values.flatMap { profile in
                 profile.homeCountryCodes.map { FriendMapMembership(userID: profile.id, countryID: $0) }
             }
-            snapshot = FriendMapSnapshot(friendIDs: Set(profiles.keys), byLayer: [
-                .visited: Self.group(visitedRows, profiles: profiles),
-                .bucket: Self.group(bucketRows, profiles: profiles),
-                .home: Self.group(homes, profiles: profiles)
+            snapshot = FriendMapSnapshot(friendIDs: ids, userID: userID, byLayer: [
+                .visited: Self.group(visitedRows, profiles: profiles, userID: userID),
+                .bucket: Self.group(bucketRows, profiles: profiles, userID: userID),
+                .home: Self.group(homes, profiles: profiles, userID: userID)
             ])
         } catch {
             if !Task.isCancelled, SupabaseManager.shared.currentUserId == userID { failed = true }
@@ -147,7 +166,7 @@ private final class FriendMapModel: ObservableObject {
         Dictionary(countries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    private static func group(_ rows: [FriendMapMembership], profiles: [UUID: Profile]) -> [String: [Profile]] {
+    private static func group(_ rows: [FriendMapMembership], profiles: [UUID: Profile], userID: UUID) -> [String: [Profile]] {
         var idsByCountry: [String: Set<UUID>] = [:]
         for row in rows {
             let code = row.countryID.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -157,6 +176,9 @@ private final class FriendMapModel: ObservableObject {
         }
         return idsByCountry.mapValues { ids in
             ids.compactMap { profiles[$0] }.sorted {
+                // Keep a friend's photo as the representative when both
+                // you and friends appear in the same country.
+                if ($0.id == userID) != ($1.id == userID) { return $1.id == userID }
                 let comparison = $0.tripDisplayName.localizedCaseInsensitiveCompare($1.tripDisplayName)
                 return comparison == .orderedSame ? $0.id.uuidString < $1.id.uuidString : comparison == .orderedAscending
             }
@@ -171,6 +193,7 @@ struct FriendMapView: View {
     @EnvironmentObject private var weightsStore: ScoreWeightsStore
     @StateObject private var model = FriendMapModel()
     @State private var layer: FriendMapLayer = .visited
+    @State private var includeSelf = true
     @State private var mapLoaded = false
     @State private var selected: CountrySelection?
     @State private var pendingRoute: SocialRoute?
@@ -181,11 +204,10 @@ struct FriendMapView: View {
     }
 
     private var activePeople: [String: [Profile]] {
-        // Keep geography in the same catalog as Discover. Restricted locations
-        // which have no main catalog entry are not added to the social map.
-        (model.snapshot?.byLayer[layer] ?? [:]).filter {
-            model.countries.isEmpty || model.countries[$0.key] != nil
-        }
+        // Membership comes from the authorized snapshot; display geometry
+        // independently of the asynchronously refreshed score catalog.
+        // Restricted locations were already removed by the model.
+        model.snapshot?.people(layer: layer, includeSelf: includeSelf) ?? [:]
     }
 
     var body: some View {
@@ -219,11 +241,31 @@ struct FriendMapView: View {
                         selected = CountrySelection(id: code, layer: layer)
                     }
                 )
+                VStack {
+                    HStack {
+                        Spacer(minLength: 0)
+                        includeSelfButton
+                    }
+                    Spacer(minLength: 0)
+                    HStack {
+                        Spacer(minLength: 0)
+                        Link(destination: URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html")!) {
+                            Text(verbatim: "© OpenStreetMap · geoBoundaries · ABS")
+                        }
+                            .font(.caption2)
+                            .foregroundStyle(Theme.ink)
+                            .padding(5)
+                            .background(Theme.controlPaper, in: Capsule())
+                    }
+                }
+                .padding(10)
+
                 if !mapLoaded || (model.isLoading && model.snapshot == nil) {
                     ProgressView()
                         .padding(14)
                         .background(Theme.controlPaper, in: Capsule())
                         .padding(12)
+                        .padding(.top, 48)
                         .allowsHitTesting(false)
                 } else if model.failed {
                     Button {
@@ -236,8 +278,9 @@ struct FriendMapView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(12)
+                    .padding(.top, 48)
                 } else if let snapshot = model.snapshot, activePeople.isEmpty {
-                    Text(snapshot.friendCount == 0
+                    Text(snapshot.friendCount == 0 && !includeSelf
                          ? String(localized: "country_detail.friends.unlock_signals")
                          : String(localized: "country_detail.friends.nobody_yet"))
                         .font(.subheadline.weight(.medium))
@@ -245,6 +288,7 @@ struct FriendMapView: View {
                         .padding(12)
                         .background(Theme.controlPaper, in: RoundedRectangle(cornerRadius: 14))
                         .padding(12)
+                        .padding(.top, 48)
                         .allowsHitTesting(false)
                 }
             }
@@ -272,6 +316,7 @@ struct FriendMapView: View {
                 country: country,
                 snapshot: model.snapshot,
                 layer: selection.layer,
+                includeSelf: includeSelf,
                 onOpen: { route in
                     pendingRoute = route
                     selected = nil
@@ -280,6 +325,21 @@ struct FriendMapView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+    }
+
+    private var includeSelfButton: some View {
+        Button {
+            includeSelf.toggle()
+        } label: {
+            Label("social.map.include_me", systemImage: includeSelf ? "checkmark.circle.fill" : "circle")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(includeSelf ? Color(uiColor: layer.tint) : Theme.ink)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Theme.controlPaper, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(includeSelf ? .isSelected : [])
     }
 
     private var layerPicker: some View {
@@ -316,6 +376,7 @@ private struct FriendMapCountrySheet: View {
     let country: Country?
     let snapshot: FriendMapSnapshot?
     let layer: FriendMapLayer
+    let includeSelf: Bool
     let onOpen: (SocialRoute) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -324,7 +385,7 @@ private struct FriendMapCountrySheet: View {
     }
 
     private var people: [Profile] {
-        snapshot?.people(in: code, layer: layer) ?? []
+        snapshot?.people(in: code, layer: layer, includeSelf: includeSelf) ?? []
     }
 
     private var countryHeading: some View {
@@ -470,15 +531,15 @@ private struct FriendTravelMap: UIViewRepresentable {
         coordinator.map = map
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let overview = WorldGeoJSONLoader.loadPolygons().filter {
+            let overview = WorldGeoJSONLoader.socialMapGeometry().filter {
                 guard let code = $0.isoCode else { return false }
                 return !RestrictedTerritoryCatalog.contains(code)
             }
-            // The global map needs only the lightweight overview. The
-            // high-resolution boundaries are reserved for the detail card.
+            // Build anchors and geometry off the main thread once for this map.
+            let anchors = WorldGeoJSONLoader.cachedSocialMapAnchors()
             DispatchQueue.main.async {
                 guard coordinator.map === map, map.delegate != nil else { return }
-                coordinator.install(overview, on: map)
+                coordinator.install(overview, anchors: anchors, on: map)
                 isLoaded = true
             }
         }
@@ -500,107 +561,146 @@ private struct FriendTravelMap: UIViewRepresentable {
         var onSelect: ((String) -> Void)?
         private var geometry: [CountryPolygon] = []
         private var coordinates: [String: CLLocationCoordinate2D] = [:]
-        private var displayedMarkers: [MKAnnotation] = []
-        private var markerKeys: Set<String>?
+        private var displayedMarkers: [String: FriendCountryAnnotation] = [:]
+        private var displayedOverlays: [String: [CountryPolygon]] = [:]
+        private var geometryByCountry: [String: [CountryPolygon]] = [:]
         private weak var lastActivatedMarker: NSObject?
         private var lastMarkerActivation: TimeInterval = 0
         private var layer: FriendMapLayer = .visited
         private var people: [String: [Profile]] = [:]
         private var signature: [String: [String]] = [:]
+        private var lastSettledMapWidth: Double?
 
-        func install(_ polygons: [CountryPolygon], on map: MKMapView) {
+        func install(_ polygons: [CountryPolygon], anchors: [String: CLLocationCoordinate2D], on map: MKMapView) {
             geometry = polygons
-            let grouped = Dictionary(grouping: polygons, by: { $0.isoCode ?? "" })
-            for (code, group) in grouped where !code.isEmpty {
-                let shapes = group.flatMap(\.polygons)
-                guard let largest = shapes.max(by: { $0.boundingMapRect.width * $0.boundingMapRect.height < $1.boundingMapRect.width * $1.boundingMapRect.height }) else { continue }
-                let rect = largest.boundingMapRect
-                coordinates[code] = MKMapPoint(x: rect.midX, y: rect.midY).coordinate
-            }
-            // Do not add hundreds of invisible or detailed polygons to
-            // VectorKit. A single lightweight overlay per highlighted
-            // country is sufficient; markers represent very small islands.
-            rebuildOverlays(on: map)
-            rebuildMarkers(on: map)
+            geometryByCountry = Dictionary(grouping: polygons, by: { $0.isoCode ?? "" })
+            coordinates = anchors
+            // Set the initial camera once before installing annotations. Native
+            // clustering then follows the camera without tearing down views.
             map.setRegion(MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: 13, longitude: 0),
                 span: MKCoordinateSpan(latitudeDelta: 146, longitudeDelta: 360)
             ), animated: false)
+            lastSettledMapWidth = map.visibleMapRect.width
+            updateOverlays(on: map, restyle: false)
+            updateMarkers(on: map)
         }
 
         func update(layer: FriendMapLayer, people: [String: [Profile]], on map: MKMapView) {
             let next = people.mapValues { $0.map { "\($0.id):\($0.avatarUrl ?? "")" } }
             guard next != signature || self.layer != layer else { return }
-            let colorsChanged = Set(next.keys) != Set(signature.keys) || self.layer != layer
+            let layerChanged = self.layer != layer
             signature = next
-            markerKeys = nil
             self.layer = layer
             self.people = people
-            if colorsChanged { rebuildOverlays(on: map) }
-            rebuildMarkers(on: map)
+            updateOverlays(on: map, restyle: layerChanged)
+            updateMarkers(on: map)
         }
 
-        private func rebuildOverlays(on map: MKMapView) {
-            map.removeOverlays(map.overlays)
-            let visible = geometry.filter { polygon in
-                guard let code = polygon.isoCode, people[code]?.isEmpty == false else { return false }
-                let rect = polygon.boundingMapRect
-                // Tiny low-resolution shapes can look like triangles at close
-                // zoom. Leave the actual coastline visible and use its marker.
-                return max(rect.width, rect.height) >= MKMapRect.world.width * 0.005
-            }
-            map.addOverlays(visible, level: .aboveRoads)
-        }
-
-        private func rebuildMarkers(on map: MKMapView) {
-            guard !geometry.isEmpty, map.bounds.width > 0, map.bounds.height > 0 else { return }
-            // Cluster by actual screen distance, not geographic degrees.
-            // Anchor clusters at the first country so centers remain stable,
-            // and ensure neighboring 44pt markers never overlap.
-            let bounds = map.bounds.insetBy(dx: -40, dy: -40)
-            var groups: [[FriendCountryAnnotation]] = []
-            var centers: [CGPoint] = []
-            for code in people.keys.sorted() {
-                guard let profiles = people[code], let first = profiles.first,
-                      let coordinate = coordinates[code] else { continue }
-                let pixel = map.convert(coordinate, toPointTo: map)
-                guard bounds.contains(pixel) else { continue }
-                let marker = FriendCountryAnnotation(code: code, coordinate: coordinate, representative: first, count: profiles.count, tint: layer.tint)
-                if let index = centers.firstIndex(where: { hypot($0.x - pixel.x, $0.y - pixel.y) < 60 }) {
-                    groups[index].append(marker)
-                } else {
-                    centers.append(pixel)
-                    groups.append([marker])
+        private func updateOverlays(on map: MKMapView, restyle: Bool) {
+            let wanted = Set(people.keys)
+            let removed = Set(displayedOverlays.keys).subtracting(wanted)
+            let oldOverlays = removed.flatMap { displayedOverlays.removeValue(forKey: $0) ?? [] }
+            if !oldOverlays.isEmpty { map.removeOverlays(oldOverlays) }
+            var newOverlays: [CountryPolygon] = []
+            for code in wanted.sorted() {
+                if let existing = displayedOverlays[code] {
+                    if restyle {
+                        for polygon in existing {
+                            if let renderer = map.renderer(for: polygon) as? CountryLandOverlayRenderer {
+                                style(renderer, polygon: polygon)
+                                renderer.setNeedsDisplay()
+                            }
+                        }
+                    }
+                } else if let polygons = geometryByCountry[code] {
+                    // Do not discard small countries. At world scale their
+                    // photo is the locator, but zooming in must show the land.
+                    displayedOverlays[code] = polygons
+                    newOverlays.append(contentsOf: polygons)
                 }
             }
-            let nextKeys = Set(groups.map { $0.map(\.code).joined(separator: ",") })
-            guard nextKeys != markerKeys else { return }
-            markerKeys = nextKeys
-            map.removeAnnotations(displayedMarkers)
-            displayedMarkers = groups.compactMap { group -> MKAnnotation? in
-                if group.count == 1 { return group.first }
-                return FriendRegionAnnotation(members: group, tint: layer.tint)
+            if !newOverlays.isEmpty { map.addOverlays(newOverlays, level: .aboveRoads) }
+        }
+
+        private func updateMarkers(on map: MKMapView) {
+            let wanted = Set(people.keys)
+            let removed = Set(displayedMarkers.keys).subtracting(wanted)
+                .compactMap { displayedMarkers.removeValue(forKey: $0) }
+            if !removed.isEmpty { map.removeAnnotations(removed) }
+            var added: [FriendCountryAnnotation] = []
+            for code in wanted.sorted() {
+                guard let profiles = people[code], let first = profiles.first,
+                      let coordinate = coordinates[code] else { continue }
+                if let marker = displayedMarkers[code] {
+                    let imageChanged = marker.representative.id != first.id || marker.representative.avatarUrl != first.avatarUrl
+                    let changed = imageChanged || marker.count != profiles.count || marker.tint != layer.tint
+                    marker.representative = first
+                    marker.count = profiles.count
+                    marker.tint = layer.tint
+                    if changed, let view = map.view(for: marker) as? FriendCountryAnnotationView {
+                        view.configure(marker)
+                    }
+                } else {
+                    let marker = FriendCountryAnnotation(code: code, coordinate: coordinate, representative: first, count: profiles.count, tint: layer.tint)
+                    displayedMarkers[code] = marker
+                    added.append(marker)
+                }
             }
-            map.addAnnotations(displayedMarkers)
+            if !added.isEmpty { map.addAnnotations(added) }
+            // Existing cluster views also need the new layer color, without
+            // removing annotations or asking MapKit to reset its camera.
+            for case let cluster as MKClusterAnnotation in map.annotations {
+                if let view = map.view(for: cluster) as? MKMarkerAnnotationView {
+                    configureCluster(view, cluster)
+                }
+            }
         }
 
-        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
-            rebuildMarkers(on: mapView)
+        private func configureCluster(_ view: MKMarkerAnnotationView, _ cluster: MKClusterAnnotation) {
+            view.clusteringIdentifier = nil
+            view.markerTintColor = layer.tint
+            view.glyphText = AppNumberFormatting.integerString(cluster.memberAnnotations.count)
+            view.titleVisibility = .hidden
+            view.subtitleVisibility = .hidden
+            view.displayPriority = .required
+            view.canShowCallout = false
         }
 
-        private func style(_ renderer: MKMultiPolygonRenderer, polygon: CountryPolygon) {
+        private func style(_ renderer: CountryLandOverlayRenderer, polygon: CountryPolygon) {
             let highlighted = polygon.isoCode.flatMap { people[$0] }?.isEmpty == false
             renderer.fillColor = highlighted ? layer.tint.withAlphaComponent(0.34) : UIColor.clear
             renderer.strokeColor = highlighted ? layer.tint.withAlphaComponent(0.8) : UIColor.clear
-            renderer.lineWidth = highlighted ? 1 : 0
+            // Match the original fine outline; the custom renderer strokes
+            // slightly wider than the native vector renderer at the same width.
+            renderer.lineWidth = highlighted ? 0.65 : 0
             renderer.lineJoin = .round
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             guard let polygon = overlay as? CountryPolygon else { return MKOverlayRenderer(overlay: overlay) }
-            let renderer = MKMultiPolygonRenderer(multiPolygon: polygon)
+            let renderer = CountryLandOverlayRenderer(overlay: polygon)
+            // Prepare the immutable path before MapKit can request tiles on
+            // background rendering threads. Avoid lazy creation during draw.
+            renderer.createPath()
             style(renderer, polygon: polygon)
             return renderer
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            let visible = mapView.visibleMapRect
+            let width = visible.width
+            guard width.isFinite, width > 0 else { return }
+            let previous = lastSettledMapWidth
+            lastSettledMapWidth = width
+            // MapKit can retain a partially rasterized tile when the camera
+            // changes zoom levels. Repaint existing visible paths once after
+            // a meaningful zoom settles, never during a drag or ordinary pan.
+            // Do not remove overlays, annotations, or touch the camera.
+            guard let previous, abs(log(width / previous)) > 0.08 else { return }
+            for polygon in displayedOverlays.values.joined() where polygon.boundingMapRect.intersects(visible) {
+                mapView.renderer(for: polygon)?.setNeedsDisplay()
+            }
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
@@ -609,15 +709,9 @@ private struct FriendTravelMap: UIViewRepresentable {
                 view.configure(country)
                 return view
             }
-            if let cluster = annotation as? FriendRegionAnnotation {
+            if let cluster = annotation as? MKClusterAnnotation {
                 guard let view = mapView.dequeueReusableAnnotationView(withIdentifier: "friend-cluster", for: cluster) as? MKMarkerAnnotationView else { return nil }
-                view.clusteringIdentifier = nil
-                view.markerTintColor = cluster.tint
-                view.glyphText = AppNumberFormatting.integerString(cluster.members.count)
-                view.titleVisibility = .hidden
-                view.subtitleVisibility = .hidden
-                view.displayPriority = .required
-                view.canShowCallout = false
+                configureCluster(view, cluster)
                 return view
             }
             return nil
@@ -643,8 +737,8 @@ private struct FriendTravelMap: UIViewRepresentable {
             }
             if let country = annotation as? FriendCountryAnnotation {
                 onSelect?(country.code)
-            } else if let cluster = annotation as? FriendRegionAnnotation {
-                let points = cluster.members.map { MKMapPoint($0.coordinate) }
+            } else if let cluster = annotation as? MKClusterAnnotation {
+                let points = cluster.memberAnnotations.map { MKMapPoint($0.coordinate) }
                 guard let first = points.first else { return }
                 var rect = MKMapRect(x: first.x, y: first.y, width: 1, height: 1)
                 for point in points.dropFirst() {
@@ -666,7 +760,7 @@ private struct FriendTravelMap: UIViewRepresentable {
             // Marker views can include an internal glyph view which is not
             // reported as a descendant of MKAnnotationView. Prioritize the
             // visible marker over any country polygon behind its badge.
-            let marker = displayedMarkers.compactMap { annotation -> (MKAnnotation, CGFloat)? in
+            let marker = map.annotations.compactMap { annotation -> (MKAnnotation, CGFloat)? in
                 guard let view = map.view(for: annotation), !view.isHidden, view.alpha > 0 else { return nil }
                 let rect = view.convert(view.bounds, to: map)
                 guard rect.insetBy(dx: -4, dy: -4).contains(location) else { return nil }
@@ -679,29 +773,11 @@ private struct FriendTravelMap: UIViewRepresentable {
             let point = MKMapPoint(map.convert(location, toCoordinateFrom: map))
             for polygon in geometry.reversed() {
                 guard polygon.boundingMapRect.contains(point), let code = polygon.isoCode else { continue }
-                if polygon.polygons.contains(where: { contains(point, polygon: $0) }) {
+                if polygon.polygons.contains(where: { WorldGeoJSONLoader.contains(point, polygon: $0) }) {
                     onSelect?(code)
                     return
                 }
             }
-        }
-
-        // Hit-test the cached map-space geometry directly; do not create
-        // renderers for non-highlighted countries just to make them tappable.
-        private func contains(_ point: MKMapPoint, polygon: MKPolygon) -> Bool {
-            guard polygon.boundingMapRect.contains(point), polygon.pointCount >= 3 else { return false }
-            let points = polygon.points()
-            var inside = false
-            var previous = polygon.pointCount - 1
-            for index in 0..<polygon.pointCount {
-                let first = points[index], last = points[previous]
-                if (first.y > point.y) != (last.y > point.y),
-                   point.x < (last.x - first.x) * (point.y - first.y) / (last.y - first.y) + first.x {
-                    inside.toggle()
-                }
-                previous = index
-            }
-            return inside && !(polygon.interiorPolygons ?? []).contains { contains(point, polygon: $0) }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -718,9 +794,9 @@ private struct FriendTravelMap: UIViewRepresentable {
 private final class FriendCountryAnnotation: NSObject, MKAnnotation {
     let code: String
     let coordinate: CLLocationCoordinate2D
-    let representative: Profile
-    let count: Int
-    let tint: UIColor
+    var representative: Profile
+    var count: Int
+    var tint: UIColor
 
     init(code: String, coordinate: CLLocationCoordinate2D, representative: Profile, count: Int, tint: UIColor) {
         self.code = code
@@ -733,31 +809,19 @@ private final class FriendCountryAnnotation: NSObject, MKAnnotation {
     var title: String? { Locale.current.localizedString(forRegionCode: code) ?? code }
 }
 
-private final class FriendRegionAnnotation: NSObject, MKAnnotation {
-    let members: [FriendCountryAnnotation]
-    let tint: UIColor
-    let coordinate: CLLocationCoordinate2D
-
-    init(members: [FriendCountryAnnotation], tint: UIColor) {
-        self.members = members
-        self.tint = tint
-        self.coordinate = members.first?.coordinate ?? CLLocationCoordinate2D(latitude: 0, longitude: 0)
-    }
-
-    var title: String? { members.compactMap(\.title).prefix(3).joined(separator: ", ") }
-}
-
 private final class FriendCountryAnnotationView: MKAnnotationView {
     private let avatar = UIImageView()
     private let countLabel = UILabel()
     private var imageTask: Task<Void, Never>?
+    private var configuredAvatarURL: String?
+    private var didConfigureAvatar = false
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         frame = CGRect(x: 0, y: 0, width: 44, height: 44)
         collisionMode = .circle
-        clusteringIdentifier = nil
-        displayPriority = .required
+        clusteringIdentifier = "friend-country"
+        displayPriority = .defaultHigh
         canShowCallout = false
 
         // One country = one compact photo marker. Counts represent people,
@@ -794,19 +858,25 @@ private final class FriendCountryAnnotationView: MKAnnotationView {
         super.prepareForReuse()
         imageTask?.cancel()
         imageTask = nil
+        configuredAvatarURL = nil
+        didConfigureAvatar = false
         avatar.image = UIImage(systemName: "person.crop.circle.fill")
     }
 
     func configure(_ country: FriendCountryAnnotation) {
-        imageTask?.cancel()
-        avatar.image = UIImage(systemName: "person.crop.circle.fill")
-        avatar.tintColor = .systemGray
         countLabel.backgroundColor = country.tint
         countLabel.isHidden = country.count == 1
         countLabel.text = country.count > 99 ? "99+" : AppNumberFormatting.integerString(country.count)
         accessibilityLabel = country.title
         accessibilityValue = AppNumberFormatting.integerString(country.count)
-        guard let url = country.representative.avatarUrl.flatMap(URL.init(string:)) else { return }
+        let avatarURL = country.representative.avatarUrl
+        guard !didConfigureAvatar || configuredAvatarURL != avatarURL else { return }
+        didConfigureAvatar = true
+        configuredAvatarURL = avatarURL
+        imageTask?.cancel()
+        avatar.image = UIImage(systemName: "person.crop.circle.fill")
+        avatar.tintColor = .systemGray
+        guard let url = avatarURL.flatMap(URL.init(string:)) else { return }
         imageTask = Task { @MainActor [weak self] in
             let request = ImageRequest(url: url, processors: [ImageProcessors.Resize(size: CGSize(width: 100, height: 100))])
             guard let image = try? await ImagePipeline.shared.image(for: request), !Task.isCancelled else { return }

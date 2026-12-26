@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D37AFA312F90000100ABCDEF /* country_detail_boundaries_odbl.geo.json in Resources */ = {isa = PBXBuildFile; fileRef = D37AFA322F90000100ABCDEF /* country_detail_boundaries_odbl.geo.json */; };
+		D37AFA212F90000100ABCDEF /* country_detail_boundaries_extra.geo.json in Resources */ = {isa = PBXBuildFile; fileRef = D37AFA222F90000100ABCDEF /* country_detail_boundaries_extra.geo.json */; };
 		D37AFA112F90000100ABCDEF /* country_detail_boundaries.geo.json in Resources */ = {isa = PBXBuildFile; fileRef = D37AFA122F90000100ABCDEF /* country_detail_boundaries.geo.json */; };
 		B0C012342F90000100ABCDEF /* country_bootstrap.json in Resources */ = {isa = PBXBuildFile; fileRef = B0C012352F90000100ABCDEF /* country_bootstrap.json */; };
 		F82612240000000000000001 /* PageRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82612240000000000000002 /* PageRefresh.swift */; };
@@ -178,6 +180,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		D37AFA322F90000100ABCDEF /* country_detail_boundaries_odbl.geo.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = country_detail_boundaries_odbl.geo.json; sourceTree = "<group>"; };
+		D37AFA222F90000100ABCDEF /* country_detail_boundaries_extra.geo.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = country_detail_boundaries_extra.geo.json; sourceTree = "<group>"; };
 		D37AFA122F90000100ABCDEF /* country_detail_boundaries.geo.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = country_detail_boundaries.geo.json; sourceTree = "<group>"; };
 		B0C012352F90000100ABCDEF /* country_bootstrap.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = country_bootstrap.json; sourceTree = "<group>"; };
 		F82612240000000000000002 /* PageRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageRefresh.swift; sourceTree = "<group>"; };
@@ -886,6 +890,8 @@
 				1732C3C72F633D970096ABC1 /* intro-video.mp4 */,
 				1776C9622F50FCE300AFC488 /* global_languages.json */,
 				D37AFA122F90000100ABCDEF /* country_detail_boundaries.geo.json */,
+				D37AFA322F90000100ABCDEF /* country_detail_boundaries_odbl.geo.json */,
+				D37AFA222F90000100ABCDEF /* country_detail_boundaries_extra.geo.json */,
 				B0C012352F90000100ABCDEF /* country_bootstrap.json */,
 				170C21102F4790E00090BA78 /* intro.mp4 */,
 			);
@@ -1192,6 +1198,8 @@
 				1732C3C82F633D970096ABC1 /* intro-video.mp4 in Resources */,
 				1776C9632F50FCE800AFC488 /* global_languages.json in Resources */,
 				D37AFA112F90000100ABCDEF /* country_detail_boundaries.geo.json in Resources */,
+				D37AFA312F90000100ABCDEF /* country_detail_boundaries_odbl.geo.json in Resources */,
+				D37AFA212F90000100ABCDEF /* country_detail_boundaries_extra.geo.json in Resources */,
 				B0C012342F90000100ABCDEF /* country_bootstrap.json in Resources */,
 				170C217D2F4790E00090BA78 /* auth_loop.mp4 in Resources */,
 				170C217E2F4790E00090BA78 /* countries.geojson in Resources */,

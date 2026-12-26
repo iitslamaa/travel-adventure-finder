@@ -95,7 +95,7 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
             }
             guard !RestrictedTerritoryCatalog.contains(polygon.isoCode ?? "") else { continue }
 
-            guard let renderer = mapView.renderer(for: overlay) as? MKMultiPolygonRenderer else {
+            guard let renderer = mapView.renderer(for: overlay) as? CountryLandOverlayRenderer else {
                 rendererMissing += 1
                 continue
             }
@@ -104,7 +104,7 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
             let point = renderer.point(for: mapPoint)
             
             if let path = renderer.path,
-               path.contains(point) {
+               path.contains(point, using: .evenOdd) {
                 
                 hitCount += 1
 
@@ -216,7 +216,8 @@ final class ScoreWorldMapCoordinator: NSObject, MKMapViewDelegate {
             return MKOverlayRenderer(overlay: overlay)
         }
         
-        let renderer = MKMultiPolygonRenderer(overlay: polygon)
+        let renderer = CountryLandOverlayRenderer(overlay: polygon)
+        renderer.createPath()
         
         let normalizedSelected = selectedCountryISO?
             .trimmingCharacters(in: .whitespacesAndNewlines)

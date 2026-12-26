@@ -1,0 +1,154 @@
+{
+  "BHR.geojson": {
+    "sha256": "cc75e86fb0075be1635a7e46b502ce055b023a9c05fb71715704e5a8ec123d28",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/BHR/ADM0/geoBoundaries-BHR-ADM0.geojson"
+  },
+  "BHR.metadata.json": {
+    "sha256": "a325f2f6572693012ab52d87280828593f27e0f012597ca2487fc1d2bdfbe92e",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/BHR/ADM0/geoBoundaries-BHR-ADM0-metaData.json"
+  },
+  "COM.geojson": {
+    "sha256": "5a7314c4704470e88dcb5dda329a1c365ad7fa3dc12b4ce89c2632fff5277305",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/COM/ADM0/geoBoundaries-COM-ADM0.geojson"
+  },
+  "COM.metadata.json": {
+    "sha256": "75442f87c5ab4086ed806f5dd19ebae037b49909bf10eca2797f29c07f673ba6",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/COM/ADM0/geoBoundaries-COM-ADM0-metaData.json"
+  },
+  "GGY.geojson": {
+    "sha256": "a05a097b9ae50942270600237ceb20d62a782707b25cd4ca91af6ae9d6397bda",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/GGY/ADM0/geoBoundaries-GGY-ADM0.geojson"
+  },
+  "GGY.metadata.json": {
+    "sha256": "6efd7f475e9951a19e41c16337410b944177d18dee1abd5d3129d8c8b8ca3b4e",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/GGY/ADM0/geoBoundaries-GGY-ADM0-metaData.json"
+  },
+  "GLP.geojson": {
+    "sha256": "361d6d3d715c0af4614a0ede361ed10b2f79c36e19443f556f12dd9cbf53c480",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/GLP/ADM0/geoBoundaries-GLP-ADM0.geojson"
+  },
+  "GLP.metadata.json": {
+    "sha256": "2fadda8aaf4966ae76f5cb56f236659256b70709bddc1ea1a8f6c33d3d83f2d3",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/GLP/ADM0/geoBoundaries-GLP-ADM0-metaData.json"
+  },
+  "GRD.geojson": {
+    "sha256": "5e9233fd5ed3c199cd387fc03500c8f3eaa2e076abb7e247e7a6c19c12e67b23",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/GRD/ADM0/geoBoundaries-GRD-ADM0.geojson"
+  },
+  "GRD.metadata.json": {
+    "sha256": "ad4a893dac0aa443ac81a4b4d31f6635548724a59278422c9546e85ac160349f",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/GRD/ADM0/geoBoundaries-GRD-ADM0-metaData.json"
+  },
+  "JEY.geojson": {
+    "sha256": "a473f636dfca3c634785c2cb006ccd6abe196aeadffb11547d338a65683c5fb5",
+    "url": "https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/JEY/ADM0/geoBoundaries-JEY-ADM0.geojson"
+  },
+  "JEY.metadata.json": {
+    "sha256": "9e1c421e47f56065a464074814efe552a7b2b7fa74c4cf70756552c785b632bd",
+    "url": "https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/JEY/ADM0/geoBoundaries-JEY-ADM0-metaData.json"
+  },
+  "LIE.geojson": {
+    "sha256": "8a447218181a4649807bd4803ff9ff81873b3a770f60142ec42c58220bfaeae8",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/LIE/ADM0/geoBoundaries-LIE-ADM0.geojson"
+  },
+  "LIE.metadata.json": {
+    "sha256": "63f12c18b41fb34f5f3cc9975addf77eb10743778099da03910ce1ef7b74457d",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/LIE/ADM0/geoBoundaries-LIE-ADM0-metaData.json"
+  },
+  "MCO.geojson": {
+    "sha256": "782f642ae163ac729516d8e7faa223f354c32b2719577bb332d7eb7be7e7b7c1",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/MCO/ADM0/geoBoundaries-MCO-ADM0.geojson"
+  },
+  "MCO.metadata.json": {
+    "sha256": "f623b01428a81506f65ab645ca685976b7567e9ab3ab95b111ec3c6794e7599c",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/MCO/ADM0/geoBoundaries-MCO-ADM0-metaData.json"
+  },
+  "N15W066.tif": {
+    "sha256": "8a0e4d938a86dfd6185f7a45f40975b6b47d857baabab81081801cff1ed3b0e4",
+    "url": "https://esa-worldcover.s3.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N15W066_Map.tif"
+  },
+  "N18W066.tif": {
+    "sha256": "0d8b5835abb8aa33a80f4c66f5cf244a0368b551fa9fb470219d82e267241b78",
+    "url": "https://esa-worldcover.s3.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N18W066_Map.tif"
+  },
+  "N21E111.tif": {
+    "sha256": "adeea611f361fc82058e964a0f936b8ccb51136defcfb43c4ef36037165e7fd4",
+    "url": "https://esa-worldcover.s3.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N21E111_Map.tif"
+  },
+  "NIU.geojson": {
+    "sha256": "835625ce5617a01fbdecd99fde93f5de587d46e07d0dc52c83d7fb0fbf2fd705",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/NIU/ADM0/geoBoundaries-NIU-ADM0.geojson"
+  },
+  "NIU.metadata.json": {
+    "sha256": "53df6be8d498b7124c37136e8929e35e42c8586a3f2efcb76408bf4adba66179",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/NIU/ADM0/geoBoundaries-NIU-ADM0-metaData.json"
+  },
+  "NRU.geojson": {
+    "sha256": "3f6b35591f16f04b07d5882a38d79c95c80b1754bd34f7f1cba0a5d127688aa3",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/NRU/ADM0/geoBoundaries-NRU-ADM0.geojson"
+  },
+  "NRU.metadata.json": {
+    "sha256": "cd6f89164daf7fd342634b152d71a66c5950ed67ff1bed680b27c231771ae891",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/NRU/ADM0/geoBoundaries-NRU-ADM0-metaData.json"
+  },
+  "S54E072.tif": {
+    "sha256": "a2cbb491bdd7c128eb56e8c5c87f7ad2f76eaf625a7095e5f4d501a4030ea605",
+    "url": "https://esa-worldcover.s3.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S54E072_Map.tif"
+  },
+  "SGP.geojson": {
+    "sha256": "d347c753ec38568609f9414da6b85ec46d2a776d1a3c99b9634822735a335c38",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/SGP/ADM0/geoBoundaries-SGP-ADM0.geojson"
+  },
+  "SGP.metadata.json": {
+    "sha256": "0a42c93886380ce6d2ee6ce733fb981156720708fc7718760c2341d8c5d61166",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/SGP/ADM0/geoBoundaries-SGP-ADM0-metaData.json"
+  },
+  "SMR.geojson": {
+    "sha256": "2109c65de0bcba5bc61e6d227e1c5669f8244c436fbb433f8a7405c3e8031bed",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/SMR/ADM0/geoBoundaries-SMR-ADM0.geojson"
+  },
+  "SMR.metadata.json": {
+    "sha256": "c06e16e41cab2ca9f4f3fdb06a7e197004f7813ec60596ba3b025c9ca0cf5eac",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/SMR/ADM0/geoBoundaries-SMR-ADM0-metaData.json"
+  },
+  "TCA.geojson": {
+    "sha256": "6f0424f68214add63c14cd01ec5de38a2336efa5b353f5c210039e657b477e26",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/TCA/ADM0/geoBoundaries-TCA-ADM0.geojson"
+  },
+  "TCA.metadata.json": {
+    "sha256": "ba367a37e0961088aed62a992afbd93d28a1967e9ef336ffebbf90a0684a773d",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/TCA/ADM0/geoBoundaries-TCA-ADM0-metaData.json"
+  },
+  "TKL.geojson": {
+    "sha256": "257b31214c1d66307a829de7441b4a91f4276fa5b2b8d3cf61f05d460d096486",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/TKL/ADM0/geoBoundaries-TKL-ADM0.geojson"
+  },
+  "TKL.metadata.json": {
+    "sha256": "1ea8b60466997cfd9295e7b0710c4ee8bc6f5a4bfb6ddae47dc0c0446c610978",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/TKL/ADM0/geoBoundaries-TKL-ADM0-metaData.json"
+  },
+  "VCT.geojson": {
+    "sha256": "c58186849921b1fca83779d3ab614801d7b60f444f36348dc24429ff837a452e",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/VCT/ADM0/geoBoundaries-VCT-ADM0.geojson"
+  },
+  "VCT.metadata.json": {
+    "sha256": "7823c094385637e993b625882e9bb3b9ad477a6e7c53fa361a65b3a0e4bd26a7",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/VCT/ADM0/geoBoundaries-VCT-ADM0-metaData.json"
+  },
+  "WSM.geojson": {
+    "sha256": "d553c39353df082e51df3a4d0c60df4e79300ad86a59aa3a2f9bc6f167961a9e",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/WSM/ADM0/geoBoundaries-WSM-ADM0.geojson"
+  },
+  "WSM.metadata.json": {
+    "sha256": "dee4bc15654c1fe4d2fc6b5ff6f9ed5e22c2762ae804e6bd57d1e6b514b594e3",
+    "url": "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/WSM/ADM0/geoBoundaries-WSM-ADM0-metaData.json"
+  },
+  "osm-lookup.json": {
+    "sha256": "ddaa9fcc27bb1a80220edd1ca5eb0ff34527b7ae2006fd34b4cd3735decad3b5",
+    "url": "https://nominatim.openstreetmap.org/lookup?osm_ids=R299354,R286898,R2425963,R2177227&format=jsonv2&polygon_geojson=1"
+  },
+  "osm-lookup2.json": {
+    "sha256": "79e714243769dce8750b0043b152a5dfb6778eb10b204c981aba55b1625b83ec",
+    "url": "https://nominatim.openstreetmap.org/lookup?osm_ids=R1231790,R1867188,R13360562,R1891583,R8449400&format=jsonv2&polygon_geojson=1"
+  }
+}

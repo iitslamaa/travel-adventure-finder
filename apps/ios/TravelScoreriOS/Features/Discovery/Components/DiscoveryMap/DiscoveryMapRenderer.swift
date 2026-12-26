@@ -44,7 +44,8 @@ enum DiscoveryMapRenderer {
         countryLookup: [String: Country]
     ) -> MKOverlayRenderer {
         
-        let renderer = MKMultiPolygonRenderer(multiPolygon: polygon)
+        let renderer = CountryLandOverlayRenderer(overlay: polygon)
+        renderer.createPath()
         renderer.lineJoin = .round
         renderer.lineCap = .round
         let isTiny = isTinyCountry(polygon)
