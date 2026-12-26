@@ -120,12 +120,24 @@ assert "dayPlans: hasDayPlanEdits ? snapshot.dayPlans : trip.dayPlans" in worksp
 assert "snapshot.dayPlans != lastSavedSnapshot.dayPlans" in workspace
 assert "TripPlannerAccommodationNights.applying(accommodationNightEdits, to: trip.expenses" in workspace
 assert "expenses: updatedExpenses" in workspace
-assert "accommodationBookingRows(for: plan.date)" in workspace
+assert "itineraryAccommodationSection(plan: plan," in workspace
+assert "accommodationBookingRows(assigned, for: plan.date)" in workspace
+assert "itineraryItemSummary(item, bookingTitles: titles)" in workspace
+assert "if let itemIndex, !hidesPlaceholder" in workspace
+assert "TripPlannerAccommodationNights.isEmptyPlaceholder(" in workspace
+assert "accommodationLinkActions(for: plan.date, assigned: assigned)" in workspace
+assert "unlinkAccommodation(booking, from: date)" in workspace
+assert "undoAccommodationUnlink(undo)" in workspace
+assert "stageAccommodationNights(expenseID:" in workspace
+accommodation = workspace.split("private func itineraryAccommodationSection(", 1)[1].split("private func itineraryItemSummary(", 1)[0]
+assert accommodation.index("accommodationBookingRows") < accommodation.index("itineraryItemEditor") < accommodation.index("accommodationLinkActions")
+assert "updatedExpenseSync(" not in accommodation
+assert "linkedExpenseAmount:" not in accommodation
 assert "onAssignNights: expense.category == .accommodation" in workspace
 assert "TripPlannerAccommodationNightPicker(" in workspace
 assert "onApply(selectedID, selectedKeys.intersection(validKeys))" in workspace
 stay_catalog = json.loads((root / "apps/ios/TravelScoreriOS/App/Resources/TripAccommodationLinks.xcstrings").read_text())["strings"]
-for key in ("Link booking", "Choose booking", "Assign nights", "Stay nights"):
+for key in ("Link booking", "Choose booking", "Assign nights", "Stay nights", "Booking total", "Unlink night", "Undo unlink"):
     assert len(stay_catalog[key]["localizations"]) == 33
 
 assert "overallChecklistItems: mode == .preparation ? snapshot.overallItems : trip.overallChecklistItems" in workspace

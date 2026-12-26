@@ -93,6 +93,22 @@ let nights: Set<String> = ["2026-12-10", "2026-12-11"]
 let assigned = booking.withAccommodationNights(nights)
 assert(assigned.accommodationNightKeys == ["2026-12-10", "2026-12-11"])
 assert(assigned.withAccommodationNights([]) == booking)
+// One-night unlink and undo preserve all other nights and every payment field.
+let remaining = TripPlannerAccommodationNights.setting("2026-12-10", linked: false, in: nights)
+assert(remaining == ["2026-12-11"])
+let unlinked = assigned.withAccommodationNights(remaining)
+assert(unlinked.withAccommodationNights([]) == booking)
+assert(unlinked.withAccommodationNights(TripPlannerAccommodationNights.setting("2026-12-10", linked: true, in: remaining)) == assigned)
+assert(TripPlannerAccommodationNights.setting("2026-12-10", linked: false, in: remaining) == remaining)
+let defaultStayTitles: Set<String> = ["Accommodation", "Alojamiento"]
+let blankAccommodation = TripPlannerChecklistItem(category: .accommodation, title: "Accommodation")
+assert(TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation, defaultTitles: defaultStayTitles))
+assert(TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation.updatedTitle("Alojamiento"), defaultTitles: defaultStayTitles))
+assert(!TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation.updatedNotes("Check in at 3"), defaultTitles: defaultStayTitles))
+assert(!TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation.updatedTitle("My hotel"), defaultTitles: defaultStayTitles))
+assert(!TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation.updatedExpenseLink(expenseId: booking.id, amount: booking.totalAmount, currencyCode: "NZD", date: booking.date), defaultTitles: defaultStayTitles))
+assert(!TripPlannerAccommodationNights.isEmptyPlaceholder(blankAccommodation.updatedCompletion(isCompleted: true, actorId: nil, actorName: "Test"), defaultTitles: defaultStayTitles))
+
 assert(expense.withAccommodationNights(nights) == expense)
 assert(assigned.withSettlement(for: [friendShare.id], paid: true).accommodationNightKeys == assigned.accommodationNightKeys)
 let encodedBooking = try! JSONEncoder().encode(assigned)
