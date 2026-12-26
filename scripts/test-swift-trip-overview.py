@@ -116,7 +116,18 @@ apps = section("private struct TripPlannerAppsToDownloadView: View {", "private 
 assert "trip_planner.apps_to_download.intro" not in apps
 assert "TripPlannerRideAppCountryCard(guide: guide)" in apps
 
-assert "dayPlans: mode == .itinerary ? snapshot.dayPlans : trip.dayPlans" in workspace
+assert "dayPlans: hasDayPlanEdits ? snapshot.dayPlans : trip.dayPlans" in workspace
+assert "snapshot.dayPlans != lastSavedSnapshot.dayPlans" in workspace
+assert "TripPlannerAccommodationNights.applying(accommodationNightEdits, to: trip.expenses" in workspace
+assert "expenses: updatedExpenses" in workspace
+assert "accommodationBookingRows(for: plan.date)" in workspace
+assert "onAssignNights: expense.category == .accommodation" in workspace
+assert "TripPlannerAccommodationNightPicker(" in workspace
+assert "onApply(selectedID, selectedKeys.intersection(validKeys))" in workspace
+stay_catalog = json.loads((root / "apps/ios/TravelScoreriOS/App/Resources/TripAccommodationLinks.xcstrings").read_text())["strings"]
+for key in ("Link booking", "Choose booking", "Assign nights", "Stay nights"):
+    assert len(stay_catalog[key]["localizations"]) == 33
+
 assert "overallChecklistItems: mode == .preparation ? snapshot.overallItems : trip.overallChecklistItems" in workspace
 assert "packingProgressEntries: mode == .preparation ? snapshot.packingProgressEntries : trip.packingProgressEntries" in workspace
 pending = section("private struct TripPlannerPendingReservation: Identifiable {", "private struct TripPlannerChecklistPreviewSection: View {")

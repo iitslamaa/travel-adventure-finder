@@ -30,7 +30,7 @@ enum AppCurrencyCatalog {
     "struct TripPlannerLockedExpenseRate", "private struct PublicExchangeRatePayload"
 ) + """
 enum TripPlannerChecklistCategory: String, Codable { case accommodation, attractionTickets, transportBooking, reservation, visa, insurance, packing, custom }
-enum TripPlannerExpenseCategory: String, Codable { case other }
+enum TripPlannerExpenseCategory: String, Codable { case accommodation, other }
 enum TripPlannerExpensePaymentMethod: String, Codable { case manual }
 enum TripPlannerExpenseSplitMode: String, Codable { case everyone }
 extension KeyedDecodingContainer {
@@ -83,6 +83,32 @@ let payerShare = TripPlannerExpenseShare(participantId: payerID, participantName
 let friendShare = TripPlannerExpenseShare(participantId: friendID, participantName: "Friend", participantUsername: nil, amountOwed: 20, isPaid: false, paymentMethod: nil)
 let thirdShare = TripPlannerExpenseShare(participantId: thirdID, participantName: "Third", participantUsername: nil, amountOwed: 20, isPaid: false, paymentMethod: nil)
 let expense = TripPlannerExpense(entryCurrencyCode: "NZD", originalAmount: 100, chargedAmount: 60, chargedCurrencyCode: "USD", ledgerExchangeRate: 1, ledgerExchangeRateSource: "USD charge", title: "Test", totalAmount: 60, paidById: payerID, paidByName: "Payer", paidByUsername: nil, splitMode: .everyone, participantIds: [payerID, friendID, thirdID], participantNames: ["Payer", "Friend", "Third"], shares: [payerShare, friendShare, thirdShare])
+// A stay assignment changes only booking metadata, never the payment or split.
+let booking = TripPlannerExpense(category: .accommodation, entryCurrencyCode: "NZD",
+    originalAmount: 47, title: "Christchurch hostel", totalAmount: 27.52,
+    paidById: payerID, paidByName: "Payer", paidByUsername: nil, splitMode: .everyone,
+    participantIds: [payerID, friendID], participantNames: ["Payer", "Friend"],
+    shares: [payerShare, friendShare])
+let nights: Set<String> = ["2026-12-10", "2026-12-11"]
+let assigned = booking.withAccommodationNights(nights)
+assert(assigned.accommodationNightKeys == ["2026-12-10", "2026-12-11"])
+assert(assigned.withAccommodationNights([]) == booking)
+assert(expense.withAccommodationNights(nights) == expense)
+assert(assigned.withSettlement(for: [friendShare.id], paid: true).accommodationNightKeys == assigned.accommodationNightKeys)
+let encodedBooking = try! JSONEncoder().encode(assigned)
+assert(try! JSONDecoder().decode(TripPlannerExpense.self, from: encodedBooking) == assigned)
+let legacy = try! JSONEncoder().encode(booking)
+assert(try! JSONDecoder().decode(TripPlannerExpense.self, from: legacy) == booking)
+let latest = booking.withSettlement(for: [friendShare.id], paid: true)
+let merged = TripPlannerAccommodationNights.applying(
+    [booking.id: nights, expense.id: nights, UUID(): nights],
+    to: [latest, expense], validKeys: ["2026-12-11"])
+assert(merged.count == 2 && merged[1] == expense)
+assert(merged[0].accommodationNightKeys == ["2026-12-11"])
+assert(merged[0].withAccommodationNights([]) == latest)
+assert(TripPlannerAccommodationNights.key(for: Date(timeIntervalSince1970: 0), timeZone: TimeZone(secondsFromGMT: 0)!) == "1970-01-01")
+assert(TripPlannerAccommodationNights.key(for: Date(timeIntervalSince1970: 0), timeZone: TimeZone(secondsFromGMT: -3600)!) == "1969-12-31")
+
 // Exact receipts must never inherit a reporting currency or a live rate.
 assert(expense.receiptDisplay(snapshot: snapshot) == TripPlannerReceiptDisplay(currencyCode: "NZD", amount: 100, kind: .recorded))
 assert(expense.receiptDisplay(snapshot: refreshed) == expense.receiptDisplay(snapshot: snapshot))
