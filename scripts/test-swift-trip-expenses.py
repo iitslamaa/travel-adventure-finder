@@ -124,6 +124,24 @@ assert(merged[0].accommodationNightKeys == ["2026-12-11"])
 assert(merged[0].withAccommodationNights([]) == latest)
 assert(TripPlannerAccommodationNights.key(for: Date(timeIntervalSince1970: 0), timeZone: TimeZone(secondsFromGMT: 0)!) == "1970-01-01")
 assert(TripPlannerAccommodationNights.key(for: Date(timeIntervalSince1970: 0), timeZone: TimeZone(secondsFromGMT: -3600)!) == "1969-12-31")
+// A check-out date is not an additional night. Calendar-day arithmetic handles DST.
+var ny = Calendar(identifier: .gregorian)
+ny.timeZone = TimeZone(identifier: "America/New_York")!
+let startStay = TripPlannerAccommodationNights.date(for: "2026-03-07", calendar: ny)!
+let endStay = TripPlannerAccommodationNights.date(for: "2026-03-10", calendar: ny)!
+assert(TripPlannerAccommodationNights.range(from: startStay, to: endStay, calendar: ny) == ["2026-03-07", "2026-03-08", "2026-03-09"])
+assert(TripPlannerAccommodationNights.range(from: startStay, to: startStay, calendar: ny).isEmpty)
+assert(TripPlannerAccommodationNights.range(from: endStay, to: startStay, calendar: ny).isEmpty)
+assert(TripPlannerAccommodationNights.date(for: "2026-02-30", calendar: ny) == nil)
+assert(TripPlannerAccommodationNights.applying([booking.id: nights], to: [booking])[0] == assigned)
+// Adding dates through the expense editor survives its refresh merge, and a settlement made concurrently is preserved.
+let concurrentDateEdit = TripPlannerAccommodationNights.preservingConcurrentEdits(baseline: booking, edited: assigned, latest: latest)
+assert(concurrentDateEdit == latest.withAccommodationNights(nights))
+let concurrentSettlement = TripPlannerAccommodationNights.preservingConcurrentEdits(baseline: booking, edited: latest, latest: assigned)
+assert(concurrentSettlement == latest.withAccommodationNights(nights))
+let clearedStay = TripPlannerAccommodationNights.preservingConcurrentEdits(baseline: assigned, edited: booking, latest: latest.withAccommodationNights(nights))
+assert(clearedStay == latest)
+
 
 // Exact receipts must never inherit a reporting currency or a live rate.
 assert(expense.receiptDisplay(snapshot: snapshot) == TripPlannerReceiptDisplay(currencyCode: "NZD", amount: 100, kind: .recorded))
