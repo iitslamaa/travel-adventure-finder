@@ -251,7 +251,8 @@ extension CountryAPI {
                 subregion: dto.subregion,
                 currencyCode: dto.currencyCode ?? bootstrapCurrencies[dto.iso2.uppercased()],
                 advisoryScore: dto.advisoryScore,
-                advisorySummary: nil,
+                // Keep the already-decoded live source for the on-demand drawer.
+                advisorySummary: bootstrap ? nil : dto.advisorySummary,
                 advisoryUpdatedAt: dto.advisoryUpdatedAt,
                 advisoryUrl: dto.advisoryUrl,
                 seasonalityScore: dto.seasonalityScore,

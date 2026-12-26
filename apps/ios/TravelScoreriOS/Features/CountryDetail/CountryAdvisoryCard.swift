@@ -11,7 +11,6 @@ import SwiftUI
 struct CountryAdvisoryCard: View {
     let country: Country
     let weightPercentage: Int
-    @State private var showFullAdvisory = false
 
     private var advisoryLevel: Int? {
         guard let advisoryScore = country.advisoryScore else { return nil }
@@ -21,6 +20,12 @@ struct CountryAdvisoryCard: View {
         case 38...: return 3
         default: return 4
         }
+    }
+
+    private var sourceDescription: String? {
+        guard let raw = country.advisorySummary else { return nil }
+        let clean = CountryTextHelpers.cleanAdvisory(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? nil : clean
     }
 
     var body: some View {
@@ -57,23 +62,14 @@ struct CountryAdvisoryCard: View {
                         let advisoryText = CountryTextHelpers.advisorySummary(level: advisoryLevel)
 
                         if !advisoryText.isEmpty {
-                            Text(advisoryText)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(showFullAdvisory ? nil : 3)
-                                .fixedSize(horizontal: false, vertical: true)
-
-                            if advisoryText.count > 200 {
-                                Button {
-                                    withAnimation {
-                                        showFullAdvisory.toggle()
-                                    }
-                                } label: {
-                                    Text(showFullAdvisory ? String(localized: "common.show_less") : String(localized: "common.show_more"))
-                                        .font(.footnote)
-                                        .fontWeight(.semibold)
-                                }
-                            }
+                            CountryDetailLongDescription(
+                                text: advisoryText,
+                                title: String(localized: "country_detail.advisory.title"),
+                                countryName: country.localizedDisplayName,
+                                fullSourceDescription: sourceDescription,
+                                sourceURL: country.advisoryUrl,
+                                sourceLabel: String(localized: "country_detail.advisory.view_official")
+                            )
                         }
                     }
                 }

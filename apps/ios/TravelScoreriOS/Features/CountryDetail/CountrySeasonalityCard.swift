@@ -64,10 +64,11 @@ struct CountrySeasonalityCard: View {
                         .font(.subheadline)
                         .fontWeight(.semibold)
 
-                    Text(CountrySeasonalityHelpers.body(for: country, selectedMonth: weightsStore.selectedMonth))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    CountryDetailLongDescription(
+                        text: CountrySeasonalityHelpers.body(for: country, selectedMonth: weightsStore.selectedMonth),
+                        title: String(format: String(localized: "country_detail.seasonality.title_format"), locale: AppDisplayLocale.current, selectedMonthName),
+                        countryName: country.localizedDisplayName
+                    )
                 }
             }
 

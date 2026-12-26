@@ -102,6 +102,13 @@ import Foundation
         let top = Data(#"[{"iso2":"NZ","name":"New Zealand","scoreTotal":75,"region":123}]"#.utf8)
         let topCountries = try CountryAPI.decodeCountries(from: top)
         precondition(topCountries[0].score == 75)
+        let advisory = Data(#"[{"iso2":"NZ","name":"New Zealand","advisory":{"level":2,"summary":"Source advisory description for drawer.","url":"https://example.com/advisory"}}]"#.utf8)
+        let advisoryCountry = try CountryAPI.decodeCountries(from: advisory)[0]
+        precondition(advisoryCountry.advisorySummary == "Source advisory description for drawer.")
+        precondition(advisoryCountry.advisoryScore == 75 && advisoryCountry.advisoryUrl != nil)
+        let advisoryPreview = try CountryAPI.decodeCountries(from: advisory, bootstrap: true)[0]
+        precondition(advisoryPreview.advisorySummary == nil)
+        print("PASS: live source advisory text survives decoding for the drawer; bootstrap does not expose it.")
         print("PASS: 250 cold-start destinations; all 12 months; currency; partial snapshot; invalid/empty/duplicate catalogs rejected; hostile numeric scores cannot trap.")
         if CommandLine.arguments.count > 2 && !CommandLine.arguments[2].hasPrefix("-") {
             let live = try CountryAPI.decodeCountries(from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))

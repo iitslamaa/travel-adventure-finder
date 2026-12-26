@@ -137,10 +137,13 @@ struct CountryVisaCard: View {
                                 .foregroundStyle(.primary)
                         }
 
-                        Text(CountryVisaHelpers.body(for: country, passportLabel: passportLabel))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        CountryDetailLongDescription(
+                            text: CountryVisaHelpers.body(for: country, passportLabel: passportLabel),
+                            title: String(localized: "country_detail.visa.title"),
+                            countryName: country.localizedDisplayName,
+                            sourceURL: country.visaSourceUrl,
+                            sourceLabel: String(localized: "country_detail.visa.view_official_source")
+                        )
                     }
                 }
 
