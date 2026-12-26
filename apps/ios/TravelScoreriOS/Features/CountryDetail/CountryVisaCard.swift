@@ -50,171 +50,155 @@ struct CountryVisaCard: View {
         }
     }
 
+    @State private var notesOverflow = false
+    @State private var showsDetails = false
+
+    private var title: String { String(localized: "country_detail.visa.title") }
+    private var notes: String { CountryVisaHelpers.body(for: country, passportLabel: passportLabel) }
+
     var body: some View {
         if isLoading {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("country_detail.visa.title")
-                        .font(.headline)
+                    Text("country_detail.visa.title").font(.headline)
                     Spacer()
-                    ProgressView()
-                        .controlSize(.small)
+                    ProgressView().controlSize(.small)
                 }
-
                 Text("country_detail.visa.loading.title")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-
+                    .font(.subheadline.weight(.semibold))
                 Text("country_detail.visa.loading.subtitle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.countryDetailCardBackground(corner: 14))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .countryDetailSummarySurface()
         } else if country.visaEaseScore != nil || country.visaType != nil {
-            VStack(alignment: .leading, spacing: 12) {
-
-                // Title row
-                HStack {
-                    Text("country_detail.visa.title")
-                        .font(.headline)
-                    Spacer()
-                    Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.visa.passport_weight_format"), locale: AppDisplayLocale.current, passportLabel, weightPercentage)))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 10) {
+                CountryDetailCardHeading(title: title, score: country.visaEaseScore)
+                entrySummary
+                if !notes.isEmpty {
+                    CountryDetailTextPreview(text: notes, overflows: $notesOverflow)
                 }
+                passportSetupPrompt
+                facts
+                officialSource
+                if !notes.isEmpty && notesOverflow {
+                    CountryDetailMoreButton(accessibilityTitle: title) { showsDetails = true }
+                }
+            }
+            .countryDetailSummarySurface()
+            .sheet(isPresented: $showsDetails) {
+                CountryDetailDetailsSheet(title: title) {
+                    CountryDetailCardHeading(title: country.localizedDisplayName, score: country.visaEaseScore)
+                    entrySummary
+                    facts
+                    Divider()
+                    Text(notes)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    officialSource
+                }
+            }
+        }
+    }
 
-                // Score pill + description
-                HStack(spacing: 12) {
-                    if let ease = country.visaEaseScore {
-                        Text(AppNumberFormatting.integerString(ease))
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule()
-                                    .fill(CountryScoreStyling.backgroundColor(for: country.visaEaseScore))
-                            )
-                            .overlay(
-                                Capsule()
-                                    .stroke(CountryScoreStyling.borderColor(for: country.visaEaseScore), lineWidth: 1)
-                            )
-                    } else {
-                        Text("common.em_dash")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule()
-                                    .fill(.gray.opacity(0.15))
-                            )
-                            .overlay(
-                                Capsule()
-                                    .stroke(.gray.opacity(0.3), lineWidth: 1)
-                            )
-                    }
+    @ViewBuilder private var entrySummary: some View {
+        // The passport context and entry restriction never disappear into a
+        // disclosure. They are more useful at a glance than a numerical score.
+        Text(CountryVisaHelpers.headline(for: country, passportLabel: passportLabel))
+            .font(.subheadline.weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+        Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.visa.passport_weight_format"), locale: AppDisplayLocale.current, passportLabel, weightPercentage)))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if showPassportRecommendation, let recommendedPassportLabel, !recommendedPassportLabel.isEmpty {
+            Text(String(format: String(localized: "country_detail.visa.recommended_passport_format"), locale: AppDisplayLocale.current, recommendedPassportLabel))
+                .font(.footnote.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+        } else if showPassportRecommendation, let equalBestPassportText {
+            Text(equalBestPassportText)
+                .font(.footnote.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var passportSetupPrompt: some View {
+        if showsPassportSetupPrompt {
+            Button(action: onOpenPassportSettings) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "person.text.rectangle")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.black.opacity(0.78))
+                        .padding(.top, 2)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(CountryVisaHelpers.headline(for: country, passportLabel: passportLabel))
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
+                        Text("country_detail.visa.passport_setup.using_us")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.black)
 
-                        if showPassportRecommendation,
-                           let recommendedPassport = recommendedPassportLabel,
-                           !recommendedPassport.isEmpty {
-                            Text(String(format: String(localized: "country_detail.visa.recommended_passport_format"), locale: AppDisplayLocale.current, recommendedPassport))
-                                .font(.footnote)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.primary)
-                        } else if showPassportRecommendation,
-                                  let equalBestPassportText {
-                            Text(equalBestPassportText)
-                                .font(.footnote)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.primary)
-                        }
-
-                        Text(CountryVisaHelpers.body(for: country, passportLabel: passportLabel))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        Text("country_detail.visa.passport_setup.subtitle")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.black.opacity(0.68))
                             .fixedSize(horizontal: false, vertical: true)
                     }
+
+                    Spacer(minLength: 8)
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.black.opacity(0.5))
+                        .padding(.top, 4)
                 }
+                .padding(14)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.black.opacity(0.05))
+                )
+            }
+            .buttonStyle(.plain)
+        }
+    }
 
-                if showsPassportSetupPrompt {
-                    Button(action: onOpenPassportSettings) {
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: "person.text.rectangle")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.black.opacity(0.78))
-                                .padding(.top, 2)
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("country_detail.visa.passport_setup.using_us")
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(.black)
-
-                                Text("country_detail.visa.passport_setup.subtitle")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.black.opacity(0.68))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-
-                            Spacer(minLength: 8)
-
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(.black.opacity(0.5))
-                                .padding(.top, 4)
-                        }
-                        .padding(14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.black.opacity(0.05))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                // Details rows
-                VStack(alignment: .leading, spacing: 4) {
-                    if let type = country.visaType {
-                        Text(String(format: String(localized: "country_detail.visa.type_format"), locale: AppDisplayLocale.current, formattedVisaType(type)))
-                    }
-
-                    if let days = country.visaAllowedDays {
-                        Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.visa.allowed_stay_format"), locale: AppDisplayLocale.current, days)))
-                    }
-
-                    if let fee = country.visaFeeUsd {
-                        Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.visa.approx_fee_format"), locale: AppDisplayLocale.current, fee)))
-                    }
-                }
+    @ViewBuilder private var facts: some View {
+        if let type = country.visaType {
+            Text(String(format: String(localized: "country_detail.visa.type_format"), locale: AppDisplayLocale.current, formattedVisaType(type)))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-
-
-                if let url = country.visaSourceUrl {
-                    Link(String(localized: "country_detail.visa.view_official_source"), destination: url)
-                        .font(.footnote)
-                }
-
-                HStack(spacing: 12) {
-                    if let ease = country.visaEaseScore {
-                        Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.visa.normalized_format"), locale: AppDisplayLocale.current, ease)))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if country.visaAllowedDays != nil || country.visaFeeUsd != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 14) {
+                    if let days = country.visaAllowedDays {
+                        Text(stay(days)).fixedSize(horizontal: true, vertical: false)
                     }
-                    Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.visa.weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
+                    if let fee = country.visaFeeUsd {
+                        Text(feeLabel(fee)).fixedSize(horizontal: true, vertical: false)
+                    }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    if let days = country.visaAllowedDays { Text(stay(days)) }
+                    if let fee = country.visaFeeUsd { Text(feeLabel(fee)) }
+                }
             }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.countryDetailCardBackground(corner: 14))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .font(.subheadline.weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func stay(_ days: Int) -> String {
+        AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.visa.allowed_stay_format"), locale: AppDisplayLocale.current, days))
+    }
+
+    private func feeLabel(_ fee: Double) -> String {
+        AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.visa.approx_fee_format"), locale: AppDisplayLocale.current, fee))
+    }
+
+    @ViewBuilder private var officialSource: some View {
+        if let url = country.visaSourceUrl {
+            Link(String(localized: "country_detail.visa.view_official_source"), destination: url)
+                .font(.footnote.weight(.semibold))
         }
     }
 }

@@ -348,7 +348,7 @@ struct CountryDetailView: View {
                                 CountryHeaderCard(country: displayedCountry)
 
                                 scrapbookSection {
-                                    CountryOverviewCard(country: displayedCountry)
+                                    CountryOverviewCard(country: displayedCountry, allowsMapExpansion: true)
                                 }
 
                                 if sessionManager.isAuthenticated {
@@ -364,62 +364,48 @@ struct CountryDetailView: View {
                                     }
                                 }
 
-                                // Advisory card stack
-                                scrapbookSection {
-                                    CountryAdvisoryCard(
-                                        country: displayedCountry,
-                                        weightPercentage: weightsStore.advisoryPercentage
-                                    )
-                                }
+                                CountryAdvisoryCard(
+                                    country: displayedCountry,
+                                    weightPercentage: weightsStore.advisoryPercentage
+                                )
 
-                                // Seasonality card stack
-                                scrapbookSection {
-                                    CountrySeasonalityCard(
-                                        country: displayedCountry,
-                                        weightPercentage: weightsStore.seasonalityPercentage
-                                    )
-                                }
+                                CountrySeasonalityCard(
+                                    country: displayedCountry,
+                                    weightPercentage: weightsStore.seasonalityPercentage
+                                )
 
-                                // Visa card stack
-                                scrapbookSection {
-                                    CountryVisaCard(
-                                        country: displayedCountry,
-                                        weightPercentage: weightsStore.visaPercentage,
-                                        isLoading: isResolvingVisaContext || isResolvingVisaPresentation,
-                                        passportLabel: visaPassportLabel,
-                                        recommendedPassportLabel: recommendedPassportLabel,
-                                        equalBestPassportLabels: equalBestPassportLabels,
-                                        showPassportRecommendation: shouldShowPassportRecommendation,
-                                        showsPassportSetupPrompt: shouldPromptForPassportSetup,
-                                        onOpenPassportSettings: {
-                                            guard let userId = sessionManager.userId else { return }
-                                            activeSheet = .passportSettings(userId)
-                                        }
-                                    )
-                                }
+                                CountryVisaCard(
+                                    country: displayedCountry,
+                                    weightPercentage: weightsStore.visaPercentage,
+                                    isLoading: isResolvingVisaContext || isResolvingVisaPresentation,
+                                    passportLabel: visaPassportLabel,
+                                    recommendedPassportLabel: recommendedPassportLabel,
+                                    equalBestPassportLabels: equalBestPassportLabels,
+                                    showPassportRecommendation: shouldShowPassportRecommendation,
+                                    showsPassportSetupPrompt: shouldPromptForPassportSetup,
+                                    onOpenPassportSettings: {
+                                        guard let userId = sessionManager.userId else { return }
+                                        activeSheet = .passportSettings(userId)
+                                    }
+                                )
 
-                                // Affordability card stack
                                 if displayedCountry.affordabilityScore != nil {
-                                    scrapbookSection {
-                                        CountryAffordabilityCard(
-                                            country: displayedCountry,
-                                            weightPercentage: weightsStore.affordabilityPercentage
-                                        )
-                                    }
+                                    CountryAffordabilityCard(
+                                        country: displayedCountry,
+                                        weightPercentage: weightsStore.affordabilityPercentage
+                                    )
                                 }
 
-                                scrapbookSection {
-                                    if shouldShowLanguageCompatibilityLoading {
-                                        CountryLanguageCompatibilityLoadingCard(
-                                            weightPercentage: weightsStore.languagePercentage
-                                        )
-                                    } else {
-                                        CountryLanguageCompatibilityCard(
-                                            result: languageCompatibility,
-                                            countryLanguages: countryLanguageProfile?.languages ?? [],
-                                            weightPercentage: weightsStore.languagePercentage
-                                        )
-                                    }
+                                if shouldShowLanguageCompatibilityLoading {
+                                    CountryLanguageCompatibilityLoadingCard(
+                                        weightPercentage: weightsStore.languagePercentage
+                                    )
+                                } else {
+                                    CountryLanguageCompatibilityCard(
+                                        result: languageCompatibility,
+                                        countryLanguages: countryLanguageProfile?.languages ?? [],
+                                        weightPercentage: weightsStore.languagePercentage
+                                    )
                                 }
                             }
                             .id("countryDetailTop")
@@ -1804,125 +1790,73 @@ private struct CountryLanguageCompatibilityCard: View {
     let result: CountryLanguageCompatibilityResult
     let countryLanguages: [CountryLanguageCoverage]
     let weightPercentage: Int
+    @State private var detailOverflows = false
+    @State private var showsDetails = false
 
-    private var displayedCountryLanguages: [CountryLanguageCoverage] {
-        countryLanguages
-            .sorted {
-                if $0.coverage != $1.coverage {
-                    return $0.coverage > $1.coverage
-                }
-
-                return LanguageRepository.shared.localizedDisplayName(for: $0.code)
-                    < LanguageRepository.shared.localizedDisplayName(for: $1.code)
-            }
-            .prefix(6)
-            .map { $0 }
+    private var title: String { String(localized: "country_detail.language.title") }
+    private var sortedLanguages: [CountryLanguageCoverage] {
+        countryLanguages.sorted {
+            if $0.coverage != $1.coverage { return $0.coverage > $1.coverage }
+            return LanguageRepository.shared.localizedDisplayName(for: $0.code)
+                < LanguageRepository.shared.localizedDisplayName(for: $1.code)
+        }
     }
-
-    private var hiddenCountryLanguageCount: Int {
-        max(0, countryLanguages.count - displayedCountryLanguages.count)
-    }
+    private var displayedLanguages: [CountryLanguageCoverage] { Array(sortedLanguages.prefix(3)) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("country_detail.language.title")
-                    .font(.headline)
-
-                Spacer()
-
-                Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.language.your_languages_weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 12) {
-                Text(AppNumberFormatting.integerString(result.score))
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule()
-                            .fill(CountryScoreStyling.backgroundColor(for: result.score))
-                    )
-                    .overlay(
-                        Capsule()
-                            .stroke(CountryScoreStyling.borderColor(for: result.score), lineWidth: 1)
-                    )
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(result.headline)
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if let detail = result.detail {
-                        Text(detail)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-
-            if let evidenceURL = result.evidence?.url {
-                Link(result.evidenceLinkLabel, destination: evidenceURL)
-                    .font(.footnote.weight(.semibold))
-            }
-
-            if !displayedCountryLanguages.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Divider()
-                        .padding(.vertical, 2)
-
-                    Text(
-                        CountryDetailLocalized.string(
-                            "country_detail.language.spoken_title",
-                            fallback: "Languages spoken here"
-                        )
-                    )
-                        .font(.subheadline.weight(.semibold))
-
-                    VStack(spacing: 6) {
-                        ForEach(displayedCountryLanguages, id: \.self) { language in
-                            CountryLanguageCoverageRow(language: language)
-                        }
-                    }
-
-                    if hiddenCountryLanguageCount > 0 {
-                        Text(
-                            AppNumberFormatting.localizedDigits(
-                                in: String(
-                                    format: CountryDetailLocalized.string(
-                                        "country_detail.language.spoken_more_format",
-                                        fallback: "+%d more"
-                                    ),
-                                    locale: AppDisplayLocale.current,
-                                    hiddenCountryLanguageCount
-                                )
-                            )
-                        )
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.top, 2)
-            }
-
-            Text("country_detail.language.footer")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            CountryDetailCardHeading(title: title, score: result.score)
+            Text(result.headline)
+                .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
+            if let detail = result.detail, !detail.isEmpty {
+                CountryDetailTextPreview(text: detail, overflows: $detailOverflows)
+            }
+            languageRows(displayedLanguages)
+            footer
+            if countryLanguages.count > displayedLanguages.count || (result.detail?.isEmpty == false && detailOverflows) {
+                CountryDetailMoreButton(accessibilityTitle: title) { showsDetails = true }
+            }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.countryDetailCardBackground(corner: 14))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .onAppear {
-            CountryDetailDebugLog.message(
-                "language.card.appear score=\(result.score) headline=\(result.headline) detail=\(result.detail ?? "nil") primary=\(result.primaryLanguageCode.isEmpty ? "nil" : result.primaryLanguageCode) evidence=\(result.evidence?.title ?? "nil") spoken_languages=\(countryLanguages.count) spoken_preview=[\(CountryDetailDebugLog.languageSummary(countryLanguages))]"
-            )
+        .countryDetailSummarySurface()
+        .sheet(isPresented: $showsDetails) {
+            CountryDetailDetailsSheet(title: title) {
+                CountryDetailCardHeading(title: title, score: result.score)
+                Text(result.headline).font(.subheadline.weight(.semibold))
+                if let detail = result.detail {
+                    Text(detail).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                }
+                languageRows(sortedLanguages)
+                footer
+            }
         }
+    }
+
+    @ViewBuilder private func languageRows(_ languages: [CountryLanguageCoverage]) -> some View {
+        if !languages.isEmpty {
+            Divider().padding(.vertical, 2)
+            Text(CountryDetailLocalized.string("country_detail.language.spoken_title", fallback: "Languages spoken here"))
+                .font(.subheadline.weight(.semibold))
+            VStack(spacing: 6) {
+                ForEach(languages, id: \.self) { language in
+                    CountryLanguageCoverageRow(language: language)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        if let evidenceURL = result.evidence?.url {
+            Link(result.evidenceLinkLabel, destination: evidenceURL)
+                .font(.footnote.weight(.semibold))
+        }
+        Text(AppNumberFormatting.localizedDigits(in: String(format: String(localized: "country_detail.language.your_languages_weight_format"), locale: AppDisplayLocale.current, weightPercentage)))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        Text("country_detail.language.footer")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -2051,10 +1985,7 @@ private struct CountryLanguageCompatibilityLoadingCard: View {
                 }
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.countryDetailCardBackground(corner: 14))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .countryDetailSummarySurface()
         .onAppear {
             CountryDetailDebugLog.message(
                 "language.loading_card.appear weight=\(weightPercentage)"
@@ -2113,7 +2044,9 @@ private struct CountryDetailLoadingView: View {
 struct CountryOverviewCard: View {
     let country: Country
     var showsBoundary = true
+    var allowsMapExpansion = false
     @StateObject private var viewModel = CountryOverviewDescriptionViewModel()
+    @State private var showsExpandedMap = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -2123,13 +2056,27 @@ struct CountryOverviewCard: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .trailing, spacing: 3) {
-                CountryStaticMapView(country: country, showsBoundary: showsBoundary)
-                    .frame(height: 220)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.black.opacity(0.08), lineWidth: 1)
-                    )
+                if allowsMapExpansion {
+                    Button { showsExpandedMap = true } label: {
+                        mapPreview
+                            .overlay(alignment: .topTrailing) {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.ink)
+                                    .frame(width: 32, height: 32)
+                                    .background(Theme.chromeIconButtonBackground(size: 32))
+                                    .padding(8)
+                                    .accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: country.localizedDisplayName + " · ") + Text("social.map.title"))
+                    .accessibilityHint(Text("common.show_more"))
+                    .accessibilityIdentifier("countryDetail.expandMap")
+                } else {
+                    mapPreview
+                }
 
                 if showsBoundary, let source = WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.attribution,
                    let creditsURL = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
@@ -2157,6 +2104,65 @@ struct CountryOverviewCard: View {
         #if canImport(Translation)
         .modifier(CountryOverviewTranslationModifier(country: country, viewModel: viewModel))
         #endif
+        .fullScreenCover(isPresented: $showsExpandedMap) {
+            CountryExpandedMapView(country: country, showsBoundary: showsBoundary)
+        }
+    }
+
+    private var mapPreview: some View {
+        CountryStaticMapView(country: country, showsBoundary: showsBoundary)
+            .allowsHitTesting(false)
+            .frame(height: 220)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.black.opacity(0.08), lineWidth: 1)
+            )
+    }
+}
+
+// The dedicated map uses the exact same MapKit renderer and boundary source as
+// the postcard. It never routes a map tap to a different country.
+private struct CountryExpandedMapView: View {
+    let country: Country
+    let showsBoundary: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text(country.flagEmoji).font(.title2)
+                Text(country.localizedDisplayName)
+                    .font(.title2.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.chromeIconButtonBackground(size: 44))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("common.close"))
+                .accessibilityIdentifier("countryDetail.closeMap")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .foregroundStyle(Theme.ink)
+            CountryStaticMapView(country: country, showsBoundary: showsBoundary, isInteractive: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("countryDetail.expandedMap")
+            if showsBoundary, let source = WorldGeoJSONLoader.detailBoundary(for: country.iso2)?.attribution,
+               let creditsURL = URL(string: "https://iitslamaa.github.io/travel-adventure-finder/map-boundary-credits.html") {
+                Link(destination: creditsURL) { Text(verbatim: source).font(.caption2).underline() }
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+            }
+        }
+        .background(Theme.controlPaper.ignoresSafeArea())
     }
 }
 
@@ -2322,9 +2328,21 @@ private actor CountryOverviewTranslationCache {
     }
 }
 
+// MapKit may have zero bounds during UIViewRepresentable's first update.
+// Fit the interactive camera on its first real layout, then leave user pans
+// and zooms untouched by parent view refreshes.
+private final class CountryInteractiveMapView: MKMapView {
+    var onLayout: ((MKMapView) -> Void)?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?(self)
+    }
+}
+
 private struct CountryStaticMapView: UIViewRepresentable {
     let country: Country
     let showsBoundary: Bool
+    var isInteractive = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -2332,7 +2350,7 @@ private struct CountryStaticMapView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MKMapView {
         CountryDetailDebugLog.message("static_map.make")
-        let mapView = MKMapView()
+        let mapView: MKMapView = isInteractive ? CountryInteractiveMapView() : MKMapView()
         let config = MKStandardMapConfiguration(elevationStyle: .flat)
         mapView.preferredConfiguration = config
         mapView.mapType = .mutedStandard
@@ -2340,12 +2358,19 @@ private struct CountryStaticMapView: UIViewRepresentable {
         mapView.pointOfInterestFilter = .excludingAll
         mapView.isRotateEnabled = false
         mapView.isPitchEnabled = false
-        mapView.isScrollEnabled = false
-        mapView.isZoomEnabled = false
-        mapView.isUserInteractionEnabled = false
+        mapView.isScrollEnabled = isInteractive
+        mapView.isZoomEnabled = isInteractive
+        mapView.isUserInteractionEnabled = isInteractive
+        mapView.selectableMapFeatures = []
         mapView.showsCompass = false
         mapView.showsScale = false
         mapView.delegate = context.coordinator
+        if let interactiveMap = mapView as? CountryInteractiveMapView {
+            let coordinator = context.coordinator
+            interactiveMap.onLayout = { [weak coordinator] map in
+                coordinator?.fitInteractiveCameraIfNeeded(on: map)
+            }
+        }
         return mapView
     }
 
@@ -2357,6 +2382,11 @@ private struct CountryStaticMapView: UIViewRepresentable {
 
         if context.coordinator.currentISO != iso {
             context.coordinator.currentISO = iso
+            if isInteractive {
+                context.coordinator.didFitInteractiveCamera = false
+                mapView.setCameraBoundary(nil, animated: false)
+                mapView.setCameraZoomRange(nil, animated: false)
+            }
             let overlays = CountryMapRegionResolver.overlays(for: iso)
             mapView.removeOverlays(mapView.overlays)
             if showsBoundary, WorldGeoJSONLoader.hasReliableCloseUpBoundary(for: iso) {
@@ -2365,6 +2395,11 @@ private struct CountryStaticMapView: UIViewRepresentable {
             CountryDetailDebugLog.message(
                 "static_map.overlays_applied iso2=\(iso) count=\(overlays.count)"
             )
+        }
+
+        if isInteractive {
+            context.coordinator.fitInteractiveCameraIfNeeded(on: mapView)
+            return
         }
 
         if let override = CountryMapRegionResolver.regionOverride(for: iso) {
@@ -2393,7 +2428,48 @@ private struct CountryStaticMapView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var currentISO: String?
+        var didFitInteractiveCamera = false
         private var locatorCoordinates: [CLLocationCoordinate2D] = []
+
+        func fitInteractiveCameraIfNeeded(on mapView: MKMapView) {
+            guard !didFitInteractiveCamera, let iso = currentISO,
+                  mapView.bounds.width > 0, mapView.bounds.height > 0 else { return }
+            didFitInteractiveCamera = true
+            // Preserve intentional focus regions, including widely separated
+            // island groups, instead of zooming to the entire world.
+            if let override = CountryMapRegionResolver.regionOverride(for: iso) {
+                mapView.setRegion(override, animated: false)
+            } else if let rect = CountryMapRegionResolver.fittedRect(for: iso, overlays: CountryMapRegionResolver.overlays(for: iso)) {
+                mapView.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 36, left: 28, bottom: 36, right: 28), animated: false)
+            } else {
+                // Do not enable an unconstrained world map for an absent
+                // boundary. The normal preview remains available as before.
+                mapView.isScrollEnabled = false
+                mapView.isZoomEnabled = false
+                return
+            }
+            let fit = mapView.region
+            let initialDistance = mapView.camera.centerCoordinateDistance
+            if initialDistance.isFinite, initialDistance > 0 {
+                let minDistance = min(initialDistance, max(30, min(2_000, initialDistance * 0.035)))
+                mapView.setCameraZoomRange(MKMapView.CameraZoomRange(minCenterCoordinateDistance: minDistance,
+                                                                  maxCenterCoordinateDistance: initialDistance * 1.6), animated: false)
+            }
+            let latLimit = max(0.0001, 2 * (90 - abs(fit.center.latitude)))
+            let limit = MKCoordinateRegion(center: fit.center, span: MKCoordinateSpan(
+                latitudeDelta: min(latLimit, min(170, max(0.002, fit.span.latitudeDelta * 1.4))),
+                longitudeDelta: min(359, max(0.002, fit.span.longitudeDelta * 1.4))
+            ))
+            if let boundary = MKMapView.CameraBoundary(coordinateRegion: limit) {
+                mapView.setCameraBoundary(boundary, animated: false)
+            } else if let boundary = MKMapView.CameraBoundary(mapRect: mapView.visibleMapRect) {
+                mapView.setCameraBoundary(boundary, animated: false)
+            } else {
+                // Fail closed rather than allow a global country browser.
+                mapView.isScrollEnabled = false
+            }
+            updateIslandLocators(on: mapView)
+        }
 
         // These two territories are so widely scattered that some genuine
         // island polygons are smaller than a screen point in the overview.
@@ -2449,6 +2525,7 @@ private struct CountryStaticMapView: UIViewRepresentable {
             view.layer.borderColor = UIColor.white.cgColor
             view.layer.borderWidth = 1
             view.canShowCallout = false
+            view.isEnabled = false
             view.collisionMode = .circle
             view.displayPriority = .required
             return view
