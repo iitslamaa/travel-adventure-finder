@@ -98,6 +98,128 @@ struct WorldGeoJSONLoader {
         }
     }
 
+    /// Social maps are zoomable: reuse the already-vetted, bounded detail
+    /// resource wherever available rather than magnifying the coarse overview.
+    /// Keep the overview fallback for countries without a vetted substitute.
+    /// Spatially distant islands get separate overlays so MapKit doesn't
+    /// rasterize a tiny island into a country-wide bounding rectangle.
+    private static let cachedSocialGeometry: [CountryPolygon] = {
+        cachedSimplifiedPolygons.flatMap { overview -> [CountryPolygon] in
+            guard let iso = overview.isoCode, let detail = detailBoundary(for: iso) else { return [overview] }
+            let shapes = detail.polygons
+            // A single grouped overlay is economical for coherent landmasses.
+            // Use regional groups for large, dispersed archipelagos.
+            let groups: [[MKPolygon]]
+            if shapes.count <= 1 || (detail.previewRect == nil && overview.boundingMapRect.width < MKMapRect.world.width / 12
+                                    && overview.boundingMapRect.height < MKMapRect.world.height / 12) {
+                groups = [shapes]
+            } else {
+                let tileSize = MKMapRect.world.width / 24
+                let tiles = Dictionary(grouping: shapes) { polygon in
+                    let rect = polygon.boundingMapRect
+                    return "\(Int(rect.midX / tileSize)):\(Int(rect.midY / tileSize))"
+                }
+                groups = tiles.keys.sorted().compactMap { tiles[$0] }
+            }
+            return groups.map { group in
+                let polygon = CountryPolygon(group)
+                polygon.isoCode = iso
+                polygon.countryName = overview.countryName
+                polygon.isFocusedDetail = true
+                return polygon
+            }
+        }.sorted { ($0.isoCode ?? "") < ($1.isoCode ?? "") }
+    }()
+
+    static func socialMapGeometry() -> [CountryPolygon] { cachedSocialGeometry }
+
+    private static let cachedSocialAnchors = socialMapAnchors(for: cachedSocialGeometry)
+    static func cachedSocialMapAnchors() -> [String: CLLocationCoordinate2D] { cachedSocialAnchors }
+
+    /// Use the true main-landmass area, not its bounding-box area, and find
+    /// an interior point in projected map space. A bounding-box midpoint
+    /// can land in the ocean or another country (Norway, Vietnam, etc.).
+    static func socialMapAnchors(for geometry: [CountryPolygon]) -> [String: CLLocationCoordinate2D] {
+        let grouped = Dictionary(grouping: geometry, by: { $0.isoCode ?? "" })
+        return grouped.compactMapValues { group in
+            let shapes = group.flatMap(\.polygons)
+            guard let main = shapes.max(by: { polygonArea($0) < polygonArea($1) }),
+                  let anchor = interiorAnchor(main) else { return nil }
+            return anchor.coordinate
+        }
+    }
+
+    private static func polygonArea(_ polygon: MKPolygon) -> Double {
+        guard polygon.pointCount >= 3 else { return 0 }
+        let points = polygon.points()
+        // Translate coordinates to avoid catastrophic cancellation on tiny islands.
+        let origin = points[0]
+        var area = 0.0
+        var previous = polygon.pointCount - 1
+        for i in 0..<polygon.pointCount {
+            let a = points[previous], b = points[i]
+            area += (a.x - origin.x) * (b.y - origin.y) - (b.x - origin.x) * (a.y - origin.y)
+            previous = i
+        }
+        return abs(area) / 2 - (polygon.interiorPolygons ?? []).reduce(0) { $0 + polygonArea($1) }
+    }
+
+    static func contains(_ point: MKMapPoint, polygon: MKPolygon) -> Bool {
+        guard polygon.pointCount >= 3, polygon.boundingMapRect.contains(point) else { return false }
+        let points = polygon.points()
+        var inside = false
+        var previous = polygon.pointCount - 1
+        for i in 0..<polygon.pointCount {
+            let first = points[i], last = points[previous]
+            if (first.y > point.y) != (last.y > point.y),
+               point.x < (last.x - first.x) * (point.y - first.y) / (last.y - first.y) + first.x {
+                inside.toggle()
+            }
+            previous = i
+        }
+        return inside && !(polygon.interiorPolygons ?? []).contains { contains(point, polygon: $0) }
+    }
+
+    private static func interiorAnchor(_ polygon: MKPolygon) -> MKMapPoint? {
+        let rect = polygon.boundingMapRect
+        guard polygon.pointCount >= 3, rect.width > 0, rect.height > 0 else { return nil }
+        let rings = [polygon] + (polygon.interiorPolygons ?? [])
+        // Sample horizontal sections, including the central latitude. The
+        // even-odd intersections exclude water/holes; prefer broad interior
+        // spans near the center instead of a concavity or detached island.
+        var best: MKMapPoint?
+        var bestScore = -Double.infinity
+        for row in 0..<33 {
+            let y = rect.minY + rect.height * (Double(row) + 0.5) / 33
+            var crossings: [Double] = []
+            for ring in rings {
+                let points = ring.points()
+                guard ring.pointCount >= 3 else { continue }
+                var previous = ring.pointCount - 1
+                for i in 0..<ring.pointCount {
+                    let a = points[previous], b = points[i]
+                    if (a.y > y) != (b.y > y) {
+                        crossings.append(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y))
+                    }
+                    previous = i
+                }
+            }
+            crossings.sort()
+            for i in stride(from: 0, to: crossings.count - crossings.count % 2, by: 2) {
+                let left = crossings[i], right = crossings[i + 1]
+                guard right > left else { continue }
+                let point = MKMapPoint(x: (left + right) / 2, y: y)
+                let distance = abs(y - rect.midY) / rect.height + abs(point.x - rect.midX) / rect.width
+                let score = (right - left) / (1 + 4 * distance)
+                if score > bestScore && contains(point, polygon: polygon) {
+                    best = point
+                    bestScore = score
+                }
+            }
+        }
+        return best
+    }
+
     /// A generalized coastline can appear reasonably accurate at world scale
     /// yet be visibly misleading at island scale. If no vetted detailed
     /// source exists, don't paint a close-up triangle over Apple Maps.

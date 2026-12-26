@@ -2715,7 +2715,7 @@ private struct CountryStaticMapView: UIViewRepresentable {
                 apply(1)
                 completion()
             } else {
-                let animation = CountryMapFrameTransition(duration: 0.40, update: apply, completion: completion)
+                let animation = CountryMapFrameTransition(duration: opening ? 0.25 : 0.32, update: apply, completion: completion)
                 transition = animation
                 animation.run()
             }

@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Verify social map geometry and all marker anchors using real Apple MapKit."""
+import json
+import plistlib
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+IOS = ROOT / "apps/ios/TravelScoreriOS"
+SOURCE = IOS / "Features/Seasonality/Support/WorldGeoJSONLoader.swift"
+VIEW = IOS / "Features/Social/Views/FriendMapView.swift"
+GEO = ROOT / "apps/mobile/assets/geo"
+RES = IOS / "App/Resources"
+codes = sorted(c["iso2"] for c in json.loads((RES / "country_bootstrap.json").read_text()))
+assert len(codes) == 250
+catalog = json.loads((RES / "Localizable.xcstrings").read_text())["strings"]
+assert set(catalog["social.map.include_me"]["localizations"]) == set(catalog["social.map.roots"]["localizations"])
+assert all(v["stringUnit"]["value"] for v in catalog["social.map.include_me"]["localizations"].values())
+view = VIEW.read_text()
+assert "@State private var includeSelf = true" in view
+assert "ids.union([userID])" in view
+assert "includeSelf: includeSelf" in view
+assert "regionDidChangeAnimated" not in view
+assert "map.removeOverlays(map.overlays)" not in view
+assert "map.removeAnnotations(displayedMarkers)" not in view
+assert 'clusteringIdentifier = "friend-country"' in view
+assert "MKClusterAnnotation" in view
+assert "MKMapRect.world.width * 0.005" not in view
+print("PASS: localized default-on self filter, stable annotations, native clusters, no size-based highlight exclusion", flush=True)
+
+harness = r'''
+import Foundation
+import MapKit
+
+private enum FriendMapLayer: CaseIterable { case visited, bucket, home }
+private struct Profile { let id: UUID }
+
+// SNAPSHOT_IMPLEMENTATION
+
+@main struct SocialGeometryTests {
+    static func main() {
+        let me = Profile(id: UUID()), friend = Profile(id: UUID())
+        let memberships = ["QA": [me], "NO": [friend, me], "VN": [friend]]
+        let snapshot = FriendMapSnapshot(friendIDs: [friend.id], userID: me.id,
+            byLayer: Dictionary(uniqueKeysWithValues: FriendMapLayer.allCases.map { ($0, memberships) }))
+        for layer in FriendMapLayer.allCases {
+            let all = snapshot.people(layer: layer, includeSelf: true)
+            let friends = snapshot.people(layer: layer, includeSelf: false)
+            precondition(all["QA"]?.count == 1 && all["NO"]?.count == 2)
+            precondition(friends["QA"] == nil && friends["NO"]?.count == 1 && friends["VN"]?.count == 1)
+            for code in memberships.keys {
+                for include in [true, false] {
+                    let onMap = snapshot.people(layer: layer, includeSelf: include)[code] ?? []
+                    precondition(onMap.map(\.id) == snapshot.people(in: code, layer: layer, includeSelf: include).map(\.id))
+                }
+            }
+        }
+        precondition(snapshot.friendCount == 1)
+        print("PASS: signed-in person appears once across all layers; toggle removes self-only highlights and matches country sheet counts")
+        let started = Date()
+        let geometry = WorldGeoJSONLoader.socialMapGeometry()
+        let anchors = WorldGeoJSONLoader.socialMapAnchors(for: geometry)
+        let byCode = Dictionary(grouping: geometry, by: { $0.isoCode ?? "" })
+        let codes = Array(CommandLine.arguments.dropFirst())
+        for code in codes {
+            guard let shapes = byCode[code], let coordinate = anchors[code] else {
+                fatalError("Missing social boundary or anchor: \(code)")
+            }
+            precondition(CLLocationCoordinate2DIsValid(coordinate), code)
+            let point = MKMapPoint(coordinate)
+            precondition(shapes.flatMap(\.polygons).contains {
+                WorldGeoJSONLoader.contains(point, polygon: $0)
+            }, "Anchor not inside country: \(code)")
+            for polygon in shapes {
+                let renderer = MKMultiPolygonRenderer(multiPolygon: polygon)
+                renderer.createPath()
+                precondition(renderer.path != nil && !renderer.path.isEmpty, "No rendered path for \(code)")
+            }
+            if let detail = WorldGeoJSONLoader.detailBoundary(for: code) {
+                precondition(shapes.allSatisfy(\.isFocusedDetail), "Ignored precise geometry for \(code)")
+                precondition(shapes.flatMap(\.polygons).reduce(0) { $0 + $1.pointCount } ==
+                             detail.polygons.reduce(0) { $0 + $1.pointCount }, code)
+            }
+        }
+        let qatar = byCode["QA"]!
+        precondition(qatar.allSatisfy(\.isFocusedDetail), "Qatar used coarse geometry")
+        precondition(qatar.contains { max($0.boundingMapRect.width, $0.boundingMapRect.height) < MKMapRect.world.width * 0.005 },
+                     "Test no longer exercises old small-country cutoff")
+        for code in ["QA", "NO", "VN", "BB", "BL", "CX", "GI"] {
+            let coordinate = anchors[code]!
+            print("\(code): \(coordinate.latitude), \(coordinate.longitude), \(byCode[code]!.flatMap(\.polygons).reduce(0) { $0 + $1.pointCount }) vertices")
+        }
+        // A polygon with a central hole: the authoritative hit test and
+        // anchor may never place a country photo in that excluded area.
+        let origin = 130_000_000.0
+        func p(_ x: Double, _ y: Double) -> MKMapPoint { MKMapPoint(x: origin + x, y: origin + y) }
+        let outer = [p(10000, 10000), p(20000, 10000), p(20000, 20000), p(10000, 20000)]
+        let inner = [p(13000, 13000), p(17000, 13000), p(17000, 17000), p(13000, 17000)]
+        let hole = MKPolygon(points: inner, count: inner.count)
+        let land = MKPolygon(points: outer, count: outer.count, interiorPolygons: [hole])
+        let fake = CountryPolygon([land]); fake.isoCode = "ZZ"
+        let fakeAnchor = WorldGeoJSONLoader.socialMapAnchors(for: [fake])["ZZ"]!
+        precondition(WorldGeoJSONLoader.contains(MKMapPoint(fakeAnchor), polygon: land))
+        precondition(!WorldGeoJSONLoader.contains(p(15000, 15000), polygon: land))
+        print("PASS: \(codes.count) country overlay paths and interior marker anchors; hole respected; \(geometry.count) grouped overlays; elapsed \(Date().timeIntervalSince(started))s")
+    }
+}
+'''
+with tempfile.TemporaryDirectory(prefix="taf-social-map-qa-") as root:
+    tmp = Path(root)
+    app = tmp / "MapQA.app/Contents"
+    exe = app / "MacOS/MapQA"
+    resources = app / "Resources"
+    exe.parent.mkdir(parents=True)
+    resources.mkdir()
+    with (app / "Info.plist").open("wb") as f:
+        plistlib.dump({"CFBundleIdentifier": "com.travelaf.socialmapqa", "CFBundleExecutable": "MapQA",
+                       "CFBundleName": "MapQA", "CFBundlePackageType": "APPL"}, f)
+    for source in [RES / "country_detail_boundaries.geo.json", GEO / "travelaf.world.simplified.geo.json"]:
+        shutil.copy2(source, resources / source.name)
+    test = tmp / "main.swift"
+    snapshot_source = view.split("private struct FriendMapSnapshot {", 1)[1].split("\n@MainActor", 1)[0]
+    test.write_text(harness.replace("// SNAPSHOT_IMPLEMENTATION", "private struct FriendMapSnapshot {" + snapshot_source))
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-cache-path", str(tmp / "ModuleCache"),
+                    "-framework", "MapKit", str(SOURCE), str(test), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)] + codes, check=True)
