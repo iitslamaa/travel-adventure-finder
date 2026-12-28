@@ -1,8 +1,8 @@
 
 
 // apps/web/lib/providers/fx.ts
-// Live FX via exchangerate.host (free, no key). Base USD -> local currency.
-// Docs: https://exchangerate.host/#/#docs
+// ECB daily reference rates (about 30 currencies, no key). Base USD -> local currency.
+// Any host with the same { rates } response works here.
 
 const TTL_MS = 12 * 60 * 60 * 1000; // 12h cache
 
@@ -25,7 +25,7 @@ async function fetchRatesUSD(): Promise<Rates> {
   const cached = g.__fxRatesCache__;
   if (cached && (now() - cached.ts) < TTL_MS) return cached.rates;
 
-  const url = 'https://api.exchangerate.host/latest?base=USD';
+  const url = 'https://allratestoday.com/api/compat/exchangerate-host/latest?base=USD';
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error(`fx fetch failed ${res.status}`);
   const json = await res.json() as { rates?: Rates };
